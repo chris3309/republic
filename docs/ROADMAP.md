@@ -19,6 +19,7 @@
 - [x] Businesses with operating balances; unpaid wages when short of cash; hiring, firing, layoffs
 - [x] Tier 1 routines, Tier 2 utility scoring with recorded factors, Tier 3 cognition interface
 - [x] Mock and replay cognition providers; budgets, concurrency, timeouts, validation, token and cost tracking
+- [x] Real Tier 3 providers: OpenAI (and OpenAI-compatible servers) and local Ollama, schema-constrained answers, retries, money caps, `republic check-provider`
 - [x] Memories and beliefs with provenance, retrieval scoring and forgetting
 - [x] Conversations, directional relationships, gossip with provenance and distortion, food sharing
 - [x] Information only through observation, the notice board and conversation
@@ -34,26 +35,22 @@
 
 ## Next
 
-1. **LLM cognition**: a `LiteLLMCognitionProvider` (OpenAI-compatible APIs,
-   Ollama for local models) behind the existing interface, with prompt
-   templates, JSON-schema output, async batching and the existing budgets.
-   Record-and-replay is already in place.
-2. **Conversations with content**: Tier 3 dialogue for significant meetings,
+1. **Conversations with content**: Tier 3 dialogue for significant meetings,
    promises and agreements stored as memories, with provenance.
-3. **More goods and needs**: housing (rent, ownership), safety, autonomy and
+2. **More goods and needs**: housing (rent, ownership), safety, autonomy and
    self-esteem needs, so that savings have somewhere to go.
-4. **Private businesses**: citizens found businesses (Tier 3), own them, set
+3. **Private businesses**: citizens found businesses (Tier 3), own them, set
    prices and hire. Bankruptcy, inheritance of estates.
-5. **Banking and loans**, then taxation and public budgets.
-6. **Institutions**: councils, parties, unions, charities and courts as
+4. **Banking and loans**, then taxation and public budgets.
+5. **Institutions**: councils, parties, unions, charities and courts as
    `Organization` subclasses with members, rules and decision procedures,
    created by citizen actions.
-7. **Experiments**: a config-diff runner for batches of seeds, comparison
+6. **Experiments**: a config-diff runner for batches of seeds, comparison
    reports, dataset export (Parquet), interventions mid-run (shocks, new
    rules), and branching from the UI.
-8. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
+7. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
    free-text memories worth searching.
-9. **Scale**: profile and vectorise the hot paths (needs, perception) for
+8. **Scale**: profile and vectorise the hot paths (needs, perception) for
    1,000+ citizens; move persistence off the event loop.
 
 ## Known limitations

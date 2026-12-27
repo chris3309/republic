@@ -44,6 +44,7 @@ class CognitionStats(BaseModel):
     tokens_out: int = 0
     cost_micro_usd: int = 0
     calls_today: int = 0
+    cost_today_micro_usd: int = 0
     budget_denials: int = 0
 
 
@@ -99,11 +100,22 @@ class CognitionService:
     def add_sink(self, sink: RecordSink) -> None:
         self._sinks.append(sink)
 
-    def has_global_budget(self) -> bool:
-        return self.state.stats.calls_today < self.config.global_daily_budget
+    def has_global_budget(self, pending: int = 0) -> bool:
+        """Room for one more call today, counting calls already queued this tick.
+
+        Money caps are checked against what has been spent so far, so the last
+        batch before a cap can finish slightly past it.
+        """
+        stats, cfg = self.state.stats, self.config
+        return (
+            stats.calls_today + pending < cfg.global_daily_budget
+            and stats.cost_today_micro_usd < cfg.daily_cost_budget_micro_usd
+            and stats.cost_micro_usd < cfg.total_cost_budget_micro_usd
+        )
 
     def reset_daily(self) -> None:
         self.state.stats.calls_today = 0
+        self.state.stats.cost_today_micro_usd = 0
 
     def decide_batch(self, requests: list[CognitionRequest]) -> list[Outcome]:
         if not requests:
@@ -149,6 +161,7 @@ class CognitionService:
         stats.tokens_in += res.tokens_in
         stats.tokens_out += res.tokens_out
         stats.cost_micro_usd += res.cost_micro_usd
+        stats.cost_today_micro_usd += res.cost_micro_usd
         error: str | None = None
         response: CognitionResponse | None = None
         try:

@@ -125,6 +125,7 @@ export function Dashboard() {
                 history={state.history}
                 citizens={state.citizens}
                 businesses={state.businesses}
+                cognitionProvider={state.summary?.cognition_provider ?? "mock"}
               />
             )}
             {tab === "society" && simId && (

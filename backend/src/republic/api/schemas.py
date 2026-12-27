@@ -32,6 +32,8 @@ class SimulationSummary(BaseModel):
     speed: float
     tick_minutes: int
     parent_id: str | None = None
+    # Tier 3 provider and model in use, e.g. "mock" or "ollama:llama3.2:3b".
+    cognition_provider: str = "mock"
 
 
 class CreateSimulation(BaseModel):

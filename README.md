@@ -15,8 +15,8 @@ in it. Nothing in the town (friendships, inequality, a famine) is scripted.
 - **Deterministic**: the same seed gives the same history; snapshots restore
   and continue exactly.
 - **Three-tier decisions**: routines, utility scoring with recorded factors,
-  and a cognition interface for unusual situations (a deterministic mock
-  provider by default, so no paid API is needed).
+  and model-backed cognition for unusual situations: OpenAI, a local Ollama
+  model, or a deterministic mock (the default, so no paid API is needed).
 - **Headless first**: runs from the command line; the web app is a client.
 
 Results are outputs of explicit, configurable assumptions. They are not
@@ -54,6 +54,60 @@ when the server starts (or run `uv run alembic upgrade head`). See
 `.env.example` for every setting.
 
 If uv is missing: `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+
+## Thinking with a real model (OpenAI or Ollama)
+
+Citizens make most decisions with routines and utility scoring. Significant
+ones (destitution, long unemployment, unpaid wages) go to Tier 3, which by
+default is a deterministic mock. To use a real model, set the provider in
+`backend/.env` (copy `.env.example`; Docker Compose reads the root `.env`).
+New simulations use it; saved ones keep the provider they started with.
+
+### Ollama (local, free)
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh   # installs and starts the server
+ollama pull llama3.2:3b                         # about 2 GB; any chat model works
+
+cd backend
+echo "COGNITION_PROVIDER=ollama" >> .env
+echo "COGNITION_MODEL=llama3.2:3b" >> .env
+uv run republic check-provider                  # one test decision
+uv run republic run --days 3                    # or: uv run republic serve
+```
+
+Ollama listens on `http://localhost:11434`; set `OLLAMA_BASE_URL` if it runs
+elsewhere. With Docker Compose the backend reaches Ollama on the host at
+`http://host.docker.internal:11434`; if Ollama only listens on localhost, start
+it with `OLLAMA_HOST=0.0.0.0` (on a systemd install:
+`sudo systemctl edit ollama`, add `Environment="OLLAMA_HOST=0.0.0.0"`, restart).
+
+### OpenAI
+
+```bash
+cd backend
+cat >> .env <<'ENV'
+COGNITION_PROVIDER=openai
+COGNITION_MODEL=gpt-4o-mini
+OPENAI_API_KEY=sk-...
+ENV
+uv run republic check-provider
+uv run republic run --days 3
+```
+
+Costs are tracked from the token counts OpenAI reports. Prices are built in
+for gpt-4o-mini, gpt-4.1-mini and gpt-6-luna; for other models set
+`COGNITION_PRICE_INPUT_PER_MTOK` and `COGNITION_PRICE_OUTPUT_PER_MTOK` (USD
+per million tokens) or the cost budgets cannot apply. Each run stops calling
+the model after $0.50 per simulated day or $5 in total (`CognitionConfig`).
+A server left running keeps simulating days, so keep an eye on the Economy
+tab's Tier 3 usage. `OPENAI_BASE_URL` points the same provider at any
+OpenAI-compatible server (vLLM, LM Studio, Ollama's `/v1`); no key is needed
+then.
+
+The CLI's `--provider mock|openai|ollama` and `--model` override `.env` for
+one run. Every answer is recorded, so a run made with a model can be replayed
+exactly without it. Details: [DECISION_ENGINE.md §4](docs/DECISION_ENGINE.md).
 
 ## Headless runs
 
@@ -108,7 +162,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 50 tests; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 71 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

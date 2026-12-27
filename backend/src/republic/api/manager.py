@@ -9,6 +9,7 @@ import uuid
 
 from republic.api.schemas import SimulationSummary, StatusMessage, TickMessage
 from republic.api.views import business_views, citizen_view, summary
+from republic.cognition.factory import ProviderConfigError, ProviderSettings
 from republic.cognition.service import CognitionRecord
 from republic.economy.ledger import Transaction
 from republic.events.models import Event
@@ -141,8 +142,17 @@ class ManagedSimulation:
 
 
 class SimulationManager:
-    def __init__(self, repo: Repository, default_population: int = 20, default_speed: float = 2.0):
+    def __init__(
+        self,
+        repo: Repository,
+        default_population: int = 20,
+        default_speed: float = 2.0,
+        provider_settings: ProviderSettings | None = None,
+    ):
         self.repo = repo
+        # New simulations use the Tier 3 provider chosen in the environment;
+        # resumed ones keep the provider saved in their snapshot.
+        self.provider_settings = provider_settings or ProviderSettings()
         self.default_population = default_population
         self.default_speed = default_speed
         self.sims: dict[str, ManagedSimulation] = {}
@@ -166,11 +176,21 @@ class SimulationManager:
             managed.start()
             log.info("resumed %s at tick %s", row.id, sim.clock.tick)
         if not self.sims:
-            self.create(SimulationConfig(population=self.default_population), self.default_speed)
+            config = SimulationConfig(population=self.default_population)
+            try:
+                self.create(config, self.default_speed)
+            except ProviderConfigError as exc:
+                # Start anyway so the town is visible; the UI shows "mock".
+                log.error("%s; starting the first town with the mock provider", exc)
+                self.provider_settings = ProviderSettings(cognition_provider="mock")
+                self.create(
+                    SimulationConfig(population=self.default_population), self.default_speed
+                )
 
     def create(
         self, config: SimulationConfig, speed: float = 2.0, running: bool = True
     ) -> ManagedSimulation:
+        self.provider_settings.apply_defaults(config.cognition)
         sim = Simulation.create(config)
         self.repo.create_simulation(sim.state.simulation_id, config)
         managed = ManagedSimulation(sim, self.repo, speed=speed, running=running)

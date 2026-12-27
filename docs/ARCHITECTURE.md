@@ -34,7 +34,7 @@ republic/
       agents/        citizen model, population generation, needs, actions,
                      perception, Tier 1 routines, Tier 2 utility scoring,
                      social interaction
-      cognition/     Tier 3 provider interface, mock provider, budgets,
+      cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
       economy/       ledger (money + resources), businesses, market rules
       memory/        memories and beliefs (subjective agent knowledge)
@@ -227,9 +227,10 @@ metrics history.
   phase, which Mesa's activation schedulers do not model, and our grid needs
   costed pathfinding and buildings. Adopting Mesa would mean working around it.
   It can still be used later for batch-run tooling.
-- **LiteLLM / Ollama** are not dependencies yet. The `CognitionProvider`
-  interface, budgets, recording and replay are in place; a LiteLLM provider is
-  the first roadmap item after the MVP. The MVP never calls a paid API.
+- **LiteLLM** is not a dependency. OpenAI and Ollama are called directly with
+  `httpx` (one POST each); see DECISION_ENGINE.md, "Why not LiteLLM (yet)".
+  The mock provider stays the default, so nothing calls a paid API unless you
+  choose a provider and give it a key.
 - **pgvector** waits until semantic memory retrieval needs embeddings.
 
 ## 13. Main technical risks

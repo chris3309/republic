@@ -7,6 +7,7 @@ validates, resolves conflicts and applies.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable
 
@@ -35,7 +36,7 @@ from republic.agents.utility import (
     to_intention,
 )
 from republic.analytics.metrics import compute_metrics
-from republic.cognition.mock import MockCognitionProvider
+from republic.cognition.factory import ProviderConfigError, UnavailableProvider, make_provider
 from republic.cognition.provider import CognitionProvider, CognitionRequest
 from republic.cognition.service import CognitionService
 from republic.cognition.triggers import build_request, check_trigger, describe, sanitize
@@ -106,10 +107,22 @@ class TickResult(BaseModel):
 TickListener = Callable[[TickResult], None]
 
 
-def make_provider(name: str) -> CognitionProvider:
-    if name == "mock":
-        return MockCognitionProvider()
-    raise ValueError(f"unknown cognition provider {name!r} (MVP ships only 'mock')")
+log = logging.getLogger("republic.engine")
+
+
+def _provider_for_saved_run(state: WorldState) -> CognitionProvider:
+    """A saved run whose provider is not set up here still loads and runs.
+
+    For example, a snapshot made with OpenAI opened on a machine without
+    OPENAI_API_KEY: Tier 3 calls fail with the reason and citizens use Tier 2.
+    """
+    cfg = state.config.cognition
+    try:
+        return make_provider(cfg)
+    except ProviderConfigError as exc:
+        log.warning("cognition provider unavailable for %s: %s", state.simulation_id, exc)
+        name = f"{cfg.provider}:{cfg.model}" if cfg.model else cfg.provider
+        return UnavailableProvider(name, str(exc))
 
 
 class Simulation:
@@ -131,7 +144,7 @@ class Simulation:
         self.log.counts = dict(ev.counts)
         self.log.recent.extend(ev.recent)
         self.cognition = CognitionService(
-            provider or make_provider(self.cfg.cognition.provider),
+            provider or make_provider(self.cfg.cognition),
             self.cfg.cognition,
             state.cognition,
         )
@@ -729,7 +742,7 @@ class Simulation:
             scored = score_candidates(self, c)
             trigger = check_trigger(self, c)
             if trigger is not None and scored:
-                if self.cognition.has_global_budget():
+                if self.cognition.has_global_budget(pending=len(pending)):
                     request, by_id = build_request(self, c, trigger, scored)
                     pending.append((c, trigger, request, by_id))
                     scored_for[c.id] = scored
@@ -1183,7 +1196,8 @@ class Simulation:
 
     @classmethod
     def from_snapshot_json(cls, text: str, provider: CognitionProvider | None = None) -> Simulation:
-        return cls(WorldState.model_validate_json(text), provider)
+        state = WorldState.model_validate_json(text)
+        return cls(state, provider or _provider_for_saved_run(state))
 
     @property
     def digest(self) -> str:

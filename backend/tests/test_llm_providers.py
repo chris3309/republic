@@ -1,0 +1,376 @@
+"""OpenAI and Ollama providers, tested against fake HTTP servers (no real calls).
+
+`httpx.MockTransport` answers requests with a Python function, so these tests
+check exactly what we send and how we handle every kind of answer, offline.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+
+from republic.cli import sample_request
+from republic.cognition.factory import (
+    ProviderConfigError,
+    ProviderSettings,
+    UnavailableProvider,
+    make_provider,
+)
+from republic.cognition.http import ProviderError
+from republic.cognition.mock import MockCognitionProvider
+from republic.cognition.ollama_provider import OllamaCognitionProvider
+from republic.cognition.openai_provider import OpenAICognitionProvider, OpenAIPrices
+from republic.cognition.prompt import strip_code_fence, user_message
+from republic.cognition.provider import parse_response
+from republic.simulation.config import CognitionConfig, SimulationConfig
+from republic.simulation.engine import Simulation
+from republic.simulation.invariants import check_invariants
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+def openai_reply(content: str | None, usage: dict[str, int] | None = None) -> dict[str, Any]:
+    return {
+        "choices": [
+            {"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}
+        ],
+        "usage": usage or {"prompt_tokens": 900, "completion_tokens": 40},
+    }
+
+
+def openai(handler: Handler, **kwargs: Any) -> OpenAICognitionProvider:
+    return OpenAICognitionProvider(
+        api_key="sk-test", transport=httpx.MockTransport(handler), **kwargs
+    )
+
+
+def ollama(handler: Handler, **kwargs: Any) -> OllamaCognitionProvider:
+    return OllamaCognitionProvider(transport=httpx.MockTransport(handler), **kwargs)
+
+
+# -- OpenAI --------------------------------------------------------------------
+
+
+def test_openai_request_shape_and_parsed_answer() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        answer = {"action_id": "a2", "rationale": "I need income first."}
+        return httpx.Response(200, json=openai_reply(json.dumps(answer)))
+
+    provider = openai(handler, model="gpt-4o-mini")
+    request = sample_request()
+    result = provider.decide(request)
+
+    req = seen[0]
+    assert req.url == "https://api.openai.com/v1/chat/completions"
+    assert req.headers["authorization"] == "Bearer sk-test"
+    body = json.loads(req.content)
+    assert body["model"] == "gpt-4o-mini"
+    assert "temperature" not in body  # left to the model unless configured
+    fmt = body["response_format"]
+    assert fmt["type"] == "json_schema" and fmt["json_schema"]["strict"] is True
+    schema = fmt["json_schema"]["schema"]
+    assert schema["properties"]["action_id"]["enum"] == ["a1", "a2", "a3"]
+    assert body["messages"][0]["role"] == "system"
+
+    assert parse_response(result.raw_text).action_id == "a2"
+    assert (result.tokens_in, result.tokens_out) == (900, 40)
+    # gpt-4o-mini: $0.15 / $0.60 per 1M tokens -> 135 + 24 micro-USD.
+    assert result.cost_micro_usd == 159
+    assert provider.name == "openai:gpt-4o-mini"
+
+
+def test_openai_custom_prices_base_url_and_temperature() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json=openai_reply('{"action_id": "a1", "rationale": ""}'))
+
+    provider = openai(
+        handler,
+        model="my-model",
+        base_url="http://localhost:8001/v1/",
+        prices=OpenAIPrices(input_per_mtok=1.0, output_per_mtok=2.0),
+        temperature=0.2,
+    )
+    result = provider.decide(sample_request())
+    assert seen[0].url == "http://localhost:8001/v1/chat/completions"
+    assert json.loads(seen[0].content)["temperature"] == 0.2
+    assert result.cost_micro_usd == 900 * 1 + 40 * 2
+
+
+def test_openai_strips_code_fences() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        fenced = '```json\n{"action_id": "a3", "rationale": "woods"}\n```'
+        return httpx.Response(200, json=openai_reply(fenced))
+
+    result = openai(handler).decide(sample_request())
+    assert parse_response(result.raw_text).action_id == "a3"
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"choices": []}, "no choices"),
+        (openai_reply(None), "empty answer"),
+        (
+            {"choices": [{"message": {"content": None, "refusal": "I can't help."}}]},
+            "model refused",
+        ),
+    ],
+)
+def test_openai_bad_answers_raise(body: dict[str, Any], message: str) -> None:
+    provider = openai(lambda req: httpx.Response(200, json=body))
+    with pytest.raises(ProviderError, match=message):
+        provider.decide(sample_request())
+
+
+def test_openai_retries_rate_limits_then_succeeds() -> None:
+    calls = {"n": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(429, headers={"retry-after": "0"}, json={})
+        return httpx.Response(200, json=openai_reply('{"action_id": "a1", "rationale": ""}'))
+
+    result = openai(handler, max_retries=1).decide(sample_request())
+    assert calls["n"] == 2 and parse_response(result.raw_text).action_id == "a1"
+
+
+def test_openai_auth_error_is_not_retried_and_hides_the_key() -> None:
+    calls = {"n": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(401, json={"error": {"message": "Incorrect API key provided."}})
+
+    with pytest.raises(ProviderError) as info:
+        openai(handler, max_retries=3).decide(sample_request())
+    assert calls["n"] == 1
+    assert "Incorrect API key" in str(info.value)
+    assert "sk-test" not in str(info.value)
+
+
+def test_timeouts_become_provider_errors() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=req)
+
+    with pytest.raises(ProviderError, match="timed out"):
+        openai(handler).decide(sample_request())
+
+
+# -- Ollama --------------------------------------------------------------------
+
+
+def test_ollama_request_shape_and_parsed_answer() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(
+            200,
+            json={
+                "message": {
+                    "role": "assistant",
+                    "content": '{"action_id": "a1", "rationale": "Tom"}',
+                },
+                "done": True,
+                "prompt_eval_count": 700,
+                "eval_count": 25,
+            },
+        )
+
+    provider = ollama(handler, model="qwen3:4b")
+    request = sample_request()
+    result = provider.decide(request)
+    body = json.loads(seen[0].content)
+    assert seen[0].url == "http://localhost:11434/api/chat"
+    assert body["model"] == "qwen3:4b" and body["stream"] is False
+    assert body["format"]["properties"]["action_id"]["enum"] == ["a1", "a2", "a3"]
+    assert body["options"]["temperature"] == 0.3
+    # Same request, same seed.
+    assert body["options"]["seed"] == provider.payload(request)["options"]["seed"]  # type: ignore[index]
+    assert parse_response(result.raw_text).action_id == "a1"
+    assert (result.tokens_in, result.tokens_out, result.cost_micro_usd) == (700, 25, 0)
+    assert provider.name == "ollama:qwen3:4b"
+
+
+def test_ollama_missing_model_says_how_to_fix_it() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"error": "model 'llama3.2:3b' not found"})
+
+    with pytest.raises(ProviderError, match=r"ollama pull llama3\.2:3b"):
+        ollama(handler).decide(sample_request())
+
+
+def test_ollama_unreachable_server() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=req)
+
+    with pytest.raises(ProviderError, match="could not reach"):
+        ollama(handler, max_retries=0).decide(sample_request())
+
+
+# -- Prompt ----------------------------------------------------------------------
+
+
+def test_prompt_holds_only_the_citizens_view_without_internal_ids() -> None:
+    request = sample_request()
+    text = user_message(request)
+    assert "Mara Ellis" in text and "a2: Apply for a job at the farm" in text
+    assert "p1" not in text  # the friend's internal id
+    assert strip_code_fence("```\n{}\n```") == "{}"
+
+
+def test_long_rationale_is_trimmed_not_rejected() -> None:
+    parsed = parse_response(json.dumps({"action_id": "a1", "rationale": "x" * 5000}))
+    assert len(parsed.rationale) == 600
+
+
+# -- Factory -------------------------------------------------------------------
+
+
+def test_factory_defaults_and_errors() -> None:
+    env = ProviderSettings(_env_file=None)
+    assert isinstance(make_provider(CognitionConfig(), env), MockCognitionProvider)
+    with pytest.raises(ProviderConfigError, match="OPENAI_API_KEY"):
+        make_provider(CognitionConfig(provider="openai"), env)
+    with pytest.raises(ProviderConfigError, match="unknown"):
+        make_provider(CognitionConfig(provider="nope"), env)
+
+    keyed = ProviderSettings(_env_file=None, openai_api_key="sk-x")
+    p = make_provider(CognitionConfig(provider="openai"), keyed)
+    assert isinstance(p, OpenAICognitionProvider) and p.model == "gpt-4o-mini"
+    priced = ProviderSettings(
+        _env_file=None, openai_api_key="sk-x", cognition_price_input_per_mtok=3.0
+    )
+    p = make_provider(CognitionConfig(provider="openai", model="gpt-4o-mini"), priced)
+    assert isinstance(p, OpenAICognitionProvider)
+    assert p.prices == OpenAIPrices(input_per_mtok=3.0, output_per_mtok=0.60)
+
+    # A local OpenAI-compatible server needs no key.
+    local = ProviderSettings(_env_file=None, openai_base_url="http://localhost:1234/v1")
+    assert isinstance(
+        make_provider(CognitionConfig(provider="openai"), local), OpenAICognitionProvider
+    )
+
+    o = make_provider(CognitionConfig(provider="ollama", model="phi4-mini"), env)
+    assert isinstance(o, OllamaCognitionProvider) and o.name == "ollama:phi4-mini"
+
+
+def test_environment_chooses_the_provider_for_new_runs() -> None:
+    env = ProviderSettings(
+        _env_file=None, cognition_provider="ollama", cognition_model="llama3.2:1b"
+    )
+    cfg = CognitionConfig()
+    env.apply_defaults(cfg)
+    assert (cfg.provider, cfg.model, cfg.timeout_seconds) == ("ollama", "llama3.2:1b", 60.0)
+
+
+def test_openai_run_without_key_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    config = SimulationConfig(population=10, seed=3)
+    config.cognition.provider = "openai"
+    with pytest.raises(ProviderConfigError):
+        Simulation.create(config)
+
+
+def test_saved_run_still_loads_when_its_provider_is_not_set_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    sim = Simulation.create(SimulationConfig(population=30, seed=21))
+    sim.cfg.cognition.provider = "openai"
+    sim.cfg.cognition.model = "gpt-4o-mini"
+    loaded = Simulation.from_snapshot_json(sim.snapshot_json())
+    assert isinstance(loaded.cognition.provider, UnavailableProvider)
+    assert loaded.cognition.provider.name == "openai:gpt-4o-mini"
+    loaded.run(96 * 4)
+    records = loaded.state.cognition.records
+    assert records and not any(r.valid for r in records)
+    assert all("OPENAI_API_KEY" in (r.error or "") for r in records)
+    assert loaded.log.counts.get("cognition_fallback", 0) == len(records)
+
+
+# -- Through the whole engine ------------------------------------------------------
+
+
+class FakeModelServer:
+    """Answers like OpenAI: picks the last offered option; sometimes misbehaves."""
+
+    def __init__(self, cost_tokens: int = 1000) -> None:
+        self.calls = 0
+        self.cost_tokens = cost_tokens
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        self.calls += 1
+        body = json.loads(req.content)
+        ids = body["response_format"]["json_schema"]["schema"]["properties"]["action_id"]["enum"]
+        if self.calls % 5 == 0:
+            content = '{"action_id": "mint_money", "rationale": "I print money."}'
+        else:
+            content = json.dumps({"action_id": ids[-1], "rationale": "Model choice."})
+        usage = {"prompt_tokens": self.cost_tokens, "completion_tokens": 50}
+        return httpx.Response(200, json=openai_reply(content, usage))
+
+
+def _total_money(sim: Simulation) -> int:
+    return sum(c.balance for c in sim.state.citizens) + sum(b.balance for b in sim.state.businesses)
+
+
+def test_simulation_runs_on_a_model_and_records_every_answer() -> None:
+    server = FakeModelServer()
+    provider = openai(server, model="gpt-4o-mini")
+    config = SimulationConfig(population=30, seed=21)
+    sim = Simulation.create(config, provider=provider)
+    money = sim.ledger.totals.genesis_money
+    sim.run(96 * 4)
+
+    stats = sim.state.cognition.stats
+    assert server.calls > 0 and stats.calls == server.calls
+    assert sim.log.counts.get("cognition_decision", 0) > 0
+    # Every fifth answer names an action that was never offered: rejected.
+    assert sim.log.counts.get("cognition_fallback", 0) == server.calls // 5
+    assert stats.cost_micro_usd > 0 and stats.tokens_in == 1000 * server.calls
+    assert all(r.provider == "openai:gpt-4o-mini" for r in sim.state.cognition.records)
+    assert _total_money(sim) == money
+    assert not check_invariants(sim)
+
+
+def test_cost_budget_stops_tier_3() -> None:
+    server = FakeModelServer(cost_tokens=100_000)  # $0.015 a call at gpt-4o-mini prices
+    provider = openai(server, model="gpt-4o-mini")
+    config = SimulationConfig(population=30, seed=21)
+    config.cognition.total_cost_budget_micro_usd = 40_000  # $0.04: three calls
+    config.cognition.max_concurrency = 1
+    sim = Simulation.create(config, provider=provider)
+    sim.run(96 * 4)
+    stats = sim.state.cognition.stats
+    # Calls stop once spending passes the cap; the last tick's batch may
+    # finish a call or two past it.
+    assert 3 <= server.calls <= 5
+    assert stats.cost_micro_usd >= 40_000
+    calls = server.calls
+    sim.run(96 * 2)
+    assert server.calls == calls
+    assert stats.budget_denials > 0
+
+
+def test_real_provider_runs_replay_exactly_without_the_model() -> None:
+    from republic.cognition.service import ReplayCognitionProvider
+
+    config = SimulationConfig(population=30, seed=21)
+    original = Simulation.create(config, provider=openai(FakeModelServer()))
+    original.run(96 * 3)
+    records = list(original.state.cognition.records)
+    replayed = Simulation.create(config, provider=ReplayCognitionProvider(records))
+    replayed.run(96 * 3)
+    assert replayed.digest == original.digest

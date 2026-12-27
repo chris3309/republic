@@ -23,6 +23,17 @@ services:
       DEFAULT_POPULATION: ${DEFAULT_POPULATION:-20}
       DEFAULT_SPEED: ${DEFAULT_SPEED:-2}
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      # Tier 3 cognition (see .env.example). Mock unless you choose otherwise.
+      COGNITION_PROVIDER: ${COGNITION_PROVIDER:-mock}
+      COGNITION_MODEL: ${COGNITION_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      COGNITION_PRICE_INPUT_PER_MTOK: ${COGNITION_PRICE_INPUT_PER_MTOK:-}
+      COGNITION_PRICE_OUTPUT_PER_MTOK: ${COGNITION_PRICE_OUTPUT_PER_MTOK:-}
+      # Ollama running on the host machine, reached from inside the container.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     depends_on:

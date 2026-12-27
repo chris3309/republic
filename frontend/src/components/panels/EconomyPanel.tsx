@@ -19,11 +19,13 @@ export function EconomyPanel({
   history,
   citizens,
   businesses,
+  cognitionProvider,
 }: {
   metrics: Metrics;
   history: Metrics[];
   citizens: CitizenView[];
   businesses: BusinessView[];
+  cognitionProvider: string;
 }) {
   const xs = history.map((m) => (m.tick ?? 0) / 96);
   const col = (k: string) => history.map((m) => m[k] ?? 0);
@@ -166,7 +168,11 @@ export function EconomyPanel({
           <Stat label="Calls" value={`${metrics.cognition_calls ?? 0}`} />
           <Stat label="Tokens" value={`${(metrics.cognition_tokens ?? 0).toLocaleString()}`} />
           <Stat label="Cost" value={`$${((metrics.cognition_cost_micro_usd ?? 0) / 1e6).toFixed(2)}`} />
-          <p className="col-span-3 text-[10px] text-stone-500">Mock provider: deterministic, no model calls, no cost.</p>
+          <p className="col-span-3 text-[10px] text-stone-500">
+            {cognitionProvider === "mock"
+              ? "Mock provider: deterministic, no model calls, no cost."
+              : `Provider: ${cognitionProvider}. Every response is recorded for replay.`}
+          </p>
         </CardContent>
       </Card>
     </div>
