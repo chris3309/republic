@@ -22,6 +22,9 @@ Every tick, before any new decision (`pre_decision`):
    or hunger ≥ 90 and energy ≥ 40.
 2. **Exhaustion** (energy ≤ 6): fall asleep on the spot.
 3. **Urgent hunger** (≥ 65) with food in hand: eat now.
+   **Infants** (see SIMULATION_RULES.md §8) never reach Tier 2: they eat food
+   they hold when urgently hungry, otherwise go home and sleep (at night or
+   with energy < 60) or rest there. Their meals come from carers.
 4. **Completion**: the intention expired; a work shift ended (or the job was
    lost); leisure at nightfall; walking home to sleep after daybreak with
    energy > 50.
@@ -42,8 +45,8 @@ recorded:
 | Intention | Main factors |
 |-----------|--------------|
 | Sleep (home) | fatigue `1.7 (1−e)^1.5`, night `0.9`, evening `0.35`, routine `0.3 × conscientiousness` at night; only at night or when energy < 45 |
-| Eat (own food) | hunger `2.1 h^1.3`, restraint `−0.25 × conscientiousness` |
-| Buy food | shortage `0.9 × (1 − food/6)`, hunger `0.8 h × shortage + 2.2 h² if no food`, planning, affordability (`−2` if they believe they cannot afford it), believed out of stock, shop hours, found closed recently, closing before arrival |
+| Eat (own food) | hunger `2.1 h^1.3`, restraint `−0.25 × conscientiousness`, children first `−0.35 (0.5 + empathy)` when a parent holds no more food than they have dependent children |
+| Buy food | shortage `0.9 × (1 − food/target)` with target `6 + 3 × dependent children`, quantity `2 + 4 × conscientiousness + 2 × dependent children`, hunger `0.8 h × shortage + 2.2 h² if no food`, planning, affordability (`−2` if they believe they cannot afford it), believed out of stock, shop hours, found closed recently, closing before arrival |
 | Work shift | duty `0.5 + 1.1 × conscientiousness`, loyalty, money need, purpose, fatigue `−0.9 (1−e)²`, hunger `−0.9 h²`, unpaid wages |
 | Quit job | grievance from unpaid wages, minus loyalty and risk aversion |
 | Seek job | ambition, money need, purpose, confidence in the opening belief, wage; skipped if the believed wage is below the citizen's reservation wage (greed-dependent) |
@@ -51,13 +54,33 @@ recorded:
 | Socialise (park, square) | loneliness `1.4 s^1.2 (0.5 + extraversion)`, evening, crowd size |
 | Visit a friend | loneliness, affinity, family; needs a fresh belief about where the friend is |
 | Forage (wilds) | hunger (+`1.6 h²` with no food), money need, temperament, effort `−0.75`, food already held, believed scarcity; at night only when desperate |
-| Rest (home), wander (park) | tiredness, introversion; curiosity, openness |
+| Rest (home), wander (park) | tiredness, introversion, children `0.12 × min(children, 3) × (0.5 + empathy)` by day for parents; curiosity, openness |
+
+**Minors** (under the adult age) get no work, quit, job-search or shopping
+candidates, and children under the adolescent age cannot forage. The engine
+also rejects those actions from minors ("too young"), and minors never
+escalate to Tier 3.
 
 All candidates with a destination pay a travel cost
 `−0.05 × travel ticks × (1.2 − 0.4 × patience)`. Continuing the current
 intention gets a small momentum bonus.
 
 Money need = `1 − balance / (7 × believed daily food cost)`, clipped to 0..1.
+The daily food cost counts 3 meals for the citizen and 2 for each of their
+dependent children.
+
+### Family planning
+
+Once a day each partnered adult in a fertile couple decides whether they
+want a child now: `P(yes) = sigmoid(Σ factors / 0.25)` with factors baseline
+`−0.2`, nurture `0.55 × mean(agreeableness, empathy)`, bond
+`0.45 × attachment`, partner affinity `0.2 × affinity`, money need `−0.7 ×`,
+food stock `0.04 × min(food, 8) − 0.15`, hunger `−1.0 × max(0, h − 0.5)`,
+health `−0.6 × (1 − health)`, children `−0.3 × dependent children`, crowding
+`−0.3 × crowding`, planning `−0.1 × conscientiousness` if unemployed, and
+time left `+0.15` within 5 years of the end of the fertile window. The draw
+and its factors are stored as the citizen's `family_plan`. A child is
+conceived only when both partners say yes on the same day (§8 of the rules).
 Prices come from the citizen's beliefs, not from the world.
 
 ### Selection: bounded rationality
@@ -211,8 +234,9 @@ Real models are not deterministic. A run made with one is reproducible from
 its records: `ReplayCognitionProvider` returns the recorded answers, and the
 replayed run has the same digest (tested with a fake OpenAI server).
 
-`CognitionService` enforces budgets, concurrency (thread pool, results always
-returned in request order), timeouts, validation, token and cost accounting,
+`CognitionService` enforces budgets (with `max_concurrency` 1 a batch stops
+at a money cap; concurrent batches can finish slightly past it), concurrency
+(thread pool, results always returned in request order), timeouts, validation, token and cost accounting,
 and records every call (`CognitionRecord`) to the snapshot and the database.
 The simulation works with cognition disabled (`cognition.enabled = false`).
 

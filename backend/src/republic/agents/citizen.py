@@ -54,6 +54,15 @@ class Appearance(BaseModel):
     pants: str
 
 
+class LifeStage(StrEnum):
+    """Stage of life, derived from age (see DemographicsConfig)."""
+
+    INFANT = "infant"
+    CHILD = "child"
+    ADOLESCENT = "adolescent"
+    ADULT = "adult"
+
+
 class Activity(StrEnum):
     IDLE = "idle"
     TRAVELING = "traveling"
@@ -117,11 +126,17 @@ class Relationship(BaseModel):
     affinity: float = 0.0  # -1..1: dislike .. like
     trust: float = 0.5  # 0..1
     is_family: bool = False
+    # Partnership: a mutual, recorded bond between two adults (both sides set).
+    is_partner: bool = False
+    # 0..1: romantic attachment this citizen feels. Grows only between adults.
+    attachment: float = 0.0
     interactions: int = 0
     last_interaction_tick: int | None = None
 
     @property
     def label(self) -> str:
+        if self.is_partner:
+            return "partner"
         if self.is_family:
             return "family"
         if self.familiarity >= 0.25 and self.affinity >= 0.35:
@@ -159,6 +174,15 @@ class DecisionRecord(BaseModel):
     rationale: str | None = None  # Tier 3 only; untrusted text
 
 
+class FamilyPlan(BaseModel):
+    """A partnered adult's latest decision about having a child (daily)."""
+
+    day: int
+    wants_child: bool
+    probability: float
+    factors: dict[str, float] = {}
+
+
 class ActionRecord(BaseModel):
     tick: int
     action: str
@@ -176,6 +200,16 @@ class Citizen(BaseModel):
     home_id: str
     family_ids: list[str] = []
     appearance: Appearance
+
+    # Life course and family (see demographics/).
+    birth_tick: int | None = None  # negative for citizens born before the run
+    life_stage: LifeStage = LifeStage.ADULT
+    generation: int = 0
+    parent_ids: list[str] = []
+    children_ids: list[str] = []
+    partner_id: str | None = None
+    partnered_tick: int | None = None
+    family_plan: FamilyPlan | None = None
 
     personality: Personality
     needs: Needs = Field(default_factory=Needs)
@@ -229,6 +263,10 @@ class Citizen(BaseModel):
     @property
     def name(self) -> str:
         return f"{self.first_name} {self.last_name}"
+
+    @property
+    def is_adult(self) -> bool:
+        return self.life_stage == LifeStage.ADULT
 
     @property
     def food(self) -> int:

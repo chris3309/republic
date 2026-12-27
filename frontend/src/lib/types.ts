@@ -46,9 +46,12 @@ export interface CitizenIdentity {
   first_name: string;
   last_name: string;
   age: number;
+  life_stage: LifeStage;
   home_id: string;
   appearance: Appearance;
 }
+
+export type LifeStage = "infant" | "child" | "adolescent" | "adult";
 
 export interface CitizenView {
   id: string;
@@ -207,6 +210,32 @@ export interface ActionRecord {
   detail: string | null;
 }
 
+export interface PersonRef {
+  id: string;
+  name: string;
+  age: number;
+  alive: boolean;
+}
+
+export interface FamilyPlan {
+  day: number;
+  wants_child: boolean;
+  probability: number;
+  factors: Record<string, number>;
+}
+
+export interface FamilyView {
+  life_stage: LifeStage;
+  generation: number;
+  home_name: string;
+  partner: PersonRef | null;
+  parents: PersonRef[];
+  children: PersonRef[];
+  /** Simulated day (0-based) the expected child is due, if expecting. */
+  expecting_due_day: number | null;
+  family_plan: FamilyPlan | null;
+}
+
 export interface CitizenDetail {
   identity: CitizenIdentity;
   biography: string;
@@ -233,6 +262,7 @@ export interface CitizenDetail {
   actions: ActionRecord[];
   reputation: number;
   died_tick: number | null;
+  family: FamilyView;
 }
 
 export interface RelationshipGraph {
@@ -255,5 +285,7 @@ export type ServerMessage =
       businesses: BusinessView[];
       events: SimEvent[];
       metrics: Metrics;
+      /** Citizens born this tick or whose age, stage or home changed. */
+      identities: CitizenIdentity[];
     }
   | { type: "status"; simulation: SimulationSummary };

@@ -36,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import Activity, Citizen
+from republic.agents.citizen import Activity, Citizen, LifeStage
 from republic.cognition.provider import ProviderResult
 from republic.cognition.speech import (
     EVERYONE,
@@ -105,6 +105,8 @@ def free_to_join(sim: Simulation, c: Citizen, convo: Conversation) -> bool:
         return False
     if c.activity == Activity.SLEEPING or c.travel is not None:
         return False
+    if c.life_stage == LifeStage.INFANT:
+        return False
     return convo.at_work or c.activity != Activity.WORKING
 
 
@@ -156,7 +158,7 @@ def _willingness(giver: Citizen, receiver: Citizen) -> float:
     rel = giver.relationships.get(receiver.id)
     p = giver.personality
     affinity = rel.affinity if rel else 0.0
-    family = 0.35 if rel is not None and rel.is_family else 0.0
+    family = 0.35 if rel is not None and (rel.is_family or rel.is_partner) else 0.0
     return 0.5 * p.empathy + 0.35 * affinity + family - 0.3 * p.greed
 
 
@@ -544,7 +546,8 @@ def apply(sim: Simulation, convo: Conversation) -> None:
     _settle(sim, convo, tick)
 
 
-def _pair_tone(convo: Conversation, me: str, other: str) -> float | None:
+def pair_tone(convo: Conversation, me: str, other: str) -> float | None:
+    """Mean tone of the lines between two participants, or None if none."""
     tones = [
         t.tone
         for t in convo.turns
@@ -572,7 +575,7 @@ def _settle(sim: Simulation, convo: Conversation, tick: int) -> None:
     noise = sim.rng.social
     for me in people:
         heard = [
-            q for o in people if o.id != me.id if (q := _pair_tone(convo, me.id, o.id)) is not None
+            q for o in people if o.id != me.id if (q := pair_tone(convo, me.id, o.id)) is not None
         ]
         mine = sum(heard) / len(heard) if heard else overall
         took_part = any(t.speaker_id == me.id or t.to_id == me.id for t in convo.turns)
@@ -587,7 +590,7 @@ def _settle(sim: Simulation, convo: Conversation, tick: int) -> None:
         for other in people:
             if other.id == me.id:
                 continue
-            q = _pair_tone(convo, me.id, other.id)
+            q = pair_tone(convo, me.id, other.id)
             # Ties form more slowly in a crowd, and more slowly still with
             # someone you never spoke to directly.
             weight = (1.0 if q is not None else 0.4) * group_weight
@@ -658,7 +661,7 @@ def _settle(sim: Simulation, convo: Conversation, tick: int) -> None:
         )
         line = _notable_line(convo, me.id)
         quote = f' {sim.name_of(line.speaker_id)} said: "{line.text[:120]}"' if line else ""
-        pair_q = _pair_tone(convo, me.id, others[0].id) if len(others) == 1 else overall
+        pair_q = pair_tone(convo, me.id, others[0].id) if len(others) == 1 else overall
         q = overall if pair_q is None else pair_q
         remember(
             me,
@@ -830,7 +833,10 @@ def run_all(sim: Simulation, convos: list[Conversation]) -> None:
     for convo in convos:
         recruit(sim, convo)
         convo.seed = sim.rng.social.getrandbits(64)
-        if can_voice and sim.rng.social.random() < cfg.model_share:
+        voiced_draw = can_voice and sim.rng.social.random() < cfg.model_share
+        # Minors' conversations are never voiced by a model (minors stay below Tier 3).
+        adults_only = all(sim.citizens[p].is_adult for p in convo.participants)
+        if voiced_draw and adults_only:
             room = service.speech_room(cfg.model_turns_per_day, allotted)
             convo.model_turns = min(max_turns(sim, convo), room)
             allotted += convo.model_turns

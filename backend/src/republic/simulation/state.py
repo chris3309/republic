@@ -45,6 +45,25 @@ class EventLogState(BaseModel):
     recent: list[Event] = []
 
 
+class Pregnancy(BaseModel):
+    """An expected child of a partnership. Modelled at the couple level: the
+    simulation records which two citizens are the parents, not who carries."""
+
+    id: str
+    parent_ids: list[str]
+    home_id: str
+    conceived_tick: int
+    due_tick: int
+
+
+class DemographyStats(BaseModel):
+    births: int = 0
+    deaths_by_cause: dict[str, int] = {}
+    partnerships_formed: int = 0
+    partnerships_ended: int = 0
+    pregnancies_lost: int = 0
+
+
 class WorldState(BaseModel):
     version: int = SNAPSHOT_VERSION
     simulation_id: str
@@ -61,4 +80,6 @@ class WorldState(BaseModel):
     cognition: CognitionState = Field(default_factory=CognitionState)
     rng: RngState
     metrics_history: list[dict[str, float]] = []
+    pregnancies: list[Pregnancy] = []
+    demography: DemographyStats = Field(default_factory=DemographyStats)
     last_planning_day: int = -1

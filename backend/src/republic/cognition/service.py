@@ -113,13 +113,21 @@ class CognitionService:
     def has_global_budget(self, pending: int = 0) -> bool:
         """Room for one more call today, counting calls already queued this tick.
 
-        Money caps are checked against what has been spent so far, so the last
-        batch before a cap can finish slightly past it.
+        Money caps are checked against what has been spent so far. Run one at a
+        time (max_concurrency 1), a batch stops at the cap; run concurrently,
+        the last batch before a cap can finish slightly past it.
         """
         stats, cfg = self.state.stats, self.config
         return (
             stats.calls_today + pending < cfg.global_daily_budget
             and stats.cost_today_micro_usd < cfg.daily_cost_budget_micro_usd
+            and stats.cost_micro_usd < cfg.total_cost_budget_micro_usd
+        )
+
+    def _within_money_caps(self) -> bool:
+        stats, cfg = self.state.stats, self.config
+        return (
+            stats.cost_today_micro_usd < cfg.daily_cost_budget_micro_usd
             and stats.cost_micro_usd < cfg.total_cost_budget_micro_usd
         )
 
@@ -184,8 +192,18 @@ class CognitionService:
             return []
         results: list[ProviderResult | Exception] = []
         if self.config.max_concurrency <= 1 or len(requests) == 1:
+            # One at a time: stop calling as soon as a money cap is reached, so
+            # a large batch cannot run far past it.
+            sequential: list[Outcome] = []
             for req in requests:
-                results.append(self._call(req))
+                if not self._within_money_caps():
+                    self.state.stats.budget_denials += 1
+                    sequential.append(
+                        Outcome(request=req, response=None, error="cost budget reached")
+                    )
+                    continue
+                sequential.append(self._finish(req, self._call(req)))
+            return sequential
         else:
             with ThreadPoolExecutor(max_workers=self.config.max_concurrency) as pool:
                 futures = [pool.submit(self.provider.decide, r) for r in requests]

@@ -11,6 +11,7 @@ from republic.agents.citizen import (
     Appearance,
     DecisionRecord,
     Emotion,
+    FamilyPlan,
     Goal,
     Needs,
     Personality,
@@ -89,6 +90,7 @@ class CitizenIdentity(BaseModel):
     first_name: str
     last_name: str
     age: int
+    life_stage: str
     home_id: str
     appearance: Appearance
 
@@ -134,6 +136,25 @@ class RelationshipView(BaseModel):
     interactions: int
 
 
+class PersonRef(BaseModel):
+    id: str
+    name: str
+    age: int
+    alive: bool
+
+
+class FamilyView(BaseModel):
+    life_stage: str
+    generation: int
+    home_name: str
+    partner: PersonRef | None
+    parents: list[PersonRef]
+    children: list[PersonRef]
+    # Simulated day (0-based) the expected child is due, if the citizen is expecting.
+    expecting_due_day: int | None
+    family_plan: FamilyPlan | None
+
+
 class CitizenDetail(BaseModel):
     identity: CitizenIdentity
     biography: str
@@ -160,6 +181,7 @@ class CitizenDetail(BaseModel):
     actions: list[ActionRecord]
     reputation: float
     died_tick: int | None
+    family: FamilyView
 
 
 class TickMessage(BaseModel):
@@ -169,6 +191,8 @@ class TickMessage(BaseModel):
     businesses: list[BusinessView]
     events: list[Event]
     metrics: dict[str, float]
+    # Identities of citizens born this tick or whose age, stage or home changed.
+    identities: list[CitizenIdentity] = []
 
 
 class StatusMessage(BaseModel):

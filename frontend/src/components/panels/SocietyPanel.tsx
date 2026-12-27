@@ -98,6 +98,25 @@ export function SocietyPanel({
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle>Families</CardTitle>
+          <span className="text-[10px] text-stone-500">
+            {history.at(-1)?.births ?? 0} born · mean age {(history.at(-1)?.mean_age ?? 0).toFixed(1)}
+          </span>
+        </CardHeader>
+        <CardContent>
+          <LineChart
+            xs={xs}
+            min={0}
+            series={[
+              { label: "partnerships", colour: "#e6a0c4", values: history.map((m) => m.partnerships ?? 0) },
+              { label: "children", colour: "#8fc3e0", values: history.map((m) => m.children ?? 0) },
+              { label: "expecting", colour: "#e0b84f", values: history.map((m) => m.pregnancies ?? 0) },
+            ]}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
           <CardTitle>Friendships and mood</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">

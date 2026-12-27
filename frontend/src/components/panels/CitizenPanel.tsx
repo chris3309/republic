@@ -5,10 +5,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, Trait } from "@/components/ui/meter";
 import { api } from "@/lib/api";
-import type { CitizenDetail, DecisionRecord } from "@/lib/types";
+import type { CitizenDetail, DecisionRecord, FamilyView, PersonRef } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
 
 const RELATION_COLOURS: Record<string, string> = {
+  partner: "text-pink-200",
   family: "text-violet-200",
   friend: "text-emerald-200",
   rival: "text-rose-300",
@@ -50,6 +51,80 @@ function Decision({ d }: { d: DecisionRecord }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function Person({ p }: { p: PersonRef }) {
+  return (
+    <span className={p.alive ? "text-stone-200" : "text-stone-500 line-through"}>
+      {p.name} <span className="text-stone-500">({p.age})</span>
+    </span>
+  );
+}
+
+function Family({ f }: { f: FamilyView }) {
+  const plan = f.family_plan;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Family</CardTitle>
+        <span className="text-[10px] text-stone-500">
+          {humanize(f.life_stage)} · generation {f.generation}
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        <div className="text-stone-400">
+          Home: <span className="text-stone-200">{f.home_name}</span>
+        </div>
+        <div className="text-stone-400">
+          Partner: {f.partner ? <Person p={f.partner} /> : <span className="text-stone-500">none</span>}
+        </div>
+        {f.parents.length > 0 && (
+          <div className="text-stone-400">
+            Parents:{" "}
+            {f.parents.map((p, i) => (
+              <span key={p.id}>
+                {i > 0 && ", "}
+                <Person p={p} />
+              </span>
+            ))}
+          </div>
+        )}
+        {f.children.length > 0 && (
+          <div className="text-stone-400">
+            Children:{" "}
+            {f.children.map((p, i) => (
+              <span key={p.id}>
+                {i > 0 && ", "}
+                <Person p={p} />
+              </span>
+            ))}
+          </div>
+        )}
+        {f.expecting_due_day !== null && (
+          <div className="text-pink-200">Expecting a child, due on day {f.expecting_due_day + 1}</div>
+        )}
+        {plan && (
+          <div className="rounded border border-stone-800 p-1.5">
+            <div className="text-stone-300">
+              Day {plan.day + 1}: {plan.wants_child ? "wanted a child" : "did not want a child yet"}{" "}
+              <span className="text-stone-500">(p {plan.probability.toFixed(2)})</span>
+            </div>
+            <div className="mt-0.5 flex flex-wrap gap-1">
+              {Object.entries(plan.factors)
+                .filter(([, v]) => Math.abs(v) >= 0.01)
+                .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+                .map(([k, v]) => (
+                  <span key={k} className={`text-[10px] ${v >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                    {humanize(k)} {v >= 0 ? "+" : ""}
+                    {v.toFixed(2)}
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -107,6 +182,8 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
           )}
         </CardContent>
       </Card>
+
+      <Family f={d.family} />
 
       <Card>
         <CardHeader>

@@ -19,7 +19,15 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel
 
-STREAM_NAMES: tuple[str, ...] = ("init", "world", "decisions", "resolution", "social", "cognition")
+STREAM_NAMES: tuple[str, ...] = (
+    "init",
+    "world",
+    "decisions",
+    "resolution",
+    "social",
+    "cognition",
+    "demographics",
+)
 
 
 def derive_seed(master_seed: int, name: str) -> int:
@@ -67,6 +75,10 @@ class RngStreams:
     @property
     def cognition(self) -> random.Random:
         return self._streams["cognition"]
+
+    @property
+    def demographics(self) -> random.Random:
+        return self._streams["demographics"]
 
     # -- serialisation -------------------------------------------------
     def to_state(self) -> RngState:

@@ -56,7 +56,43 @@ def check_invariants(sim: Simulation) -> list[str]:
                 problems.append(f"{b.name} lists {cid} who works elsewhere")
         if len(b.member_ids) != len(dict.fromkeys(b.member_ids)):
             problems.append(f"{b.name} lists an employee twice")
+    problems.extend(_family_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
+    return problems
+
+
+def _family_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    citizens = sim.citizens
+    for c in sim.state.citizens:
+        if c.partner_id is not None:
+            p = citizens.get(c.partner_id)
+            if p is None or p.partner_id != c.id:
+                problems.append(f"{c.name}'s partnership is one-sided")
+            elif not (c.alive and p.alive):
+                problems.append(f"{c.name} is partnered with someone who is not alive")
+            elif not (c.is_adult and p.is_adult):
+                problems.append(f"{c.name} is in a partnership involving a minor")
+        for rel in c.relationships.values():
+            if rel.attachment > 0.0 and not c.is_adult:
+                problems.append(f"{c.name} is a minor with attachment to {rel.target_id}")
+            if rel.is_partner and rel.target_id != c.partner_id:
+                problems.append(f"{c.name} has a stale partner flag")
+        for pid in c.parent_ids:
+            parent = citizens.get(pid)
+            if parent is None or c.id not in parent.children_ids:
+                problems.append(f"{c.name}'s parent record is inconsistent")
+        for kid in c.children_ids:
+            child = citizens.get(kid)
+            if child is None or c.id not in child.parent_ids:
+                problems.append(f"{c.name}'s child record is inconsistent")
+        if c.alive and not c.is_adult and c.employer_id is not None:
+            problems.append(f"{c.name} is a minor with a job")
+    for preg in sim.state.pregnancies:
+        if len(preg.parent_ids) != 2 or preg.parent_ids[0] == preg.parent_ids[1]:
+            problems.append(f"pregnancy {preg.id} does not have two parents")
+        if preg.due_tick <= preg.conceived_tick:
+            problems.append(f"pregnancy {preg.id} is due before it began")
     return problems
