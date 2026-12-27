@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
+from republic.agents.conversation import Conversation, pair_tone
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
@@ -66,6 +67,24 @@ def after_conversation(sim: Simulation, a: Citizen, b: Citizen, quality: float) 
             )
     if a.partner_id is None and b.partner_id is None:
         _maybe_propose(sim, a, b)
+
+
+def after_conversations(sim: Simulation, convos: list[Conversation]) -> None:
+    """Attachment from this tick's conversations: for every pair present, the
+    tone of the lines between them (or the conversation's overall tone, at a
+    group's lower weight, if they never spoke to each other directly)."""
+    for convo in convos:
+        people = [sim.citizens[p] for p in convo.participants]
+        if len(people) < 2 or not convo.turns:
+            continue
+        overall = sum(t.tone for t in convo.turns) / len(convo.turns)
+        group_weight = 1.0 / (len(people) - 1)
+        for i, a in enumerate(people):
+            for b in people[i + 1 :]:
+                q = pair_tone(convo, a.id, b.id)
+                weight = group_weight if q is not None else 0.4 * group_weight
+                quality = (overall if q is None else q) * weight
+                after_conversation(sim, a, b, max(-1.0, min(1.0, quality)))
 
 
 def wants_partner(sim: Simulation, me: Citizen, other: Citizen) -> bool:

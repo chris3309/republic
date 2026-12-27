@@ -13,9 +13,10 @@ import time
 
 import httpx
 
-from republic.cognition import prompt
+from republic.cognition import prompt, speech
 from republic.cognition.http import ProviderError, post_json
 from republic.cognition.provider import CognitionRequest, ProviderResult, estimate_tokens
+from republic.cognition.speech import SpeechRequest
 
 DEFAULT_OLLAMA_MODEL = "llama3.2:3b"
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
@@ -43,28 +44,44 @@ class OllamaCognitionProvider:
         self._url = base_url.rstrip("/") + "/api/chat"
         self._client = httpx.Client(timeout=timeout_seconds, transport=transport)
 
-    def payload(self, request: CognitionRequest) -> dict[str, object]:
-        options: dict[str, object] = {
-            "num_predict": self.max_output_tokens,
-            "seed": prompt.request_seed(request),
-        }
+    def payload(
+        self, messages: list[dict[str, str]], schema: dict[str, object], seed: int
+    ) -> dict[str, object]:
+        options: dict[str, object] = {"num_predict": self.max_output_tokens, "seed": seed}
         if self.temperature is not None:
             options["temperature"] = self.temperature
         return {
             "model": self.model,
-            "messages": prompt.messages(request),
+            "messages": messages,
             "stream": False,
-            "format": prompt.response_schema(request),
+            "format": schema,
             "options": options,
             # Keep the model loaded between ticks instead of reloading it.
             "keep_alive": self.keep_alive,
         }
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
+        return self.complete(
+            prompt.messages(request), prompt.response_schema(request), _seed(request.request_hash())
+        )
+
+    def speak(self, request: SpeechRequest) -> ProviderResult:
+        return self.complete(
+            speech.speech_messages(request),
+            speech.speech_schema(request),
+            _seed(request.request_hash()),
+        )
+
+    def complete(
+        self, messages: list[dict[str, str]], schema: dict[str, object], seed: int
+    ) -> ProviderResult:
         started = time.monotonic()
         try:
             data = post_json(
-                self._client, self._url, self.payload(request), retries=self.max_retries
+                self._client,
+                self._url,
+                self.payload(messages, schema, seed),
+                retries=self.max_retries,
             )
         except ProviderError as exc:
             if "not found" in str(exc):
@@ -77,9 +94,7 @@ class OllamaCognitionProvider:
         if not isinstance(content, str) or not content.strip():
             raise ProviderError(f"empty answer (done_reason={data.get('done_reason')})")
         raw = prompt.strip_code_fence(content)
-        tokens_in = _int(data.get("prompt_eval_count")) or estimate_tokens(
-            prompt.user_message(request)
-        )
+        tokens_in = _int(data.get("prompt_eval_count")) or estimate_tokens(messages[-1]["content"])
         tokens_out = _int(data.get("eval_count")) or estimate_tokens(raw)
         return ProviderResult(
             raw_text=raw,
@@ -95,3 +110,8 @@ class OllamaCognitionProvider:
 
 def _int(value: object) -> int:
     return value if isinstance(value, int) and value >= 0 else 0
+
+
+def _seed(request_hash: str) -> int:
+    """A stable per-request seed: the same request gets the same sampling."""
+    return int(request_hash[:8], 16)

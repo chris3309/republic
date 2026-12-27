@@ -26,6 +26,7 @@ const TYPES = [
   "quit_job",
   "introduced",
   "conversation",
+  "utterance",
   "gossip",
   "food_shared",
   "foraged",
@@ -61,7 +62,8 @@ export function EventFeed({
   const [fetched, setFetched] = useState<SimEvent[] | null>(null);
 
   const citizenFilter = onlySelected ? selectedCitizenId : null;
-  const minImportance = minor ? 0 : 0.2;
+  // Picking a type shows all of its events, small talk included.
+  const minImportance = minor || type ? 0 : 0.2;
   const sinceTick = days > 0 ? Math.max(0, currentTick - days * 96) : undefined;
   const filtered = Boolean(citizenFilter || type || days > 0 || minor);
 

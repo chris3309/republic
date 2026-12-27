@@ -20,6 +20,7 @@ from republic.cognition.provider import (
     ProviderResult,
     parse_response,
 )
+from republic.cognition.speech import SpeechRequest
 from republic.simulation.config import CognitionConfig
 
 
@@ -45,6 +46,9 @@ class CognitionStats(BaseModel):
     cost_micro_usd: int = 0
     calls_today: int = 0
     cost_today_micro_usd: int = 0
+    # Conversation lines written by a model (also counted in `calls`).
+    speech_calls: int = 0
+    speech_calls_today: int = 0
     budget_denials: int = 0
 
 
@@ -74,7 +78,13 @@ class ReplayCognitionProvider:
             self.name = records[0].provider
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
-        rec = self._by_key.get((request.tick, request.citizen_id, request.trigger))
+        return self._lookup(request.tick, request.citizen_id, request.trigger)
+
+    def speak(self, request: SpeechRequest) -> ProviderResult:
+        return self._lookup(request.tick, request.citizen_id, request.trigger)
+
+    def _lookup(self, tick: int, citizen_id: str, trigger: str) -> ProviderResult:
+        rec = self._by_key.get((tick, citizen_id, trigger))
         if rec is None:
             raise LookupError("no recorded response for this request")
         return ProviderResult(
@@ -124,6 +134,58 @@ class CognitionService:
     def reset_daily(self) -> None:
         self.state.stats.calls_today = 0
         self.state.stats.cost_today_micro_usd = 0
+        self.state.stats.speech_calls_today = 0
+
+    # -- conversation lines -------------------------------------------------
+    def speaks(self) -> bool:
+        """True when a real model (not the rule-based mock) can write lines."""
+        provider = self.provider
+        return (
+            provider.name != "mock"
+            and hasattr(provider, "speak")
+            and getattr(provider, "available", True)
+        )
+
+    def speech_room(self, daily_cap: int, allotted: int) -> int:
+        """How many more model-written lines today, counting ones already allotted."""
+        stats, cfg = self.state.stats, self.config
+        if (
+            stats.cost_today_micro_usd >= cfg.daily_cost_budget_micro_usd
+            or stats.cost_micro_usd >= cfg.total_cost_budget_micro_usd
+        ):
+            return 0
+        return max(0, daily_cap - stats.speech_calls_today - allotted)
+
+    def record_speech(
+        self,
+        request: SpeechRequest,
+        result: ProviderResult | Exception,
+        valid: bool,
+        error: str | None,
+    ) -> None:
+        stats = self.state.stats
+        stats.calls += 1
+        stats.speech_calls += 1
+        stats.speech_calls_today += 1
+        if isinstance(result, Exception):
+            stats.failures += 1
+            self._store(request, "", 0, 0, 0, valid=False, error=error)
+            return
+        stats.tokens_in += result.tokens_in
+        stats.tokens_out += result.tokens_out
+        stats.cost_micro_usd += result.cost_micro_usd
+        stats.cost_today_micro_usd += result.cost_micro_usd
+        if not valid:
+            stats.failures += 1
+        self._store(
+            request,
+            result.raw_text[:2000],
+            result.tokens_in,
+            result.tokens_out,
+            result.cost_micro_usd,
+            valid=valid,
+            error=error,
+        )
 
     def decide_batch(self, requests: list[CognitionRequest]) -> list[Outcome]:
         if not requests:
@@ -205,7 +267,7 @@ class CognitionService:
 
     def _store(
         self,
-        request: CognitionRequest,
+        request: CognitionRequest | SpeechRequest,
         raw: str,
         tokens_in: int,
         tokens_out: int,

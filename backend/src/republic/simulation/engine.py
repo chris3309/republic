@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
+from republic.agents import conversation
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import (
     ActionRecord,
@@ -21,13 +22,14 @@ from republic.agents.citizen import (
     Goal,
     IntentionKind,
     IntentionSource,
+    LifeStage,
     TravelState,
 )
 from republic.agents.generation import generate_citizens
 from republic.agents.needs import update_needs
 from republic.agents.perception import observe, read_notice_board
 from republic.agents.routine import pre_decision
-from republic.agents.social import acceptance_probability, converse
+from republic.agents.social import acceptance_probability
 from republic.agents.utility import (
     Scored,
     choose,
@@ -43,7 +45,7 @@ from republic.cognition.triggers import build_request, check_trigger, describe, 
 from republic.demographics.care import feed_children, pass_on_estate
 from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
-from republic.demographics.partnership import after_conversation, end_partnership
+from republic.demographics.partnership import after_conversations, end_partnership
 from republic.economy import market
 from republic.economy.business import Business, BusinessKind
 from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals
@@ -88,6 +90,7 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.DIED: EventCategory.LIFE,
     EventType.INTRODUCED: EventCategory.SOCIAL,
     EventType.CONVERSATION: EventCategory.SOCIAL,
+    EventType.UTTERANCE: EventCategory.SOCIAL,
     EventType.GOSSIP: EventCategory.SOCIAL,
     EventType.FOOD_SHARED: EventCategory.SOCIAL,
     EventType.ARRIVED: EventCategory.MOVEMENT,
@@ -171,6 +174,7 @@ class Simulation:
         self.priority: dict[str, int] = {}
         self._staffed: dict[str, bool] = {}
         self._injected: dict[str, Action] = {}
+        self._conversations: list[conversation.Conversation] = []
         self._listeners: list[TickListener] = []
         self.metrics: dict[str, float] = (
             dict(state.metrics_history[-1]) if state.metrics_history else {}
@@ -1098,6 +1102,10 @@ class Simulation:
         self._workplace_chats(by_kind.get(ActionKind.WORK, []))
         if self.cfg.demographics.enabled:
             self._home_chats()
+        convos, self._conversations = self._conversations, []
+        conversation.run_all(self, convos)
+        if self.cfg.demographics.enabled:
+            after_conversations(self, convos)
             feed_children(self)
 
     def _simple(self, c: Citizen, kind: ActionKind) -> None:
@@ -1177,8 +1185,7 @@ class Simulation:
             a.talked_tick = tick
             self._history(a, "talk", "declined", b.name)
             return
-        quality = converse(self, a, b)
-        after_conversation(self, a, b, quality)
+        self._open_conversation(a, b, at_work=False)
         self._history(a, "talk", "ok", b.name)
         self._history(b, "talk", "ok", a.name)
         if a.intention is not None and a.intention.kind == IntentionKind.VISIT:
@@ -1203,10 +1210,20 @@ class Simulation:
                     continue
                 other = others[self.rng.social.randrange(len(others))]
                 if self.rng.social.random() < acceptance_probability(other, c):
-                    quality = converse(self, c, other)
-                    after_conversation(self, c, other, quality)
-                    c.activity = Activity.WORKING
-                    other.activity = Activity.WORKING
+                    self._open_conversation(c, other, at_work=True)
+
+    def _open_conversation(self, a: Citizen, b: Citizen, at_work: bool) -> None:
+        tick = self.clock.tick
+        a.talked_tick = tick
+        b.talked_tick = tick
+        self._conversations.append(
+            conversation.Conversation(
+                id=f"conv-{tick}-{len(self._conversations)}",
+                location_id=a.location_id,
+                participants=[a.id, b.id],
+                at_work=at_work,
+            )
+        )
 
     def _home_chats(self) -> None:
         """Housemates who are at home and awake sometimes talk."""
@@ -1218,6 +1235,7 @@ class Simulation:
                 c.location_id is not None
                 and c.location_id == c.home_id
                 and c.activity in (Activity.IDLE, Activity.RESTING, Activity.EATING)
+                and c.life_stage != LifeStage.INFANT
             ):
                 at_home.setdefault(c.location_id, []).append(c)
         for people in at_home.values():
@@ -1233,8 +1251,7 @@ class Simulation:
                     continue
                 other = others[self.rng.social.randrange(len(others))]
                 if self.rng.social.random() < acceptance_probability(other, c):
-                    quality = converse(self, c, other)
-                    after_conversation(self, c, other, quality)
+                    self._open_conversation(c, other, at_work=False)
 
     def _move(self, c: Citizen, location_id: str) -> None:
         loc = self.locations[location_id]

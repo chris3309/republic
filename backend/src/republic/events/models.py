@@ -45,6 +45,7 @@ class EventType(StrEnum):
     FORAGED = "foraged"
     INTRODUCED = "introduced"
     CONVERSATION = "conversation"
+    UTTERANCE = "utterance"  # one line said in a conversation
     GOSSIP = "gossip"
     FOOD_SHARED = "food_shared"
     ARRIVED = "arrived"

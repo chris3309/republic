@@ -94,6 +94,20 @@ def build_request(
                 business_id=sc.business_id,
             )
         )
+    context = citizen_context(sim, c, tags=[trigger])
+    request = CognitionRequest(
+        citizen_id=c.id,
+        tick=sim.clock.tick,
+        trigger=trigger,
+        situation=SITUATIONS[trigger],
+        context=context,
+        allowed_actions=allowed,
+    )
+    return request, by_id
+
+
+def citizen_context(sim: Simulation, c: Citizen, tags: list[str]) -> CitizenContext:
+    """What citizen `c` knows about themselves and their world. Nothing global."""
     tick = sim.clock.tick
     beliefs = []
     for b in sorted(c.beliefs.values(), key=lambda b: (-b.learned_tick, b.key))[:10]:
@@ -101,7 +115,7 @@ def build_request(
         beliefs.append(f"{b.key} = {b.value} (learned {age_h}h ago via {b.source.value})")
     people = sorted(c.relationships.values(), key=lambda r: (-r.familiarity, r.target_id))[:6]
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
-    context = CitizenContext(
+    return CitizenContext(
         name=c.name,
         age=c.age,
         occupation=employer.name if employer else "unemployed",
@@ -113,7 +127,7 @@ def build_request(
         location=sim.locations[c.location_id].name if c.location_id else None,
         time_of_day=sim.clock.now.strftime("%H:%M"),
         beliefs=beliefs,
-        memories=[m.description for m in retrieve(c, tick, k=5, tags=[trigger])],
+        memories=[m.description for m in retrieve(c, tick, k=5, tags=tags)],
         known_people=[
             KnownPerson(
                 id=r.target_id,
@@ -126,15 +140,6 @@ def build_request(
         ],
         goals=[g.description for g in c.goals],
     )
-    request = CognitionRequest(
-        citizen_id=c.id,
-        tick=tick,
-        trigger=trigger,
-        situation=SITUATIONS[trigger],
-        context=context,
-        allowed_actions=allowed,
-    )
-    return request, by_id
 
 
 def sanitize(text: str, limit: int = 300) -> str:
