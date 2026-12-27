@@ -115,6 +115,62 @@ class CognitionConfig(BaseModel):
     max_retries: int = Field(default=1, ge=0, le=5)
 
 
+class DemographicsConfig(BaseModel):
+    """Life course, partnerships and births. Documented in SIMULATION_RULES.md §8.
+
+    Life-course rates are given per simulated *year of age*. `days_per_year`
+    compresses the life course: by default a citizen ages one year every 12
+    simulated days, so children grow up within a long run while daily life
+    (shifts, meals, sleep) keeps its normal pace. Set it to 365 for real time.
+    """
+
+    enabled: bool = True
+    days_per_year: float = Field(default=12.0, gt=0.0)
+    # Life stages by age in years: infant < child_age <= child < adolescent_age
+    # <= adolescent < adult_age <= adult.
+    child_age: int = 3
+    adolescent_age: int = 13
+    adult_age: int = 18
+    # Children eat less: hunger rises at this fraction of the adult rate.
+    infant_hunger_factor: float = 0.5
+    child_hunger_factor: float = 0.7
+    adolescent_hunger_factor: float = 0.9
+    # Household care: a hungry minor without food is fed by a carer at the same place.
+    care_hunger_threshold: float = 45.0
+    # Skills children pick up per simulated day while growing up (max child_skill_cap).
+    child_skill_gain_per_day: float = 0.01
+    child_skill_cap: float = 0.5
+    # Old-age mortality (Gompertz): yearly death probability = a * exp(b * age).
+    mortality_a: float = 0.00005
+    mortality_b: float = 0.095
+    # Attachment between adults, grown by good conversations.
+    attachment_gain: float = 0.12
+    attachment_decay_per_day: float = 0.01
+    max_age_gap: int = 20
+    # A partnership is proposed and accepted only when the proposer's and the
+    # partner's *own* views both pass these thresholds.
+    partnership_attachment: float = 0.4
+    partnership_affinity: float = 0.35
+    partnership_trust: float = 0.55
+    proposal_chance: float = 0.3
+    # Partnerships end when either side's view falls below these.
+    separation_attachment: float = 0.1
+    separation_affinity: float = -0.1
+    # Fertility (both partners must be within the window).
+    fertile_age_min: int = 18
+    fertile_age_max: int = 45
+    conception_chance_per_year: float = 0.85
+    gestation_years: float = 0.75
+    min_years_between_births: float = 1.5
+    # Conversations between housemates who are at home and awake.
+    home_chat_chance: float = 0.05
+    # Estates pass to the partner, else children, else housemates.
+    inheritance: bool = True
+    # Inherited traits: child = 0.5 + heritability * (midparent - 0.5) + N(0, sd).
+    trait_heritability: float = 0.5
+    trait_noise_sd: float = 0.12
+
+
 class WorldConfig(BaseModel):
     movement_points_per_tick: int = 10
     house_capacity: int = 3
@@ -132,6 +188,7 @@ class SimulationConfig(BaseModel):
     memory: MemoryConfig = MemoryConfig()
     cognition: CognitionConfig = CognitionConfig()
     world: WorldConfig = WorldConfig()
+    demographics: DemographicsConfig = DemographicsConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).
@@ -140,6 +197,11 @@ class SimulationConfig(BaseModel):
     @property
     def ticks_per_day(self) -> int:
         return (24 * 60) // self.tick_minutes
+
+    @property
+    def ticks_per_year(self) -> int:
+        """Ticks in one year of age (life-course compression, see DemographicsConfig)."""
+        return max(1, round(self.demographics.days_per_year * self.ticks_per_day))
 
     def scale(self, per_tick_at_15_minutes: float) -> float:
         """Rescale a per-tick rate defined for 15-minute ticks."""

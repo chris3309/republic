@@ -36,8 +36,8 @@ def acceptance_probability(target: Citizen, initiator: Citizen) -> float:
     return max(0.05, min(0.95, prob))
 
 
-def converse(sim: Simulation, a: Citizen, b: Citizen) -> None:
-    """Run a conversation that `b` agreed to. `a` initiated."""
+def converse(sim: Simulation, a: Citizen, b: Citizen) -> float:
+    """Run a conversation that `b` agreed to. `a` initiated. Returns its quality."""
     rng = sim.rng.social
     tick = sim.clock.tick
     ra = a.relationship(b.id)
@@ -117,6 +117,7 @@ def converse(sim: Simulation, a: Citizen, b: Citizen) -> None:
                 gossip(sim, speaker, listener)
     for giver, receiver in ((a, b), (b, a)):
         maybe_share_food(sim, giver, receiver)
+    return quality
 
 
 def gossip(sim: Simulation, speaker: Citizen, listener: Citizen) -> None:
@@ -213,7 +214,10 @@ def maybe_share_food(sim: Simulation, giver: Citizen, receiver: Citizen) -> None
     rel = giver.relationship(receiver.id)
     p = giver.personality
     willingness = (
-        0.5 * p.empathy + 0.35 * rel.affinity + (0.35 if rel.is_family else 0.0) - 0.3 * p.greed
+        0.5 * p.empathy
+        + 0.35 * rel.affinity
+        + (0.35 if rel.is_family or rel.is_partner else 0.0)
+        - 0.3 * p.greed
     )
     if sim.rng.social.random() >= willingness:
         return

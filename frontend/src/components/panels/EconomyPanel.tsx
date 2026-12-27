@@ -42,6 +42,9 @@ export function EconomyPanel({
         <Stat label="Food / capita" value={(metrics.food_per_capita ?? 0).toFixed(1)} />
         <Stat label="Tx today" value={`${metrics.transactions_today ?? 0}`} />
         <Stat label="Starving" value={`${metrics.starving ?? 0}`} />
+        <Stat label="Children" value={`${metrics.children ?? 0}`} />
+        <Stat label="Births" value={`${metrics.births ?? 0}`} />
+        <Stat label="Partnerships" value={`${metrics.partnerships ?? 0}`} />
       </div>
       <Card>
         <CardHeader>
@@ -53,6 +56,7 @@ export function EconomyPanel({
             min={0}
             series={[
               { label: "population", colour: "#e8e3d6", values: col("population") },
+              { label: "children", colour: "#e6a0c4", values: col("children") },
               { label: "employed", colour: "#8fc3e0", values: col("employed") },
               { label: "starving", colour: "#d9534f", values: col("starving") },
             ]}

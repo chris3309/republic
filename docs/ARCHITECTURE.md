@@ -38,6 +38,9 @@ republic/
                      recording and replay
       economy/       ledger (money + resources), businesses, market rules
       memory/        memories and beliefs (subjective agent knowledge)
+      demographics/  aging and life stages, old-age mortality, attachment and
+                     partnerships, family planning, pregnancy and birth,
+                     household care for children, estates
       institutions/  Organization base type (Business is the first kind)
       events/        event model, event log, human-readable messages
       analytics/     aggregate metrics (Gini, unemployment, ...)
@@ -128,7 +131,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 

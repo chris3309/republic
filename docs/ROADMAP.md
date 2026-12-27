@@ -33,6 +33,20 @@
 - [x] Tests for every item in the spec's testing list; 100-citizen 30-day benchmark
 - [x] Docker Compose (PostgreSQL with pgvector, backend, frontend)
 
+## Milestone 2: Families
+
+- [x] Aging with a configurable life-course compression (`days_per_year`), life stages (infant, child, adolescent, adult), coming of age
+- [x] Old-age mortality (Gompertz), recorded by cause
+- [x] Directional attachment between adults, grown by good conversations, personality compatibility and age fit
+- [x] Mutual partnerships (both sides' own views must pass the thresholds), declines, separations, moving in together
+- [x] Daily family-planning decision per partner with recorded factors; conception only when both partners want a child
+- [x] Couple-level pregnancy and birth; newborns with blended, noisy traits and family ties to parents, siblings and grandparents
+- [x] Children: no work or shopping, restricted choices, smaller appetite; fed by household carers from real food through the ledger
+- [x] Parents plan for their children (food stock, purchase size, money need, time at home)
+- [x] Estates pass to partner, children or housemates through the ledger
+- [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
+- [x] Family card in the citizen inspector, families chart, children drawn smaller
+
 ## Next
 
 1. **Conversations with content**: Tier 3 dialogue for significant meetings,
@@ -40,7 +54,8 @@
 2. **More goods and needs**: housing (rent, ownership), safety, autonomy and
    self-esteem needs, so that savings have somewhere to go.
 3. **Private businesses**: citizens found businesses (Tier 3), own them, set
-   prices and hire. Bankruptcy, inheritance of estates.
+   prices and hire. Bankruptcy. (Estates already pass to families; see
+   SIMULATION_RULES.md §8.)
 4. **Banking and loans**, then taxation and public budgets.
 5. **Institutions**: councils, parties, unions, charities and courts as
    `Organization` subclasses with members, rules and decision procedures,
@@ -55,6 +70,10 @@
 
 ## Known limitations
 
+- No housing market: children live in their parents' house even when it is
+  full, and separated partners keep sharing a house.
+- The founding population is all adults aged 18–74, so with the default
+  life-course compression the town ages quickly and few founders are fertile.
 - Food is the only consumer good, so money accumulates with workers and
   unemployment settles high (see SIMULATION_RULES.md §7).
 - One business of each kind; no competition yet.

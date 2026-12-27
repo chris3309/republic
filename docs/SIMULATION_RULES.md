@@ -26,7 +26,9 @@ Generated from the seed (`world/generation.py`):
 - West of town: **the Old Wood** (woodland, trees, a pond): wild food and
   timber. East of town: **farm fields** with the **barn** on the east road.
 - Houses: `ceil(population / 3)`; each holds up to 3 residents. Housemates who
-  share a surname are family.
+  share a surname are family. House capacity counts adults only: children born
+  into a house live there even when it is full (there is no housing market
+  yet), which makes the house count as crowded (§8).
 
 Movement:
 
@@ -40,8 +42,9 @@ Movement:
 
 ## 3. Citizens
 
-- Identity: UUID, unique name, age 18–74, home, household, generated biography
-  and appearance.
+- Identity: UUID, unique name, age (founders 18–74), home, household,
+  generated biography and appearance. Founders get a birth date spread through
+  their year of age; citizens born during the run are described in §8.
 - Personality: Big Five plus ambition, risk tolerance, honesty, empathy,
   patience, greed, curiosity, loyalty, aggressiveness and desire for status.
   Each is drawn from a normal distribution (mean 0.5, sd 0.18) clipped to 0..1.
@@ -55,11 +58,11 @@ Movement:
 
 | Need | Direction | Per tick |
 |------|-----------|----------|
-| Hunger | higher is worse | +1.2 awake, +0.45 asleep; a meal removes 34 |
+| Hunger | higher is worse | +1.2 awake, +0.45 asleep (×0.5 infants, ×0.7 children, ×0.9 adolescents); a meal removes 34 |
 | Energy | higher is better | −1.05 awake, −0.35 extra while working, +2.4 asleep, +0.4 resting |
 | Social | higher is worse | +0.7 × (0.5 + extraversion) while awake and not talking; a conversation removes 22 × (0.6 + 0.4 × quality) |
 | Health | higher is better | see below |
-| Purpose | higher is better | +0.6 working; −0.12 × (0.5 + ambition) idle (×0.3 if employed) |
+| Purpose | higher is better | +0.6 working; −0.12 × (0.5 + ambition) idle (×0.3 if employed; minors lose none) |
 
 Health:
 
@@ -67,8 +70,9 @@ Health:
 - Energy ≤ 6 (exhausted): −0.15 per tick, and the citizen collapses asleep
   where they stand.
 - Otherwise, with hunger < 50 and energy > 25: +0.08 per tick.
-- Health 0: the citizen dies. Their money and food stay in their estate (still
-  counted in the money supply), and people who knew them form a memory.
+- Health 0: the citizen dies. People who knew them form a memory, and their
+  estate passes to their family (§8); with no heirs it stays where it is
+  (still counted in the money supply).
 
 Mood (valence −1..1) drifts towards a target set by needs; neuroticism amplifies
 the negative side.
@@ -208,5 +212,98 @@ knowing before reading results:
   and some citizens starve.
 - Workplace friendships and gossip networks form within days.
 
+- Over long runs (§8 is on by default) starvation from the food economy, not
+  births, sets the population. In 360-day runs of 40 citizens most deaths are
+  starvation in the first 100 days, when work and wild food run short; births
+  stay rare because the town starts old (founders are 18–74) and money need
+  weighs on every family plan. See the PR that added §8 for the numbers.
+
 Future systems (taxation, more goods, housing costs, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
+
+## 8. Life course and families
+
+All numbers are fields of `DemographicsConfig` (`config.demographics`).
+`enabled = False` turns the whole section off; runs are then identical to the
+engine without it. Draws use the `demographics` RNG stream.
+
+### Ages and stages
+
+- **Life-course compression**: one year of age lasts `days_per_year` = 12
+  simulated days, so a child born on day 10 comes of age around day 226.
+  Daily life (shifts, meals, sleep) keeps its normal pace. Life-course rates
+  below are per year of age and are converted to daily chances.
+- Ages update daily at 06:00. Stages: **infant** (under 3), **child** (3–12),
+  **adolescent** (13–17), **adult** (18+). Moving between stages is an event;
+  reaching adulthood is *came of age*.
+- Children pick up `0.01 × (0.5 + conscientiousness)` of each skill per day
+  while growing up, up to 0.5.
+- **Old-age mortality** (Gompertz): yearly chance of dying =
+  `0.00005 × e^(0.095 × age)` (about 0.1% at 30, 6% at 75, 13% at 83).
+  Deaths after 60 are recorded as old age, earlier ones as natural causes.
+
+### Attachment and partnerships
+
+- Attachment (0..1) is a directional part of a relationship. It only exists
+  between two **adults** who are not close kin (recorded family, parents,
+  children, siblings). Children never gain attachment and cannot be proposed
+  to; the invariant checks enforce this.
+- After each conversation between such a pair, each side that is not
+  partnered with someone else gains
+  `0.12 × quality × compatibility × (0.6 + 0.4 × openness) × (1 − attachment)`
+  when quality > 0, and loses `0.06 × |quality|` after an argument
+  (quality < −0.2). Compatibility = personality similarity
+  `max(0, 1 − 2.5 × mean |difference|)` over the Big Five, times an age fit
+  `max(0, 1 − age gap / 20)`.
+- Attachment fades by 1% a day.
+- **Proposal**: after a conversation between two unpartnered eligible adults,
+  the initiator proposes when *their own* attachment ≥ 0.4, affinity ≥ 0.35 and
+  trust ≥ 0.55, with chance `0.3 × (0.5 + 0.5 × risk tolerance + 0.3 ×
+  extraversion)`. The other accepts (90%) only if *their own* view of the
+  proposer passes the same thresholds; otherwise they decline, and the
+  proposer's attachment drops by 0.15 and affinity by 0.05.
+- **Moving in**: a new couple moves into whichever of their two houses has
+  more room for another adult (the mover's own minor children come along).
+  If neither has room they live apart and try again each day.
+- **Separation**: a partnership ends when either side's attachment falls below
+  0.1 or their affinity below −0.1. Former partners keep their homes (there is
+  no housing market to move out into). A partner's death ends it too.
+- Housemates at home and awake (idle, resting or eating) talk with chance
+  `0.05 × (0.5 + extraversion)` per tick, using the usual conversation rules.
+
+### Children
+
+- A couple can conceive only when both partners are adults aged 18–45,
+  neither is already expecting, their youngest child is at least 1.5 years
+  old, and **both** decide that day that they want a child (DECISION_ENGINE.md
+  §3, family planning). Conception then happens with a daily chance equal to
+  a yearly 85%. Pregnancy is recorded for the couple; who carries is not
+  modelled.
+- Birth comes 0.75 years later (9 days by default), at day start. If both
+  parents have died, the pregnancy is lost.
+- The newborn starts with no money and no food (nothing is created), lives in
+  the first living parent's house, takes one parent's surname, and is linked
+  as family to parents, siblings and grandparents.
+- Inherited traits: each trait = `0.5 + 0.5 × (mean of parents − 0.5) +
+  N(0, 0.12)`, clipped to 0..1 (regression towards the mean plus noise).
+  Skin, hair and trousers colours come from one parent or the other.
+- **Care**: minors do not work, shop or look for jobs. A minor with no food and
+  hunger ≥ 45 is fed by a carer who is at the same place, awake and has food:
+  a parent always does; another adult of the household does with chance
+  `0.3 + 0.5 × empathy + 0.3 × affinity − 0.3 × greed`. The food moves from
+  the carer to the child (ledger reason `care`) and is eaten (`meal`). A child
+  with nobody to feed them goes hungry and can starve.
+- Food sharing in conversations counts partners like family.
+
+### Estates
+
+- When a citizen dies their money and food pass, through the ledger (reason
+  `inheritance`), to their living partner; failing that, split equally among
+  their living children (any age); failing that, among the adults of their
+  household. With no heirs the estate stays with the deceased.
+
+### Metrics
+
+`births`, `children`, `adults`, `partnerships`, `pregnancies`, `mean_age`,
+`households`, `mean_household_size`, `deaths_old_age` (old age and natural
+causes) and `deaths_starvation`. `unemployment_rate` counts adults only.

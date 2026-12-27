@@ -40,6 +40,10 @@ from republic.cognition.factory import ProviderConfigError, UnavailableProvider,
 from republic.cognition.provider import CognitionProvider, CognitionRequest
 from republic.cognition.service import CognitionService
 from republic.cognition.triggers import build_request, check_trigger, describe, sanitize
+from republic.demographics.care import feed_children, pass_on_estate
+from republic.demographics.daily import daily_demographics
+from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
+from republic.demographics.partnership import after_conversation, end_partnership
 from republic.economy import market
 from republic.economy.business import Business, BusinessKind
 from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals
@@ -91,6 +95,18 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.ACTION_REJECTED: EventCategory.SYSTEM,
     EventType.COGNITION_DECISION: EventCategory.COGNITION,
     EventType.COGNITION_FALLBACK: EventCategory.COGNITION,
+    EventType.PARTNERSHIP_PROPOSED: EventCategory.SOCIAL,
+    EventType.PARTNERSHIP_DECLINED: EventCategory.SOCIAL,
+    EventType.PARTNERSHIP_FORMED: EventCategory.LIFE,
+    EventType.PARTNERSHIP_ENDED: EventCategory.LIFE,
+    EventType.MOVED_HOME: EventCategory.LIFE,
+    EventType.CHILD_EXPECTED: EventCategory.LIFE,
+    EventType.BIRTH: EventCategory.LIFE,
+    EventType.PREGNANCY_LOST: EventCategory.LIFE,
+    EventType.CHILD_FED: EventCategory.NEEDS,
+    EventType.LIFE_STAGE_CHANGED: EventCategory.LIFE,
+    EventType.CAME_OF_AGE: EventCategory.LIFE,
+    EventType.INHERITED: EventCategory.ECONOMY,
 }
 
 EventValue = int | float | str | bool | None
@@ -102,6 +118,8 @@ class TickResult(BaseModel):
     day: int
     events: list[Event]
     metrics: dict[str, float]
+    # Citizens born this tick or whose identity (age, stage, home) changed.
+    identity_changes: list[str] = []
 
 
 TickListener = Callable[[TickResult], None]
@@ -158,6 +176,8 @@ class Simulation:
             dict(state.metrics_history[-1]) if state.metrics_history else {}
         )
         self.invariant_violations: list[str] = []
+        self._identity_changes: list[str] = []
+        legacy_birth_ticks(state.citizens, state.clock.tick, self.cfg.ticks_per_year)
 
     @classmethod
     def create(
@@ -172,6 +192,7 @@ class Simulation:
         citizens = generate_citizens(
             config.population, houses, config.world.house_capacity, rngs.init
         )
+        assign_birth_ticks(citizens, config.demographics, config.ticks_per_year, rngs.demographics)
         eco = config.economy
         pop = config.population
 
@@ -451,6 +472,19 @@ class Simulation:
     def _inside(self, c: Citizen) -> bool:
         return c.location_id is not None and self.locations[c.location_id].is_building
 
+    def identity_changed(self, citizen_id: str) -> None:
+        if citizen_id not in self._identity_changes:
+            self._identity_changes.append(citizen_id)
+
+    def add_citizen(self, c: Citizen) -> None:
+        """Add a newborn. Their balance and inventory start empty, so no money
+        or food is created."""
+        if c.balance != 0 or any(q != 0 for q in c.inventory.values()):
+            raise ValueError("new citizens must start with nothing")
+        self.state.citizens.append(c)
+        self.citizens[c.id] = c
+        self.identity_changed(c.id)
+
     def add_listener(self, listener: TickListener) -> None:
         self._listeners.append(listener)
 
@@ -469,6 +503,7 @@ class Simulation:
     def step(self) -> TickResult:
         tick = self.clock.tick
         self.ledger.tick = tick
+        self._identity_changes = []
 
         # 1. Environment.
         if self.clock.is_minute(6 * 60) and self.state.last_planning_day != self.clock.day:
@@ -523,6 +558,7 @@ class Simulation:
             day=self.clock.day,
             events=self.log.take_pending(),
             metrics=self.metrics,
+            identity_changes=list(self._identity_changes),
         )
         self.clock.tick += 1
         for listener in self._listeners:
@@ -554,6 +590,7 @@ class Simulation:
             c.cognition_calls_today = 0
             daily_forgetting(c, tick, self.cfg.memory)
         market.daily_planning(self)
+        daily_demographics(self)
         self._update_reputation()
         for c in self.alive:
             self._refresh_goals(c)
@@ -577,6 +614,27 @@ class Simulation:
     def _refresh_goals(self, c: Citizen) -> None:
         p = c.personality
         goals: list[Goal] = []
+        if not c.is_adult:
+            if c.needs.social > 55:
+                goals.append(
+                    Goal(
+                        kind="make_friends",
+                        description="Play with others",
+                        priority=0.5,
+                        horizon="short",
+                    )
+                )
+            if p.curiosity > 0.65:
+                goals.append(
+                    Goal(
+                        kind="explore",
+                        description="Find out about the town",
+                        priority=0.3,
+                        horizon="long",
+                    )
+                )
+            c.goals = goals
+            return
         if c.employer_id is None:
             goals.append(
                 Goal(kind="find_work", description="Find a job", priority=0.8, horizon="short")
@@ -665,9 +723,9 @@ class Simulation:
         elif n.hunger < 60:
             c.starving_reported = False
         if n.health <= 0:
-            self._die(c, "starvation" if n.hunger >= 85 else "exhaustion")
+            self.die(c, "starvation" if n.hunger >= 85 else "exhaustion")
 
-    def _die(self, c: Citizen, cause: str) -> None:
+    def die(self, c: Citizen, cause: str) -> None:
         c.alive = False
         c.died_tick = self.clock.tick
         c.activity = Activity.DEAD
@@ -684,6 +742,26 @@ class Simulation:
             data={"cause": cause, "age": c.age, "balance": c.balance, "food": c.food},
             importance=1.0,
         )
+        stats = self.state.demography
+        stats.deaths_by_cause[cause] = stats.deaths_by_cause.get(cause, 0) + 1
+        if self.cfg.demographics.enabled:
+            if self.cfg.demographics.inheritance:
+                pass_on_estate(self, c)
+            if c.partner_id is not None:
+                partner = self.citizens[c.partner_id]
+                end_partnership(self, c, partner, "death")
+                remember(
+                    partner,
+                    self.clock.tick,
+                    MemoryKind.LIFE_EVENT,
+                    f"My partner {c.name} died.",
+                    1.0,
+                    -0.95,
+                    KnowledgeSource.EXPERIENCE,
+                    others=[c.id],
+                    tags=["death", "partnership", c.id],
+                    capacity=self.cfg.memory.capacity,
+                )
         for other in self.state.citizens:
             rel = other.relationships.get(c.id)
             if other.alive and rel is not None and rel.familiarity > 0.2:
@@ -740,7 +818,8 @@ class Simulation:
             if c.intention is not None:
                 continue
             scored = score_candidates(self, c)
-            trigger = check_trigger(self, c)
+            # Only adults escalate to Tier 3.
+            trigger = check_trigger(self, c) if c.is_adult else None
             if trigger is not None and scored:
                 if self.cognition.has_global_budget(pending=len(pending)):
                     request, by_id = build_request(self, c, trigger, scored)
@@ -880,6 +959,13 @@ class Simulation:
     # -- phase 6 ----------------------------------------------------------------
     def _validate(self, c: Citizen, a: Action) -> str | None:
         k = a.kind
+        if not c.is_adult and k in (
+            ActionKind.WORK,
+            ActionKind.APPLY,
+            ActionKind.BUY,
+            ActionKind.QUIT,
+        ):
+            return "too young"
         if k == ActionKind.MOVE:
             if a.location_id is None or a.location_id not in self.locations:
                 return "unknown destination"
@@ -1010,6 +1096,9 @@ class Simulation:
         for a in by_kind.get(ActionKind.TALK, []):
             self._talk(self.citizens[a.citizen_id], self.citizens[a.target_citizen_id or ""])
         self._workplace_chats(by_kind.get(ActionKind.WORK, []))
+        if self.cfg.demographics.enabled:
+            self._home_chats()
+            feed_children(self)
 
     def _simple(self, c: Citizen, kind: ActionKind) -> None:
         if kind == ActionKind.SLEEP:
@@ -1088,7 +1177,8 @@ class Simulation:
             a.talked_tick = tick
             self._history(a, "talk", "declined", b.name)
             return
-        converse(self, a, b)
+        quality = converse(self, a, b)
+        after_conversation(self, a, b, quality)
         self._history(a, "talk", "ok", b.name)
         self._history(b, "talk", "ok", a.name)
         if a.intention is not None and a.intention.kind == IntentionKind.VISIT:
@@ -1113,9 +1203,38 @@ class Simulation:
                     continue
                 other = others[self.rng.social.randrange(len(others))]
                 if self.rng.social.random() < acceptance_probability(other, c):
-                    converse(self, c, other)
+                    quality = converse(self, c, other)
+                    after_conversation(self, c, other, quality)
                     c.activity = Activity.WORKING
                     other.activity = Activity.WORKING
+
+    def _home_chats(self) -> None:
+        """Housemates who are at home and awake sometimes talk."""
+        tick = self.clock.tick
+        chance = self.cfg.demographics.home_chat_chance
+        at_home: dict[str, list[Citizen]] = {}
+        for c in self.alive:
+            if (
+                c.location_id is not None
+                and c.location_id == c.home_id
+                and c.activity in (Activity.IDLE, Activity.RESTING, Activity.EATING)
+            ):
+                at_home.setdefault(c.location_id, []).append(c)
+        for people in at_home.values():
+            if len(people) < 2:
+                continue
+            for c in people:
+                if c.talked_tick == tick:
+                    continue
+                if self.rng.social.random() >= chance * (0.5 + c.personality.extraversion):
+                    continue
+                others = [o for o in people if o.id != c.id and o.talked_tick != tick]
+                if not others:
+                    continue
+                other = others[self.rng.social.randrange(len(others))]
+                if self.rng.social.random() < acceptance_probability(other, c):
+                    quality = converse(self, c, other)
+                    after_conversation(self, c, other, quality)
 
     def _move(self, c: Citizen, location_id: str) -> None:
         loc = self.locations[location_id]

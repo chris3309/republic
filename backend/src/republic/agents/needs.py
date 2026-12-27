@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from republic.agents.citizen import Activity, Citizen
+from republic.demographics.lifecycle import hunger_factor
 from republic.simulation.config import SimulationConfig
 
 
@@ -18,9 +19,10 @@ def update_needs(c: Citizen, cfg: SimulationConfig) -> None:
     working = c.activity == Activity.WORKING
     resting = c.activity == Activity.RESTING
 
-    n.hunger = clamp(
-        n.hunger + s(nc.hunger_per_tick_asleep if asleep else nc.hunger_per_tick_awake)
-    )
+    hunger_rate = nc.hunger_per_tick_asleep if asleep else nc.hunger_per_tick_awake
+    if not c.is_adult:
+        hunger_rate *= hunger_factor(c, cfg.demographics)  # children eat less
+    n.hunger = clamp(n.hunger + s(hunger_rate))
 
     if asleep:
         n.energy = clamp(n.energy + s(nc.energy_gain_sleeping))
@@ -36,7 +38,7 @@ def update_needs(c: Citizen, cfg: SimulationConfig) -> None:
 
     if working:
         n.purpose = clamp(n.purpose + s(nc.purpose_gain_working))
-    elif not asleep:
+    elif not asleep and c.is_adult:  # children are not expected to work
         idle_loss = nc.purpose_loss_idle * (1.0 if c.employer_id is None else 0.3)
         n.purpose = clamp(n.purpose - s(idle_loss * (0.5 + c.personality.ambition)))
 

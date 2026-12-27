@@ -8,8 +8,10 @@ from republic.api.schemas import (
     CitizenDetail,
     CitizenIdentity,
     CitizenView,
+    FamilyView,
     GraphEdge,
     GraphNode,
+    PersonRef,
     RelationshipGraph,
     RelationshipView,
     SimulationSummary,
@@ -18,6 +20,7 @@ from republic.api.schemas import (
 from republic.simulation.engine import Simulation
 
 PATH_PREVIEW = 16
+STAGE_LABELS = {"infant": "Infant", "child": "Child", "adolescent": "Teenager", "adult": "Adult"}
 
 
 def summary(
@@ -65,6 +68,7 @@ def identity(c: Citizen) -> CitizenIdentity:
         first_name=c.first_name,
         last_name=c.last_name,
         age=c.age,
+        life_stage=c.life_stage.value,
         home_id=c.home_id,
         appearance=c.appearance,
     )
@@ -108,6 +112,28 @@ def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
     )
 
 
+def person_ref(sim: Simulation, citizen_id: str) -> PersonRef:
+    other = sim.citizens[citizen_id]
+    return PersonRef(id=other.id, name=other.name, age=other.age, alive=other.alive)
+
+
+def family_view(sim: Simulation, c: Citizen) -> FamilyView:
+    due: int | None = None
+    for preg in sim.state.pregnancies:
+        if c.id in preg.parent_ids:
+            due = preg.due_tick // sim.clock.ticks_per_day
+    return FamilyView(
+        life_stage=c.life_stage.value,
+        generation=c.generation,
+        home_name=sim.locations[c.home_id].name,
+        partner=person_ref(sim, c.partner_id) if c.partner_id else None,
+        parents=[person_ref(sim, pid) for pid in c.parent_ids],
+        children=[person_ref(sim, cid) for cid in c.children_ids],
+        expecting_due_day=due,
+        family_plan=c.family_plan,
+    )
+
+
 def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
     rels = []
@@ -131,7 +157,9 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
     return CitizenDetail(
         identity=identity(c),
         biography=c.biography,
-        occupation=employer.name if employer else "Unemployed",
+        occupation=employer.name
+        if employer
+        else ("Unemployed" if c.is_adult else STAGE_LABELS[c.life_stage.value]),
         view=citizen_view(c),
         location_name=sim.locations[c.location_id].name if c.location_id else None,
         personality=c.personality,
@@ -154,6 +182,7 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         actions=list(reversed(c.action_history)),
         reputation=c.reputation,
         died_tick=c.died_tick,
+        family=family_view(sim, c),
     )
 
 

@@ -346,7 +346,10 @@ export function TownCanvas(props: Props) {
       s.root.visible = c.alive;
       const inside = c.location_id ? locations.get(c.location_id)?.is_building : false;
       s.root.alpha = inside ? 0.6 : 1;
-      s.root.scale.set(inside ? 0.8 : 1);
+      // Children are drawn smaller, by life stage.
+      const stage = identities.get(c.id)?.life_stage ?? "adult";
+      const size = stage === "infant" ? 0.5 : stage === "child" ? 0.65 : stage === "adolescent" ? 0.85 : 1;
+      s.root.scale.set((inside ? 0.8 : 1) * size);
       s.label.visible = showLabels && !inside;
 
       s.indicator.clear();

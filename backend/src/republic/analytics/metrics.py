@@ -44,11 +44,29 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
             if rel.label == "friend":
                 friendships += 1
 
+    demo = state.demography
+    adults = [c for c in alive if c.is_adult]
+    minors = pop - len(adults)
+    partnered = sum(1 for c in alive if c.partner_id is not None)
+    homes = {c.home_id for c in alive}  # only counted, never iterated
+
     return {
         "tick": float(sim.clock.tick),
         "day": float(sim.clock.day),
         "population": float(pop),
         "deaths": float(len(state.citizens) - pop),
+        "births": float(demo.births),
+        "deaths_old_age": float(
+            demo.deaths_by_cause.get("old age", 0) + demo.deaths_by_cause.get("natural causes", 0)
+        ),
+        "deaths_starvation": float(demo.deaths_by_cause.get("starvation", 0)),
+        "adults": float(len(adults)),
+        "children": float(minors),
+        "partnerships": float(partnered // 2),
+        "pregnancies": float(len(state.pregnancies)),
+        "mean_age": round(mean([float(c.age) for c in alive]), 2),
+        "households": float(len(homes)),
+        "mean_household_size": round(pop / len(homes), 3) if homes else 0.0,
         "money_supply": float(citizen_money + business_money),
         "citizen_money": float(citizen_money),
         "business_money": float(business_money),
@@ -56,7 +74,8 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "median_balance": float(sorted(balances)[pop // 2]) if pop else 0.0,
         "gini": round(gini(balances), 4),
         "employed": float(len(employed)),
-        "unemployment_rate": round(1.0 - len(employed) / pop, 4) if pop else 0.0,
+        # Unemployment counts adults only: children are not in the labour force.
+        "unemployment_rate": round(1.0 - len(employed) / len(adults), 4) if adults else 0.0,
         "average_wage_per_tick": round(mean([float(w) for w in wages]), 3),
         "average_daily_wage": round(mean([float(w) for w in wages]) * shift_ticks, 2),
         "food_price": float(sim.first_business_kind("grocery").price),

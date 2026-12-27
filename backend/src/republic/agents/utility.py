@@ -27,7 +27,9 @@ from republic.agents.citizen import (
     Intention,
     IntentionKind,
     IntentionSource,
+    LifeStage,
 )
+from republic.demographics.care import dependants
 from republic.economy.business import BusinessKind
 from republic.memory.store import belief_int
 from republic.world.grid import LocationKind
@@ -63,10 +65,16 @@ def is_night(minute: int) -> bool:
     return minute >= NIGHT_START or minute < NIGHT_END
 
 
+MEALS_PER_DAY = 3
+MEALS_PER_DEPENDANT = 2  # children eat less than adults
+
+
 def expected_daily_food_cost(sim: Simulation, c: Citizen) -> int:
+    """What the citizen expects to spend on food per day, for their dependants too."""
     grocery = sim.first_business(BusinessKind.GROCERY)
     price = belief_int(c, f"price:food:{grocery.id}", grocery.price)
-    return max(1, price * 3)
+    meals = MEALS_PER_DAY + MEALS_PER_DEPENDANT * len(dependants(sim, c))
+    return max(1, price * meals)
 
 
 def money_need(sim: Simulation, c: Citizen) -> float:
@@ -88,6 +96,10 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
     mneed = money_need(sim, c)
     patience_mult = 1.2 - 0.4 * p.patience
     out: list[Scored] = []
+    # Minors do not work, shop or look for jobs; children stay out of the woods.
+    adult = c.is_adult
+    may_forage = c.life_stage in (LifeStage.ADULT, LifeStage.ADOLESCENT)
+    kids = len(dependants(sim, c)) if adult else 0
 
     def travel(loc_id: str) -> float | None:
         if c.location_id == loc_id:
@@ -128,7 +140,14 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
         add(
             Scored(
                 kind=IntentionKind.EAT,
-                factors={"hunger": 2.1 * h**1.3, "restraint": -0.25 * p.conscientiousness},
+                factors={
+                    "hunger": 2.1 * h**1.3,
+                    "restraint": -0.25 * p.conscientiousness,
+                    # Parents low on food keep it for their children.
+                    "children_first": (
+                        -0.35 * (0.5 + p.empathy) if kids > 0 and c.food <= kids else 0.0
+                    ),
+                },
                 duration_ticks=1,
             )
         )
@@ -144,10 +163,11 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
         and closed_belief.value is False
         and sim.clock.tick - closed_belief.learned_tick < sim.clock.ticks_for_minutes(120)
     )
-    if not night:
-        shortage = 1 - min(c.food, 6) / 6
+    if not night and adult:
+        target = 6 + 3 * kids  # a household with children keeps a bigger larder
+        shortage = 1 - min(c.food, target) / target
         afford = c.balance >= price
-        qty = max(1, round(2 + 4 * p.conscientiousness))
+        qty = max(1, round(2 + 4 * p.conscientiousness)) + 2 * kids
         add(
             Scored(
                 kind=IntentionKind.BUY_FOOD,
@@ -177,7 +197,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
 
     # Work a shift.
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
-    if employer is not None:
+    if employer is not None and adult:
         start, end = employer.shift_start_minute, employer.shift_end_minute
         if start - 60 <= minute < end - 15:
             in_shift = start <= minute
@@ -214,7 +234,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
             )
 
     # Look for work.
-    if employer is None and not night:
+    if employer is None and not night and adult:
         for biz in sim.state.businesses:
             openings = belief_int(c, f"opening:{biz.id}", 0)
             if openings <= 0:
@@ -256,7 +276,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                 kind=IntentionKind.READ_BOARD,
                 location_id=square.id,
                 factors={
-                    "job_search": (0.55 if stale else 0.15) if employer is None else 0.0,
+                    "job_search": (0.55 if stale else 0.15) if employer is None and adult else 0.0,
                     "curiosity": 0.2 * p.curiosity,
                     "baseline": -0.1,
                 },
@@ -309,7 +329,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
             )
 
     # Forage in the wilds (at night only when desperate).
-    if not night or (h > 0.7 and c.food == 0):
+    if may_forage and (not night or (h > 0.7 and c.food == 0)):
         wild_belief = belief_int(c, f"wild_food:{wilds.id}", 5)
         add(
             Scored(
@@ -338,6 +358,9 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                 "tiredness": 0.7 * (1 - e),
                 "baseline": 0.12,
                 "introversion": 0.12 * (1 - p.extraversion),
+                "children": (
+                    0.12 * min(kids, 3) * (0.5 + p.empathy) if kids and not night else 0.0
+                ),
             },
             duration_ticks=sim.clock.ticks_for_minutes(60),
         )

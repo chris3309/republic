@@ -122,8 +122,14 @@ export function useSimulation() {
                 : s.history;
             const fresh = data.events.filter((e) => e.importance >= 0.2);
             const events = fresh.length ? [...fresh.reverse(), ...s.events].slice(0, MAX_EVENTS) : s.events;
+            let identities = s.identities;
+            if (data.identities.length) {
+              identities = new Map(s.identities);
+              for (const i of data.identities) identities.set(i.id, i);
+            }
             return {
               ...s,
+              identities,
               summary: data.simulation,
               citizens: data.citizens,
               businesses: data.businesses,

@@ -53,6 +53,18 @@ class EventType(StrEnum):
     COGNITION_DECISION = "cognition_decision"
     COGNITION_FALLBACK = "cognition_fallback"
     NOTICE_POSTED = "notice_posted"
+    PARTNERSHIP_PROPOSED = "partnership_proposed"
+    PARTNERSHIP_DECLINED = "partnership_declined"
+    PARTNERSHIP_FORMED = "partnership_formed"
+    PARTNERSHIP_ENDED = "partnership_ended"
+    MOVED_HOME = "moved_home"
+    CHILD_EXPECTED = "child_expected"
+    BIRTH = "birth"
+    PREGNANCY_LOST = "pregnancy_lost"
+    CHILD_FED = "child_fed"
+    LIFE_STAGE_CHANGED = "life_stage_changed"
+    CAME_OF_AGE = "came_of_age"
+    INHERITED = "inherited"
 
 
 class Event(BaseModel):

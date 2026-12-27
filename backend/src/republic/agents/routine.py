@@ -10,7 +10,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import Activity, Citizen, Intention, IntentionKind, IntentionSource
+from republic.agents.citizen import (
+    Activity,
+    Citizen,
+    Intention,
+    IntentionKind,
+    IntentionSource,
+    LifeStage,
+)
 from republic.agents.utility import is_night
 from republic.events.models import EventType
 
@@ -58,6 +65,10 @@ def pre_decision(sim: Simulation, c: Citizen) -> None:
                 c.location_id,
                 importance=0.05,
             )
+        return
+
+    if c.life_stage == LifeStage.INFANT:
+        _infant_routine(sim, c)
         return
 
     # Exhaustion: fall asleep where they stand.
@@ -123,3 +134,31 @@ def pre_decision(sim: Simulation, c: Citizen) -> None:
     if done:
         c.intention = None
         c.travel = None
+
+
+def _infant_routine(sim: Simulation, c: Citizen) -> None:
+    """Infants stay at home: they sleep or rest there, and eat food they hold.
+    Their meals otherwise come from carers (see demographics/care.py)."""
+    tick = sim.clock.tick
+    n = c.needs
+    it = c.intention
+    if c.food > 0 and n.hunger >= URGENT_HUNGER and (it is None or it.kind != IntentionKind.EAT):
+        c.intention = Intention(
+            kind=IntentionKind.EAT,
+            source=IntentionSource.ROUTINE,
+            started_tick=tick,
+            expires_tick=tick + 1,
+        )
+        return
+    tired = is_night(sim.clock.minute_of_day) or n.energy < 60
+    if it is not None and tick < it.expires_tick:
+        resting_but_tired = it.kind == IntentionKind.REST and tired and c.location_id == c.home_id
+        if not resting_but_tired:
+            return
+    c.intention = Intention(
+        kind=IntentionKind.SLEEP if tired else IntentionKind.REST,
+        location_id=c.home_id,
+        source=IntentionSource.ROUTINE,
+        started_tick=tick,
+        expires_tick=tick + (sim.clock.ticks_for_minutes(8 * 60) if tired else 4),
+    )
