@@ -34,6 +34,7 @@ from republic.cognition.openai_provider import (
     OpenAIPrices,
 )
 from republic.cognition.provider import CognitionProvider, CognitionRequest, ProviderResult
+from republic.cognition.speech import SpeechRequest
 from republic.simulation.config import CognitionConfig
 
 PROVIDERS = ("mock", "openai", "ollama")
@@ -124,9 +125,15 @@ class UnavailableProvider:
     back to Tier 2, so the run keeps going instead of refusing to load.
     """
 
+    # Conversations skip it and use the rule-based speaker.
+    available = False
+
     def __init__(self, name: str, reason: str) -> None:
         self.name = name
         self.reason = reason
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
+        raise ProviderConfigError(self.reason)
+
+    def speak(self, request: SpeechRequest) -> ProviderResult:
         raise ProviderConfigError(self.reason)

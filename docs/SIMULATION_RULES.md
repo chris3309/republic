@@ -57,7 +57,7 @@ Movement:
 |------|-----------|----------|
 | Hunger | higher is worse | +1.2 awake, +0.45 asleep; a meal removes 34 |
 | Energy | higher is better | −1.05 awake, −0.35 extra while working, +2.4 asleep, +0.4 resting |
-| Social | higher is worse | +0.7 × (0.5 + extraversion) while awake and not talking; a conversation removes 22 × (0.6 + 0.4 × quality) |
+| Social | higher is worse | +0.7 × (0.5 + extraversion) while awake and not talking; a conversation removes 22 × (0.6 + 0.4 × quality) (see §5) |
 | Health | higher is better | see below |
 | Purpose | higher is better | +0.6 working; −0.12 × (0.5 + ambition) idle (×0.3 if employed) |
 
@@ -158,27 +158,62 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
 - The target accepts with probability
   `0.35 + 0.4 × extraversion + 0.3 × affinity_to_initiator + 0.1 × mood − 0.2 if working`
   (clamped 0.05–0.95).
-- Quality = `0.12 + 0.35 × mean agreeableness + 0.25 × mean mutual affinity
-  + 0.1 × mean mood − 0.3 × mean aggressiveness + N(0, 0.25)`, clamped −1..1.
-- Each side updates **its own** view: familiarity +8% of the remainder,
-  affinity + 0.12 × quality × (0.5 + 0.5 × agreeableness), trust
-  + 0.04 × quality × (0.5 + empathy).
+- A conversation then runs for several **turns** within the tick
+  (`agents/conversation.py`): up to 6 lines for two people, 2 more per extra
+  person.
+- **Groups.** Free citizens nearby (awake, not travelling, not working unless
+  it is a workplace chat, not already talking) may join, each with chance
+  `0.12 × (0.4 + extraversion) × (1 + 0.5 × mean affinity to the speakers)`,
+  up to 5 people.
+- **Turn-taking.** The initiator speaks first. Someone spoken to answers
+  next; otherwise the next speaker is drawn among the others (not the last
+  speaker), weighted `0.3 + extraversion + social need / 100`. The
+  conversation ends at the turn limit or when fewer than two remain.
+- **Moves.** Each line is one move the engine offers the speaker:
+  greet (before their first line), chat, share one of up to 3 fresh facts
+  they believe (price, stock, opening, wage, wild food; not one already
+  raised here), give an opinion of up to 2 absent people they feel strongly
+  about (|affinity| ≥ 0.35, familiarity ≥ 0.2), ask for food (hunger ≥ 60, no
+  food, once), offer one portion of food (to someone who asked them, if they
+  have ≥ 1, or to someone visibly starving, hunger ≥ 80, if they have ≥ 2),
+  or leave (from the second line). Each line also has an addressee (one
+  person or everyone), a tone and text.
+- **Who writes the lines.** The rule-based speaker (default) picks the move
+  with weights (greet 8 if strangers are present, chat 1, sharing
+  `(0.3 + 0.4 × extraversion) × 1.2` split over the facts, opinions
+  `0.15 × (0.5 + extraversion)`, asking for food 4, offering food
+  `3 × willingness`, leaving `0.2 × turn × (1.3 − extraversion)` + 0.4 if social
+  need < 15). Its tone is `0.12 + 0.35 × agreeableness + 0.25 × mean affinity
+  to the others + 0.1 × mood − 0.3 × aggressiveness + N(0, 0.25)`, and the text
+  comes from templates. With a real Tier 3 provider, 25% of conversations have
+  their lines written by the model (at most 120 lines a day for the town);
+  see DECISION_ENGINE.md §4.
+- **Effects** (the engine applies them; the text alone changes nothing):
+  - Everyone still present hears every line, even one addressed to someone.
+  - Shared facts arrive as hearsay with provenance (who said it, how many
+    hops, when it was first observed), lower confidence, and a chance of
+    numeric distortion of up to ±15% per listener (more likely for less
+    conscientious listeners). Hearsay never overrides fresher knowledge.
+  - Opinions shift each listener's affinity towards the person discussed by
+    0.1 × the speaker's opinion × trust in the speaker.
+  - Offered food moves one unit through the ledger, if the giver still has
+    it. Willingness to give is
+    `0.5 × empathy + 0.35 × affinity + 0.35 if family − 0.3 × greed`.
+- **Afterwards**, for every pair, each side updates **its own** view using
+  the pair's quality `q` (the mean tone of the lines between them, or of the
+  whole conversation if they never spoke directly, plus N(0, 0.18)): weight
+  `w = 1 / (people − 1)` (× 0.4 if they never spoke directly), familiarity
+  + 8% × w of the remainder, affinity + 0.12 × w × q × (0.5 + 0.5 × agreeableness),
+  trust + 0.04 × w × q × (0.5 + empathy). Each participant's social need drops
+  by `22 × (0.6 + 0.4 × max(q̄, 0))` (× 0.7 if they neither spoke nor were
+  spoken to), and their mood moves by 0.08 × q̄.
+- Each participant remembers the conversation, including the most notable
+  line someone said to them.
 - Labels derive from the numbers: family; friend (familiarity ≥ 0.25 and
   affinity ≥ 0.35); rival (familiarity ≥ 0.15 and affinity ≤ −0.25);
   acquaintance; stranger.
-- Co-workers chat occasionally during shifts.
-- Gossip (when the conversation was not an argument): each side, with
-  probability 0.3 + 0.4 × extraversion, shares either a recent fact (price,
-  stock, opening, wage, wild food) or an opinion about a third person.
-  - Facts arrive as hearsay with provenance (who said it, how many hops, when
-    it was first observed), lower confidence, and a chance of numeric
-    distortion of up to ±15% (more likely for less conscientious listeners).
-    Hearsay never overrides fresher knowledge.
-  - Opinions shift the listener's affinity towards the third person by
-    0.1 × the speaker's opinion × trust in the speaker.
-- Food sharing: if one side is hungry (≥ 60) with no food and the other has at
-  least 2, the other gives 1 unit with probability
-  `0.5 × empathy + 0.35 × affinity + 0.35 if family − 0.3 × greed`.
+- Co-workers chat occasionally during shifts (the same conversation rules,
+  without outsiders).
 
 ## 6. Information
 
@@ -187,7 +222,7 @@ Citizens never read the world state. They know what they:
 - observe at their location (prices, stock, openings, whether a shop is open,
   wild food, who is nearby),
 - read on the notice board in the square,
-- hear in conversations,
+- hear in conversations (shared facts and opinions, with who said them),
 - know innately at start (home, employer, the grocery's starting price).
 
 Beliefs keep their source and confidence; memories fade (see
@@ -206,7 +241,11 @@ knowing before reading results:
   Unemployment then settles high; the unemployed forage, and the wild food runs
   out after three to four weeks in the 100-citizen benchmark, when hunger rises
   and some citizens starve.
-- Workplace friendships and gossip networks form within days.
+- Workplace friendships and gossip networks form within days. Group
+  conversations spread facts and opinions to several listeners at once: in
+  the 100-citizen benchmark, gossip events tripled and friendships rose from
+  226 to 698 when conversations became multi-turn, and fewer citizens starved
+  (1 instead of 7) because hungry citizens now ask for food.
 
 Future systems (taxation, more goods, housing costs, charity institutions,
 loans) are the natural levers for experiments on these dynamics.

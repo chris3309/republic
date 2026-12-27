@@ -197,7 +197,9 @@ def test_ollama_request_shape_and_parsed_answer() -> None:
     assert body["format"]["properties"]["action_id"]["enum"] == ["a1", "a2", "a3"]
     assert body["options"]["temperature"] == 0.3
     # Same request, same seed.
-    assert body["options"]["seed"] == provider.payload(request)["options"]["seed"]  # type: ignore[index]
+    again: list[httpx.Request] = []
+    ollama(lambda r: (again.append(r), handler(r))[1], model="qwen3:4b").decide(request)
+    assert json.loads(again[0].content)["options"]["seed"] == body["options"]["seed"]
     assert parse_response(result.raw_text).action_id == "a1"
     assert (result.tokens_in, result.tokens_out, result.cost_micro_usd) == (700, 25, 0)
     assert provider.name == "ollama:qwen3:4b"
@@ -304,20 +306,37 @@ def test_saved_run_still_loads_when_its_provider_is_not_set_up(
 
 
 class FakeModelServer:
-    """Answers like OpenAI: picks the last offered option; sometimes misbehaves."""
+    """Answers like OpenAI. Decisions: picks the last offered option, and every
+    fifth answer names an action that was never offered. Conversation lines:
+    the first offered move, said to everyone."""
 
     def __init__(self, cost_tokens: int = 1000) -> None:
         self.calls = 0
+        self.decision_calls = 0
+        self.speech_calls = 0
         self.cost_tokens = cost_tokens
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         self.calls += 1
         body = json.loads(req.content)
-        ids = body["response_format"]["json_schema"]["schema"]["properties"]["action_id"]["enum"]
-        if self.calls % 5 == 0:
-            content = '{"action_id": "mint_money", "rationale": "I print money."}'
+        schema = body["response_format"]["json_schema"]["schema"]["properties"]
+        if "move" in schema:
+            self.speech_calls += 1
+            content = json.dumps(
+                {
+                    "move": schema["move"]["enum"][0],
+                    "to": "everyone",
+                    "tone": "warm",
+                    "text": "Model line.",
+                }
+            )
         else:
-            content = json.dumps({"action_id": ids[-1], "rationale": "Model choice."})
+            self.decision_calls += 1
+            ids = schema["action_id"]["enum"]
+            if self.decision_calls % 5 == 0:
+                content = '{"action_id": "mint_money", "rationale": "I print money."}'
+            else:
+                content = json.dumps({"action_id": ids[-1], "rationale": "Model choice."})
         usage = {"prompt_tokens": self.cost_tokens, "completion_tokens": 50}
         return httpx.Response(200, json=openai_reply(content, usage))
 
@@ -338,7 +357,8 @@ def test_simulation_runs_on_a_model_and_records_every_answer() -> None:
     assert server.calls > 0 and stats.calls == server.calls
     assert sim.log.counts.get("cognition_decision", 0) > 0
     # Every fifth answer names an action that was never offered: rejected.
-    assert sim.log.counts.get("cognition_fallback", 0) == server.calls // 5
+    assert sim.log.counts.get("cognition_fallback", 0) == server.decision_calls // 5
+    assert server.speech_calls > 0 and stats.speech_calls == server.speech_calls
     assert stats.cost_micro_usd > 0 and stats.tokens_in == 1000 * server.calls
     assert all(r.provider == "openai:gpt-4o-mini" for r in sim.state.cognition.records)
     assert _total_money(sim) == money
@@ -354,9 +374,9 @@ def test_cost_budget_stops_tier_3() -> None:
     sim = Simulation.create(config, provider=provider)
     sim.run(96 * 4)
     stats = sim.state.cognition.stats
-    # Calls stop once spending passes the cap; the last tick's batch may
-    # finish a call or two past it.
-    assert 3 <= server.calls <= 5
+    # Calls stop once spending passes the cap. The tick that crosses it can
+    # still finish its batch: a few decisions and one conversation's lines.
+    assert 3 <= server.calls <= 15
     assert stats.cost_micro_usd >= 40_000
     calls = server.calls
     sim.run(96 * 2)

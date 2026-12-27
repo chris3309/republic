@@ -79,6 +79,23 @@ class SocialConfig(BaseModel):
     gossip_distortion: float = 0.15
 
 
+class ConversationConfig(BaseModel):
+    """Multi-turn and group conversations (agents/conversation.py)."""
+
+    max_turns: int = Field(default=6, ge=2, le=20)
+    # Extra turns allowed per participant beyond two, for groups.
+    turns_per_extra_member: int = Field(default=2, ge=0, le=6)
+    max_group_size: int = Field(default=5, ge=2, le=12)
+    # Chance per tick that a nearby free citizen is drawn into a conversation,
+    # scaled by their extraversion and how they feel about the speakers.
+    join_chance: float = Field(default=0.12, ge=0.0, le=1.0)
+    # With a real Tier 3 provider: the share of conversations whose lines the
+    # model writes (the rest use the rule-based speaker), and a daily cap on
+    # model-written lines for the whole town.
+    model_share: float = Field(default=0.25, ge=0.0, le=1.0)
+    model_turns_per_day: int = Field(default=120, ge=0)
+
+
 class MemoryConfig(BaseModel):
     capacity: int = 80
     daily_confidence_decay: float = 0.04
@@ -129,6 +146,7 @@ class SimulationConfig(BaseModel):
     needs: NeedsConfig = NeedsConfig()
     economy: EconomyConfig = EconomyConfig()
     social: SocialConfig = SocialConfig()
+    conversation: ConversationConfig = ConversationConfig()
     memory: MemoryConfig = MemoryConfig()
     cognition: CognitionConfig = CognitionConfig()
     world: WorldConfig = WorldConfig()

@@ -33,7 +33,7 @@ republic/
       world/         tile grid, procedural town generation, pathfinding
       agents/        citizen model, population generation, needs, actions,
                      perception, Tier 1 routines, Tier 2 utility scoring,
-                     social interaction
+                     social interaction, multi-turn and group conversations
       cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
       economy/       ledger (money + resources), businesses, market rules
@@ -103,9 +103,9 @@ eleven explicit phases:
 | 4 | Generate proposed actions (Tier 1/2/3) | `agents/routine.py`, `agents/utility.py`, `cognition/` |
 | 5 | Resolve competing actions | `simulation/resolution.py` |
 | 6 | Validate actions | `simulation/engine.py` (`_validate`) |
-| 7 | Apply state transitions | `simulation/engine.py`, `economy/market.py`, `agents/social.py` |
+| 7 | Apply state transitions | `simulation/engine.py`, `economy/market.py`, `agents/conversation.py` |
 | 8 | Record events | `events/log.py` |
-| 9 | Update memories and relationships | `memory/store.py`, `agents/social.py` |
+| 9 | Update memories and relationships | `memory/store.py`, `agents/conversation.py` |
 | 10 | Calculate aggregate metrics | `analytics/metrics.py` |
 | 11 | Broadcast state changes | `TickResult` handed to listeners (API/WebSocket) |
 
