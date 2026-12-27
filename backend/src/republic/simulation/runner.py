@@ -44,6 +44,7 @@ class RunReport(BaseModel):
     invariant_violations: list[str]
     final_metrics: dict[str, float]
     digest: str
+    cognition_provider: str = "mock"
 
 
 def run_headless(
@@ -104,6 +105,7 @@ def run_headless(
     }
     report = RunReport(
         simulation_id=sim.state.simulation_id,
+        cognition_provider=sim.cognition.provider.name,
         seed=sim.cfg.seed,
         population_start=start_pop,
         population_end=len(sim.alive),

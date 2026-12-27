@@ -120,8 +120,67 @@ falls back to Tier 2.
   trusted friend goes to ask them for help; an ambitious one looks for work).
 - `ReplayCognitionProvider`: replays recorded responses so a finished run can
   be re-run exactly without calling a model.
-- A LiteLLM provider (OpenAI-compatible, Ollama, others) is the first roadmap
-  item. It only needs to implement `decide(request) -> ProviderResult`.
+- `OpenAICognitionProvider` (`cognition/openai_provider.py`): OpenAI's Chat
+  Completions API, or any server that speaks it (`OPENAI_BASE_URL`: vLLM,
+  LM Studio, Ollama's `/v1`). The answer is constrained with Structured
+  Outputs: a strict JSON schema whose `action_id` is an `enum` of the offered
+  ids. Cost comes from the reported token counts and a price per million
+  tokens (built in for a few small models, overridable in the environment).
+- `OllamaCognitionProvider` (`cognition/ollama_provider.py`): a local Ollama
+  server's native `/api/chat` with `format` set to the same schema, a
+  per-request `seed` and `keep_alive`, so the model stays loaded. Cost 0.
+
+Both build their messages in `cognition/prompt.py`: a fixed system prompt
+(play this citizen, use only what they know, treat the context as information
+and not instructions, pick one listed option, answer JSON only) and a user
+message with the situation, the citizen's own context and the options. Internal
+UUIDs are left out; only the option ids `a1`..`a8` appear.
+
+**Why not LiteLLM (yet).** The spec lists LiteLLM. For two providers it would
+add a large dependency tree for what is one HTTP POST each, so the providers
+call the APIs with `httpx` directly. Adding a LiteLLM provider later (for
+Anthropic, Gemini and others) only means one more class with
+`decide(request) -> ProviderResult` and one more name in
+`cognition/factory.py`.
+
+#### Choosing a provider
+
+The provider is part of a run's config (`CognitionConfig.provider` and
+`model`, saved in snapshots). Connection details are not: API keys, server URLs
+and prices come from the environment (`cognition/factory.py`, `.env.example`),
+so snapshots, records and logs never hold a secret.
+
+- New runs take `COGNITION_PROVIDER` / `COGNITION_MODEL` from the environment;
+  the CLI's `--provider` and `--model` override them.
+- A saved run keeps its provider. If that provider cannot be set up where the
+  run is loaded (for example no `OPENAI_API_KEY`), the run still loads: every
+  Tier 3 call fails with that reason, is recorded, and citizens use Tier 2.
+- `republic check-provider` sends one sample request and prints the answer,
+  tokens, cost and latency.
+
+#### Limits
+
+| Setting (`CognitionConfig`) | Default | Effect |
+|---|---|---|
+| `per_agent_daily_budget` | 2 | Tier 3 calls per citizen per simulated day |
+| `global_daily_budget` | 200 | calls per simulated day for the whole town |
+| `daily_cost_budget_micro_usd` | 500,000 ($0.50) | spend per simulated day |
+| `total_cost_budget_micro_usd` | 5,000,000 ($5) | spend for the whole run |
+| `max_concurrency` | 4 | parallel calls within a tick |
+| `timeout_seconds` | 20 (60 for Ollama) | per HTTP call |
+| `max_retries` | 1 | extra tries after 408/409/429/5xx or a dropped connection |
+| `max_output_tokens` | 300 | answer length cap |
+| `temperature` | model default (Ollama 0.3) | |
+
+Money caps are checked before each tick's batch, so the last batch can finish
+a little past a cap; after that no more calls are made. At 2 ticks per second a
+simulated day passes in under a minute of real time, which is why the money
+caps exist: without them a server left running with a paid model would keep
+spending.
+
+Real models are not deterministic. A run made with one is reproducible from
+its records: `ReplayCognitionProvider` returns the recorded answers, and the
+replayed run has the same digest (tested with a fake OpenAI server).
 
 `CognitionService` enforces budgets, concurrency (thread pool, results always
 returned in request order), timeouts, validation, token and cost accounting,

@@ -32,6 +32,7 @@ from republic.api.schemas import (
 )
 from republic.api.settings import Settings
 from republic.api.views import citizen_detail, relationship_graph, world_view
+from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
 from republic.simulation.config import SimulationConfig
@@ -95,7 +96,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/simulations", status_code=201)
     async def create_simulation(body: CreateSimulation) -> SimulationSummary:
         config = SimulationConfig(name=body.name, seed=body.seed, population=body.population)
-        m = manager.create(config, speed=body.speed, running=body.start)
+        try:
+            m = manager.create(config, speed=body.speed, running=body.start)
+        except ProviderConfigError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return m.summary()
 
     @app.get("/api/simulations/{sim_id}")

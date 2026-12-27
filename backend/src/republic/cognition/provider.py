@@ -6,8 +6,8 @@ believes and remembers. Its answer is raw text that must parse as
 `CognitionResponse`; the engine validates the choice again before acting.
 
 Providers implement `decide(request) -> ProviderResult`. The mock provider is
-deterministic; a future LiteLLM provider will send `request.prompt_payload()`
-to a model and return its raw JSON text.
+deterministic; the OpenAI and Ollama providers send the prompt built in
+`prompt.py` to a model and return its raw JSON text.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import hashlib
 import json
 from typing import Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AllowedAction(BaseModel):
@@ -73,6 +73,12 @@ class CognitionRequest(BaseModel):
 class CognitionResponse(BaseModel):
     action_id: str = Field(min_length=1, max_length=64)
     rationale: str = Field(default="", max_length=600)
+
+    @field_validator("rationale", mode="before")
+    @classmethod
+    def _trim_rationale(cls, value: object) -> object:
+        # A long-winded model should not lose a valid choice; keep the start.
+        return value[:600] if isinstance(value, str) else value
 
 
 class ProviderResult(BaseModel):

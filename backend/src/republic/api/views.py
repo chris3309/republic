@@ -35,6 +35,7 @@ def summary(
         speed=speed,
         tick_minutes=sim.clock.tick_minutes,
         parent_id=parent_id,
+        cognition_provider=sim.cognition.provider.name,
     )
 
 

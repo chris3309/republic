@@ -15,6 +15,7 @@ export interface SimulationSummary {
   speed: number;
   tick_minutes: number;
   parent_id: string | null;
+  cognition_provider: string;
 }
 
 export type LocationKind = "house" | "grocery" | "farm" | "workshop" | "park" | "square" | "wilds";

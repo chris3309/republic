@@ -88,12 +88,31 @@ class MemoryConfig(BaseModel):
 
 
 class CognitionConfig(BaseModel):
+    """Tier 3 settings that belong to a run (saved in every snapshot).
+
+    Connection details (API keys, server URLs) are *not* here: they come from
+    environment variables (`cognition/factory.py`) so snapshots never hold
+    secrets.
+    """
+
     enabled: bool = True
+    # "mock" (default, deterministic, free), "openai" or "ollama".
     provider: str = "mock"
+    # Model name for real providers; None means the provider's default.
+    model: str | None = None
+    # None leaves the model's own default (some OpenAI models reject it).
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    max_output_tokens: int = Field(default=300, ge=16, le=4000)
     per_agent_daily_budget: int = 2
     global_daily_budget: int = 200
+    # Money caps in micro-USD (1_000_000 = $1). When either is reached, Tier 3
+    # stops and citizens fall back to Tier 2. Only paid providers report cost.
+    daily_cost_budget_micro_usd: int = Field(default=500_000, ge=0)
+    total_cost_budget_micro_usd: int = Field(default=5_000_000, ge=0)
     max_concurrency: int = 4
     timeout_seconds: float = 20.0
+    # Extra attempts after a rate limit, server error or dropped connection.
+    max_retries: int = Field(default=1, ge=0, le=5)
 
 
 class WorldConfig(BaseModel):
