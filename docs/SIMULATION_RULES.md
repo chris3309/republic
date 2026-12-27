@@ -213,10 +213,12 @@ knowing before reading results:
 - Workplace friendships and gossip networks form within days.
 
 - Over long runs (§8 is on by default) starvation from the food economy, not
-  births, sets the population. In 360-day runs of 40 citizens most deaths are
-  starvation in the first 100 days, when work and wild food run short; births
-  stay rare because the town starts old (founders are 18–74) and money need
-  weighs on every family plan. See the PR that added §8 for the numbers.
+  births, sets the population. In a 360-day run of 40 citizens (seed 7), 30
+  of 39 deaths were starvation, most of them before day 100, and only 2
+  children were born: the founders are old (18–74) and money need weighs on
+  every family plan. With hunger rates halved, the same town held at 34–40
+  citizens for 270 days with 9 births and 6 children coming of age, until the
+  businesses lost their last workers and starvation returned.
 
 Future systems (taxation, more goods, housing costs, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
