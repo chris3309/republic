@@ -1,0 +1,242 @@
+"""The citizen: identity, personality, needs, economy, cognition, social state."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+from pydantic import BaseModel, Field
+
+from republic.memory.models import Belief, Memory
+from republic.world.grid import Tile
+
+Unit = float  # values on 0..1
+
+
+class Personality(BaseModel):
+    # Big Five.
+    openness: Unit
+    conscientiousness: Unit
+    extraversion: Unit
+    agreeableness: Unit
+    neuroticism: Unit
+    # Additional behavioural attributes.
+    ambition: Unit
+    risk_tolerance: Unit
+    honesty: Unit
+    empathy: Unit
+    patience: Unit
+    greed: Unit
+    curiosity: Unit
+    loyalty: Unit
+    aggressiveness: Unit
+    status_desire: Unit
+
+
+class Needs(BaseModel):
+    """0..100. Hunger and social: higher is worse. Others: higher is better."""
+
+    hunger: float = 20.0
+    energy: float = 85.0
+    social: float = 25.0
+    health: float = 100.0
+    purpose: float = 60.0
+
+
+class Emotion(BaseModel):
+    valence: float = 0.0  # -1 (miserable) .. 1 (content)
+    arousal: float = 0.3  # 0 (calm) .. 1 (agitated)
+
+
+class Appearance(BaseModel):
+    skin: str
+    hair: str
+    shirt: str
+    pants: str
+
+
+class Activity(StrEnum):
+    IDLE = "idle"
+    TRAVELING = "traveling"
+    SLEEPING = "sleeping"
+    RESTING = "resting"
+    EATING = "eating"
+    WORKING = "working"
+    SHOPPING = "shopping"
+    TALKING = "talking"
+    FORAGING = "foraging"
+    SEEKING_WORK = "seeking_work"
+    READING_BOARD = "reading_board"
+    DEAD = "dead"
+
+
+class IntentionKind(StrEnum):
+    SLEEP = "sleep"
+    REST = "rest"
+    EAT = "eat"
+    BUY_FOOD = "buy_food"
+    WORK = "work"
+    SEEK_JOB = "seek_job"
+    READ_BOARD = "read_board"
+    SOCIALIZE = "socialize"
+    VISIT = "visit"  # go talk to a specific known citizen
+    FORAGE = "forage"
+    QUIT_JOB = "quit_job"
+    WANDER = "wander"
+
+
+class IntentionSource(StrEnum):
+    ROUTINE = "routine"  # Tier 1
+    UTILITY = "utility"  # Tier 2
+    COGNITION = "cognition"  # Tier 3
+
+
+class Intention(BaseModel):
+    """What a citizen is currently trying to do, held across ticks."""
+
+    kind: IntentionKind
+    location_id: str | None = None
+    target_citizen_id: str | None = None
+    business_id: str | None = None
+    quantity: int = 0
+    source: IntentionSource
+    started_tick: int
+    expires_tick: int
+
+
+class TravelState(BaseModel):
+    destination_id: str
+    path: list[Tile]
+    carry: int = 0
+
+
+class Relationship(BaseModel):
+    """How *this* citizen sees another. Relationships are directional."""
+
+    target_id: str
+    familiarity: float = 0.0  # 0..1: how well they know them
+    affinity: float = 0.0  # -1..1: dislike .. like
+    trust: float = 0.5  # 0..1
+    is_family: bool = False
+    interactions: int = 0
+    last_interaction_tick: int | None = None
+
+    @property
+    def label(self) -> str:
+        if self.is_family:
+            return "family"
+        if self.familiarity >= 0.25 and self.affinity >= 0.35:
+            return "friend"
+        if self.familiarity >= 0.15 and self.affinity <= -0.25:
+            return "rival"
+        if self.familiarity > 0.0:
+            return "acquaintance"
+        return "stranger"
+
+
+class Goal(BaseModel):
+    kind: str
+    description: str
+    priority: float = Field(ge=0.0, le=1.0)
+    horizon: str  # "short" or "long"
+
+
+class CandidateScore(BaseModel):
+    kind: IntentionKind
+    target: str | None
+    utility: float
+    probability: float
+    factors: dict[str, float]
+
+
+class DecisionRecord(BaseModel):
+    tick: int
+    tier: int
+    trigger: str
+    chosen: IntentionKind
+    target: str | None
+    candidates: list[CandidateScore] = []
+    top_factors: list[tuple[str, float]] = []
+    rationale: str | None = None  # Tier 3 only; untrusted text
+
+
+class ActionRecord(BaseModel):
+    tick: int
+    action: str
+    outcome: str
+    detail: str | None = None
+
+
+class Citizen(BaseModel):
+    # Identity.
+    id: str
+    first_name: str
+    last_name: str
+    age: int
+    biography: str
+    home_id: str
+    family_ids: list[str] = []
+    appearance: Appearance
+
+    personality: Personality
+    needs: Needs = Field(default_factory=Needs)
+    emotion: Emotion = Field(default_factory=Emotion)
+
+    # Economic state.
+    balance: int = 0
+    inventory: dict[str, int] = {}
+    employer_id: str | None = None
+    skills: dict[str, float] = {}
+    income_today: int = 0
+    income_yesterday: int = 0
+    spent_today: int = 0
+    days_employed: int = 0
+    days_unemployed: int = 0
+
+    # Physical state.
+    position: Tile
+    location_id: str | None = None
+    activity: Activity = Activity.IDLE
+    intention: Intention | None = None
+    travel: TravelState | None = None
+
+    # Cognitive state.
+    goals: list[Goal] = []
+    beliefs: dict[str, Belief] = {}
+    memories: list[Memory] = []
+    recent_decisions: list[DecisionRecord] = []
+    action_history: list[ActionRecord] = []
+
+    # Social state.
+    relationships: dict[str, Relationship] = {}
+    reputation: float = 0.0  # mean affinity others hold towards them (computed)
+
+    # Bookkeeping.
+    alive: bool = True
+    died_tick: int | None = None
+    worked_this_shift: bool = False
+    missed_shifts: int = 0
+    unpaid_wage_ticks: int = 0
+    last_meal_tick: int | None = None
+    last_conversation_tick: int | None = None
+    starving_reported: bool = False
+    cognition_calls_today: int = 0
+    next_memory_id: int = 0
+    forage_progress: float = 0.0
+    talked_tick: int = -1
+    last_trigger_day: dict[str, int] = {}
+    collapsed: bool = False
+
+    @property
+    def name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+    @property
+    def food(self) -> int:
+        return self.inventory.get("food", 0)
+
+    def relationship(self, other_id: str) -> Relationship:
+        rel = self.relationships.get(other_id)
+        if rel is None:
+            rel = Relationship(target_id=other_id)
+            self.relationships[other_id] = rel
+        return rel

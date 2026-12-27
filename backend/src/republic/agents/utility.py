@@ -1,0 +1,441 @@
+"""Tier 2: utility-based decisions.
+
+`score_candidates` lists the intentions available to a citizen *right now*
+(feasible given their beliefs, employment, inventory, the time and the map)
+and scores each as a weighted sum of named factors. `choose` samples one with
+a softmax whose temperature reflects personality (bounded rationality), and
+records the decision with its factors for inspection.
+
+Citizens reason from beliefs, not from the true world: a citizen who believes
+the grocery has food and costs 55 credits will plan with that even if it is
+no longer true.
+
+Formulas are documented in docs/DECISION_ENGINE.md; keep the two in sync.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel
+
+from republic.agents.citizen import (
+    CandidateScore,
+    Citizen,
+    DecisionRecord,
+    Intention,
+    IntentionKind,
+    IntentionSource,
+)
+from republic.economy.business import BusinessKind
+from republic.memory.store import belief_int
+from republic.world.grid import LocationKind
+
+if TYPE_CHECKING:
+    from republic.simulation.engine import Simulation
+
+NIGHT_START = 22 * 60
+NIGHT_END = 6 * 60
+TRAVEL_COST_PER_TICK = 0.05
+
+
+class Scored(BaseModel):
+    kind: IntentionKind
+    location_id: str | None = None
+    target_citizen_id: str | None = None
+    business_id: str | None = None
+    quantity: int = 0
+    utility: float = 0.0
+    factors: dict[str, float] = {}
+    duration_ticks: int = 4
+
+    @property
+    def target(self) -> str | None:
+        return self.target_citizen_id or self.business_id or self.location_id
+
+
+def _sum(factors: dict[str, float]) -> float:
+    return sum(factors.values())
+
+
+def is_night(minute: int) -> bool:
+    return minute >= NIGHT_START or minute < NIGHT_END
+
+
+def expected_daily_food_cost(sim: Simulation, c: Citizen) -> int:
+    grocery = sim.first_business(BusinessKind.GROCERY)
+    price = belief_int(c, f"price:food:{grocery.id}", grocery.price)
+    return max(1, price * 3)
+
+
+def money_need(sim: Simulation, c: Citizen) -> float:
+    """0 when the citizen has a week of food money, 1 when broke."""
+    weekly = expected_daily_food_cost(sim, c) * 7
+    return max(0.0, min(1.0, 1.0 - c.balance / weekly))
+
+
+def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
+    p = c.personality
+    n = c.needs
+    minute = sim.clock.minute_of_day
+    night = is_night(minute)
+    evening = 1.0 if 19 * 60 <= minute < NIGHT_START else 0.0
+    h = n.hunger / 100
+    e = n.energy / 100
+    s = n.social / 100
+    pur = n.purpose / 100
+    mneed = money_need(sim, c)
+    patience_mult = 1.2 - 0.4 * p.patience
+    out: list[Scored] = []
+
+    def travel(loc_id: str) -> float | None:
+        if c.location_id == loc_id:
+            return 0.0
+        return sim.travel_ticks(c, loc_id)
+
+    def add(sc: Scored) -> None:
+        if sc.location_id is not None:
+            t = travel(sc.location_id)
+            if t is None:
+                return
+            if t > 0:
+                sc.factors["travel"] = -TRAVEL_COST_PER_TICK * t * patience_mult
+        cur = c.intention
+        if cur is not None and cur.kind == sc.kind and cur.location_id == sc.location_id:
+            sc.factors["momentum"] = 0.15
+        sc.utility = _sum(sc.factors)
+        out.append(sc)
+
+    # Sleep at home.
+    if night or e < 0.45:
+        add(
+            Scored(
+                kind=IntentionKind.SLEEP,
+                location_id=c.home_id,
+                factors={
+                    "fatigue": 1.7 * (1 - e) ** 1.5,
+                    "night": (0.9 if night else 0.0) + 0.35 * evening,
+                    "routine": 0.3 * p.conscientiousness * (1.0 if night else 0.0),
+                    "awake_bias": -0.35 if not night else 0.0,
+                },
+                duration_ticks=sim.clock.ticks_for_minutes(10 * 60),
+            )
+        )
+
+    # Eat from own inventory (no travel).
+    if c.food > 0 and h > 0.25:
+        add(
+            Scored(
+                kind=IntentionKind.EAT,
+                factors={"hunger": 2.1 * h**1.3, "restraint": -0.25 * p.conscientiousness},
+                duration_ticks=1,
+            )
+        )
+
+    # Buy food at the grocery.
+    grocery = sim.first_business(BusinessKind.GROCERY)
+    price = belief_int(c, f"price:food:{grocery.id}", grocery.price)
+    stock_belief = c.beliefs.get(f"stock:food:{grocery.id}")
+    open_now = grocery.shift_start_minute <= minute < grocery.shift_end_minute
+    closed_belief = c.beliefs.get(f"open:{grocery.id}")
+    found_closed = (
+        closed_belief is not None
+        and closed_belief.value is False
+        and sim.clock.tick - closed_belief.learned_tick < sim.clock.ticks_for_minutes(120)
+    )
+    if not night:
+        shortage = 1 - min(c.food, 6) / 6
+        afford = c.balance >= price
+        qty = max(1, round(2 + 4 * p.conscientiousness))
+        add(
+            Scored(
+                kind=IntentionKind.BUY_FOOD,
+                location_id=grocery.location_id,
+                business_id=grocery.id,
+                quantity=qty,
+                factors={
+                    "shortage": 0.9 * shortage,
+                    "hunger": 0.8 * h * shortage + (2.2 * h**2 if c.food == 0 else 0.0),
+                    "planning": 0.15 * p.conscientiousness * shortage,
+                    "affordability": 0.1 if afford else -2.0,
+                    "believed_stock": (
+                        -0.7 * stock_belief.confidence
+                        if stock_belief is not None and stock_belief.value in (0, False)
+                        else 0.0
+                    ),
+                    "hours": 0.0 if open_now else -0.6,
+                    "found_closed": -1.0 if found_closed else 0.0,
+                    "closing": -1.2
+                    if minute + (travel(grocery.location_id) or 0) * sim.clock.tick_minutes
+                    >= grocery.shift_end_minute
+                    else 0.0,
+                },
+                duration_ticks=sim.clock.ticks_for_minutes(150),
+            )
+        )
+
+    # Work a shift.
+    employer = sim.businesses.get(c.employer_id) if c.employer_id else None
+    if employer is not None:
+        start, end = employer.shift_start_minute, employer.shift_end_minute
+        if start - 60 <= minute < end - 15:
+            in_shift = start <= minute
+            add(
+                Scored(
+                    kind=IntentionKind.WORK,
+                    location_id=employer.location_id,
+                    business_id=employer.id,
+                    factors={
+                        "duty": 0.5 + 1.1 * p.conscientiousness,
+                        "loyalty": 0.3 * p.loyalty,
+                        "money_need": 0.6 * mneed,
+                        "purpose": 0.4 * (1 - pur),
+                        "fatigue": -0.9 * (1 - e) ** 2,
+                        "hunger": -0.9 * h**2,
+                        "on_time": 0.2 if in_shift else 0.1,
+                        "unpaid": -0.05 * min(c.unpaid_wage_ticks, 24),
+                    },
+                    duration_ticks=max(1, (end - minute) // sim.clock.tick_minutes),
+                )
+            )
+        if c.unpaid_wage_ticks >= 8:
+            add(
+                Scored(
+                    kind=IntentionKind.QUIT_JOB,
+                    business_id=employer.id,
+                    factors={
+                        "grievance": 1.3 * min(1.0, c.unpaid_wage_ticks / 24),
+                        "loyalty": -0.7 * p.loyalty,
+                        "risk": -0.3 * (1 - p.risk_tolerance),
+                    },
+                    duration_ticks=1,
+                )
+            )
+
+    # Look for work.
+    if employer is None and not night:
+        for biz in sim.state.businesses:
+            openings = belief_int(c, f"opening:{biz.id}", 0)
+            if openings <= 0:
+                continue
+            belief = c.beliefs[f"opening:{biz.id}"]
+            wage = belief_int(c, f"wage:{biz.id}", biz.wage_per_tick)
+            reservation = 1 + round(6 * p.greed * (1 - mneed))
+            if wage < reservation:
+                continue
+            add(
+                Scored(
+                    kind=IntentionKind.SEEK_JOB,
+                    location_id=biz.location_id,
+                    business_id=biz.id,
+                    factors={
+                        "ambition": 0.5 * p.ambition,
+                        "money_need": 1.0 * mneed,
+                        "purpose": 0.6 * (1 - pur),
+                        "confidence": 0.3 * belief.confidence - 0.15,
+                        "wage": 0.03 * wage,
+                    },
+                    duration_ticks=sim.clock.ticks_for_minutes(180),
+                )
+            )
+
+    square = sim.first_location(LocationKind.SQUARE)
+    park = sim.first_location(LocationKind.PARK)
+    wilds = sim.first_location(LocationKind.WILDS)
+
+    # Read the notice board.
+    if not night:
+        stale = all(
+            (b := c.beliefs.get(f"opening:{biz.id}")) is None
+            or sim.clock.tick - b.learned_tick > sim.clock.ticks_per_day
+            for biz in sim.state.businesses
+        )
+        add(
+            Scored(
+                kind=IntentionKind.READ_BOARD,
+                location_id=square.id,
+                factors={
+                    "job_search": (0.55 if stale else 0.15) if employer is None else 0.0,
+                    "curiosity": 0.2 * p.curiosity,
+                    "baseline": -0.1,
+                },
+                duration_ticks=sim.clock.ticks_for_minutes(120),
+            )
+        )
+
+    # Socialise in a public place.
+    if not night:
+        for loc in (park, square):
+            crowd = len(sim.occupants.get(loc.id, []))
+            add(
+                Scored(
+                    kind=IntentionKind.SOCIALIZE,
+                    location_id=loc.id,
+                    factors={
+                        "loneliness": 1.4 * s**1.2 * (0.5 + p.extraversion),
+                        "evening": 0.2 * evening,
+                        "crowd": 0.04 * min(crowd, 6),
+                        "place": 0.05 if loc.kind == LocationKind.PARK else 0.0,
+                    },
+                    duration_ticks=sim.clock.ticks_for_minutes(90),
+                )
+            )
+
+    # Visit a friend whose whereabouts the citizen believes they know.
+    if not night and s > 0.3:
+        friends = sorted(
+            (r for r in c.relationships.values() if r.affinity > 0.2 and r.familiarity > 0.1),
+            key=lambda r: (-r.affinity, r.target_id),
+        )[:3]
+        for rel in friends:
+            where = c.beliefs.get(f"whereabouts:{rel.target_id}")
+            if where is None or not isinstance(where.value, str):
+                continue
+            if sim.clock.tick - where.learned_tick > 8:
+                continue
+            add(
+                Scored(
+                    kind=IntentionKind.VISIT,
+                    location_id=where.value,
+                    target_citizen_id=rel.target_id,
+                    factors={
+                        "loneliness": 1.1 * s,
+                        "affinity": 0.5 * rel.affinity,
+                        "family": 0.2 if rel.is_family else 0.0,
+                    },
+                    duration_ticks=sim.clock.ticks_for_minutes(90),
+                )
+            )
+
+    # Forage in the wilds (at night only when desperate).
+    if not night or (h > 0.7 and c.food == 0):
+        wild_belief = belief_int(c, f"wild_food:{wilds.id}", 5)
+        add(
+            Scored(
+                kind=IntentionKind.FORAGE,
+                location_id=wilds.id,
+                factors={
+                    "hunger": 0.9 * h + (1.6 * h**2 if c.food == 0 else 0.0),
+                    "money_need": 0.8 * mneed,
+                    "darkness": -0.4 if night else 0.0,
+                    "no_food": 0.4 if c.food == 0 else 0.0,
+                    "temperament": 0.25 * p.risk_tolerance + 0.2 * p.patience,
+                    "effort": -0.75,
+                    "stocked": -0.12 * min(c.food, 6),
+                    "believed_scarcity": -0.4 if wild_belief <= 1 else 0.0,
+                },
+                duration_ticks=sim.clock.ticks_for_minutes(120),
+            )
+        )
+
+    # Rest at home, or wander in the park.
+    add(
+        Scored(
+            kind=IntentionKind.REST,
+            location_id=c.home_id,
+            factors={
+                "tiredness": 0.7 * (1 - e),
+                "baseline": 0.12,
+                "introversion": 0.12 * (1 - p.extraversion),
+            },
+            duration_ticks=sim.clock.ticks_for_minutes(60),
+        )
+    )
+    if not night:
+        add(
+            Scored(
+                kind=IntentionKind.WANDER,
+                location_id=park.id,
+                factors={"curiosity": 0.3 * p.curiosity, "openness": 0.2 * p.openness},
+                duration_ticks=sim.clock.ticks_for_minutes(60),
+            )
+        )
+
+    out.sort(key=lambda sc: (-sc.utility, sc.kind.value, sc.target or ""))
+    return out
+
+
+def temperature(c: Citizen) -> float:
+    p = c.personality
+    return 0.10 + 0.22 * (1 - p.conscientiousness) + 0.08 * p.neuroticism
+
+
+def choose(
+    sim: Simulation,
+    c: Citizen,
+    scored: list[Scored],
+    trigger: str = "replan",
+) -> Scored | None:
+    if not scored:
+        return None
+    tau = temperature(c)
+    best = scored[0].utility
+    weights = [math.exp((sc.utility - best) / tau) for sc in scored]
+    total = sum(weights)
+    probs = [w / total for w in weights]
+    r = sim.rng.decisions.random()
+    acc = 0.0
+    chosen = scored[-1]
+    for sc, pr in zip(scored, probs, strict=True):
+        acc += pr
+        if r < acc:
+            chosen = sc
+            break
+    record_decision(sim, c, chosen, scored, probs, tier=2, trigger=trigger)
+    return chosen
+
+
+def record_decision(
+    sim: Simulation,
+    c: Citizen,
+    chosen: Scored,
+    scored: list[Scored],
+    probs: list[float],
+    tier: int,
+    trigger: str,
+    rationale: str | None = None,
+) -> None:
+    candidates = [
+        CandidateScore(
+            kind=sc.kind,
+            target=sc.target,
+            utility=round(sc.utility, 4),
+            probability=round(pr, 4),
+            factors={k: round(v, 4) for k, v in sc.factors.items()},
+        )
+        for sc, pr in list(zip(scored, probs, strict=True))[:6]
+    ]
+    top = sorted(chosen.factors.items(), key=lambda kv: (-abs(kv[1]), kv[0]))[:3]
+    c.recent_decisions.append(
+        DecisionRecord(
+            tick=sim.clock.tick,
+            tier=tier,
+            trigger=trigger,
+            chosen=chosen.kind,
+            target=chosen.target,
+            candidates=candidates,
+            top_factors=[(k, round(v, 4)) for k, v in top],
+            rationale=rationale,
+        )
+    )
+    keep = sim.cfg.memory.decisions_kept
+    if len(c.recent_decisions) > keep:
+        del c.recent_decisions[: len(c.recent_decisions) - keep]
+
+
+def to_intention(sim: Simulation, sc: Scored, source: IntentionSource) -> Intention:
+    return Intention(
+        kind=sc.kind,
+        location_id=sc.location_id,
+        target_citizen_id=sc.target_citizen_id,
+        business_id=sc.business_id,
+        quantity=sc.quantity,
+        source=source,
+        started_tick=sim.clock.tick,
+        expires_tick=sim.clock.tick + max(1, sc.duration_ticks) + _travel_allowance(sim),
+    )
+
+
+def _travel_allowance(sim: Simulation) -> int:
+    return sim.clock.ticks_for_minutes(90)

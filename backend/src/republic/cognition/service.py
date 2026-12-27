@@ -1,0 +1,200 @@
+"""Tier 3 orchestration: budgets, concurrency, timeouts, validation, recording.
+
+Results are always returned in request order, regardless of which provider
+call finishes first, so concurrency never changes the outcome of a run.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+
+from pydantic import BaseModel, Field
+
+from republic.cognition.provider import (
+    CognitionProvider,
+    CognitionRequest,
+    CognitionResponse,
+    ProviderResult,
+    parse_response,
+)
+from republic.simulation.config import CognitionConfig
+
+
+class CognitionRecord(BaseModel):
+    tick: int
+    citizen_id: str
+    trigger: str
+    request_hash: str
+    provider: str
+    raw_text: str
+    tokens_in: int
+    tokens_out: int
+    cost_micro_usd: int
+    valid: bool
+    error: str | None = None
+
+
+class CognitionStats(BaseModel):
+    calls: int = 0
+    failures: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_micro_usd: int = 0
+    calls_today: int = 0
+    budget_denials: int = 0
+
+
+class CognitionState(BaseModel):
+    stats: CognitionStats = Field(default_factory=CognitionStats)
+    records: list[CognitionRecord] = []
+
+
+class Outcome(BaseModel):
+    request: CognitionRequest
+    response: CognitionResponse | None
+    error: str | None
+
+
+RecordSink = Callable[[CognitionRecord], None]
+
+
+class ReplayCognitionProvider:
+    """Replays recorded responses: a finished run can be re-run with no model."""
+
+    name = "replay"
+
+    def __init__(self, records: list[CognitionRecord]) -> None:
+        self._by_key = {(r.tick, r.citizen_id, r.trigger): r for r in records}
+        # Report the original provider's name so replayed events are identical.
+        if records:
+            self.name = records[0].provider
+
+    def decide(self, request: CognitionRequest) -> ProviderResult:
+        rec = self._by_key.get((request.tick, request.citizen_id, request.trigger))
+        if rec is None:
+            raise LookupError("no recorded response for this request")
+        return ProviderResult(
+            raw_text=rec.raw_text,
+            tokens_in=rec.tokens_in,
+            tokens_out=rec.tokens_out,
+            cost_micro_usd=rec.cost_micro_usd,
+        )
+
+
+class CognitionService:
+    def __init__(
+        self,
+        provider: CognitionProvider,
+        config: CognitionConfig,
+        state: CognitionState,
+    ) -> None:
+        self.provider = provider
+        self.config = config
+        self.state = state
+        self._sinks: list[RecordSink] = []
+
+    def add_sink(self, sink: RecordSink) -> None:
+        self._sinks.append(sink)
+
+    def has_global_budget(self) -> bool:
+        return self.state.stats.calls_today < self.config.global_daily_budget
+
+    def reset_daily(self) -> None:
+        self.state.stats.calls_today = 0
+
+    def decide_batch(self, requests: list[CognitionRequest]) -> list[Outcome]:
+        if not requests:
+            return []
+        results: list[ProviderResult | Exception] = []
+        if self.config.max_concurrency <= 1 or len(requests) == 1:
+            for req in requests:
+                results.append(self._call(req))
+        else:
+            with ThreadPoolExecutor(max_workers=self.config.max_concurrency) as pool:
+                futures = [pool.submit(self.provider.decide, r) for r in requests]
+                for fut in futures:
+                    try:
+                        results.append(fut.result(timeout=self.config.timeout_seconds))
+                    except FutureTimeout:
+                        results.append(TimeoutError("provider timed out"))
+                    except Exception as exc:
+                        results.append(exc)
+
+        outcomes: list[Outcome] = []
+        for req, res in zip(requests, results, strict=True):
+            outcomes.append(self._finish(req, res))
+        return outcomes
+
+    def _call(self, request: CognitionRequest) -> ProviderResult | Exception:
+        started = time.monotonic()
+        try:
+            result = self.provider.decide(request)
+        except Exception as exc:
+            return exc
+        if time.monotonic() - started > self.config.timeout_seconds:
+            return TimeoutError("provider timed out")
+        return result
+
+    def _finish(self, request: CognitionRequest, res: ProviderResult | Exception) -> Outcome:
+        stats = self.state.stats
+        stats.calls += 1
+        stats.calls_today += 1
+        if isinstance(res, Exception):
+            stats.failures += 1
+            self._store(request, "", 0, 0, 0, valid=False, error=str(res)[:200])
+            return Outcome(request=request, response=None, error=str(res)[:200])
+        stats.tokens_in += res.tokens_in
+        stats.tokens_out += res.tokens_out
+        stats.cost_micro_usd += res.cost_micro_usd
+        error: str | None = None
+        response: CognitionResponse | None = None
+        try:
+            response = parse_response(res.raw_text)
+            allowed = {a.id for a in request.allowed_actions}
+            if response.action_id not in allowed:
+                error = f"action {response.action_id!r} is not one of the allowed actions"
+                response = None
+        except ValueError as exc:
+            error = str(exc)[:200]
+        if response is None:
+            stats.failures += 1
+        self._store(
+            request,
+            res.raw_text[:2000],
+            res.tokens_in,
+            res.tokens_out,
+            res.cost_micro_usd,
+            valid=response is not None,
+            error=error,
+        )
+        return Outcome(request=request, response=response, error=error)
+
+    def _store(
+        self,
+        request: CognitionRequest,
+        raw: str,
+        tokens_in: int,
+        tokens_out: int,
+        cost: int,
+        valid: bool,
+        error: str | None,
+    ) -> None:
+        rec = CognitionRecord(
+            tick=request.tick,
+            citizen_id=request.citizen_id,
+            trigger=request.trigger,
+            request_hash=request.request_hash(),
+            provider=self.provider.name,
+            raw_text=raw,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            cost_micro_usd=cost,
+            valid=valid,
+            error=error,
+        )
+        self.state.records.append(rec)
+        for sink in self._sinks:
+            sink(rec)

@@ -1,0 +1,241 @@
+# Republic — Architecture
+
+This document describes how Republic is put together, why, and where future
+systems plug in. It is written for a developer who is fluent in TypeScript,
+Java and C but newer to Python; Python-specific concepts are explained in
+"Python notes" boxes.
+
+## 1. Guiding constraints
+
+1. **The engine is the only authority.** World state lives in one place
+   (`WorldState`) and only the engine mutates it. Agents, including any future
+   LLM, *propose* actions; the engine validates and applies them.
+2. **Deterministic by default.** Given a seed and a config, a run produces the
+   same event stream on any machine running the same code. All randomness comes
+   from named, seeded RNG streams. Nothing iterates a Python `set` of strings
+   (string hashing is randomised per process, see `PYTHONHASHSEED`).
+3. **Headless first.** The simulation runs from the command line with no
+   database, server or browser. The API and UI are clients of the engine.
+4. **Everything shown is computed.** Every event, statistic and chart in the UI
+   originates from the engine. There are no hardcoded feeds.
+5. **Conservation is checked, not assumed.** Money and food move only through a
+   ledger that records sources and sinks; invariant checks run in tests and in
+   the benchmark.
+
+## 2. Repository layout
+
+```
+republic/
+  backend/
+    src/republic/
+      simulation/    engine, tick lifecycle, config, RNG streams, clock,
+                     conflict resolution, snapshots, invariants, runner
+      world/         tile grid, procedural town generation, pathfinding
+      agents/        citizen model, population generation, needs, actions,
+                     perception, Tier 1 routines, Tier 2 utility scoring,
+                     social interaction
+      cognition/     Tier 3 provider interface, mock provider, budgets,
+                     recording and replay
+      economy/       ledger (money + resources), businesses, market rules
+      memory/        memories and beliefs (subjective agent knowledge)
+      institutions/  Organization base type (Business is the first kind)
+      events/        event model, event log, human-readable messages
+      analytics/     aggregate metrics (Gini, unemployment, ...)
+      persistence/   SQLAlchemy models, repository, database setup
+      api/           FastAPI app, simulation manager, WebSockets
+      cli.py         `republic` command (run, benchmark, serve)
+    alembic/         database migrations
+    tests/
+  frontend/          Next.js App Router + PixiJS town view + dashboard
+  docs/
+  docker-compose.yml
+```
+
+The spec suggested `backend/src/simulation/...` directly. We add one package
+level (`backend/src/republic/...`) because Python resolves imports by package
+name; a top-level package called `simulation` or `api` would collide with other
+installed libraries. This is the standard "src layout".
+
+> **Python notes — packages.** A directory with an `__init__.py` is a package,
+> roughly a Java package. `from republic.economy.ledger import Ledger` imports
+> the `Ledger` class from `backend/src/republic/economy/ledger.py`. `uv` installs
+> the project in editable mode, so code changes take effect without reinstalling.
+
+## 3. The world state
+
+`WorldState` (in `simulation/state.py`) is a Pydantic model holding everything
+needed to continue a run:
+
+- clock (tick index, tick length, start date)
+- the town (grid, locations)
+- citizens (identity, personality, needs, economy, cognition, social state)
+- businesses
+- ledger counters and the tail of recent transactions
+- cognition budgets and the cognition recording
+- RNG stream states
+- the running digest of the event stream
+
+Snapshots are `WorldState.model_dump_json()`. Restoring a snapshot and
+continuing produces exactly the events the original run would have produced;
+a test enforces this.
+
+> **Python notes — Pydantic.** Pydantic models are classes with typed fields
+> that validate input and serialise to JSON, similar to a Zod schema bound to a
+> class. We use them for state, API payloads and LLM response validation.
+> Fields are mutable; validation happens when a model is built from data
+> (snapshot load, API request, LLM output), not on every assignment.
+
+Objective facts (what is true) live in `WorldState`. Subjective knowledge
+(what a citizen *believes*) lives inside each citizen's `beliefs` and
+`memories`. A citizen can believe the grocery sells food at 55 credits when the
+real price is now 70; they find out when they get there.
+
+## 4. The tick lifecycle
+
+`Simulation.step()` runs one tick (15 simulated minutes by default) through
+eleven explicit phases:
+
+| # | Phase | Module |
+|---|-------|--------|
+| 1 | Update environment: clock, daily business planning, resource regrowth, notice board | `simulation/engine.py`, `economy/business.py` |
+| 2 | Update physiological needs | `agents/needs.py` |
+| 3 | Generate individual observations | `agents/perception.py` |
+| 4 | Generate proposed actions (Tier 1/2/3) | `agents/routine.py`, `agents/utility.py`, `cognition/` |
+| 5 | Resolve competing actions | `simulation/resolution.py` |
+| 6 | Validate actions | `simulation/engine.py` (`_validate`) |
+| 7 | Apply state transitions | `simulation/engine.py`, `economy/market.py`, `agents/social.py` |
+| 8 | Record events | `events/log.py` |
+| 9 | Update memories and relationships | `memory/store.py`, `agents/social.py` |
+| 10 | Calculate aggregate metrics | `analytics/metrics.py` |
+| 11 | Broadcast state changes | `TickResult` handed to listeners (API/WebSocket) |
+
+Phases 5–7 are interleaved for contested resources: claims are processed in a
+priority order and each claim is validated against the state as it is at that
+moment (so the second buyer sees the stock the first buyer left). See
+`DECISION_ENGINE.md` §5.
+
+### Avoiding execution-order bias
+
+All citizens decide in phase 4 against the same start-of-tick world. In phase
+5 the engine draws a fresh random permutation of citizens from the
+`resolution` RNG stream. That permutation is the priority order for every
+contested resource that tick (grocery stock, job openings, conversation
+partners, wild food, wage payments from a short-funded business). Because the
+order is re-drawn every tick, no citizen is systematically favoured by their
+ID or creation order, and the order is still reproducible from the seed.
+
+## 5. Randomness
+
+`simulation/rng.py` derives independent `random.Random` streams from the master
+seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
+`resolution`, `social`, `cognition`, `world`. Separate streams mean that adding
+a random draw in, say, social interaction does not shift every later decision.
+Stream states are saved in snapshots.
+
+## 6. Cognition tiers
+
+See `DECISION_ENGINE.md`. In short: Tier 1 routines (no randomness, no LLM),
+Tier 2 utility scoring with softmax selection, Tier 3 a `CognitionProvider`
+called only for significant situations. The MVP ships a deterministic mock
+provider. Every Tier 3 response is recorded so a run can be replayed with
+`ReplayCognitionProvider` without calling a model again.
+
+## 7. Economy
+
+`economy/ledger.py` is the only code that changes balances or inventories.
+Money moves with `transfer()`; it can only be created by the recorded
+`genesis` source at initialisation. Food and raw materials are created by
+`produce()` (farming, harvesting, foraging) and destroyed by `consume()`
+(eating, farm inputs). The ledger keeps cumulative totals so the invariant
+`current total = genesis + produced − consumed` can be checked every tick.
+Currency is an integer number of credits.
+
+Businesses (`economy/business.py`) are organizations with a balance, an
+inventory, employees, a wage and prices. They follow transparent rules (price
+moves with stock, wages move with cash runway, hiring and layoffs follow cash),
+documented in `SIMULATION_RULES.md`. Nothing guarantees they stay solvent.
+
+## 8. Institutions
+
+`institutions/organization.py` defines `Organization`: members, leadership,
+rules, resources (via the ledger), objectives and a history of records.
+`Business` extends it. Councils, parties, courts or unions will be further
+subclasses with their own decision procedures, created by agent actions (for
+example a future `found_organization` action) rather than scripted. The ledger
+already treats any organization as an account holder, so taxation or dues need
+no ledger changes.
+
+## 9. Persistence
+
+The engine never touches the database. `persistence/` stores:
+
+- `simulations` — id, name, seed, config, status, current tick
+- `snapshots` — full `WorldState` JSON (JSONB on PostgreSQL)
+- `events` — append-only event log
+- `transactions` — every money and resource movement
+- `metrics` — periodic aggregate metrics
+- `cognition_records` — every Tier 3 request/response, tokens and cost
+
+SQLAlchemy 2.0 typed ORM models; Alembic migrations in `backend/alembic`.
+PostgreSQL is the target; SQLite works for local experiments and tests because
+we only use portable column types (`JSON` becomes `JSONB` on PostgreSQL).
+pgvector is not used yet (no embeddings in the MVP); the Docker image already
+includes it.
+
+Branching from history (roadmap) is "load snapshot at tick T, create a new
+simulation id with it, optionally change config, continue". Snapshots already
+carry everything needed.
+
+## 10. API and real-time updates
+
+`api/manager.py` holds running simulations in memory. Each runs in an asyncio
+background task that calls `step()` at the requested speed, persists events,
+transactions and metrics in batches, saves a snapshot every simulated day, and
+pushes a compact per-tick delta to WebSocket subscribers.
+
+- REST: list/create simulations, world map, citizen detail, events with
+  filters, metrics history, controls (pause, resume, step, speed), snapshots.
+- WebSocket `/ws/simulations/{id}`: an initial full state, then one message per
+  tick with citizen positions, paths (for smooth interpolation), activities,
+  new events and metrics.
+
+On startup the server resumes simulations from their latest snapshot, or
+creates a default 20-citizen town if there are none, so the app is watchable
+with no configuration.
+
+> **Python notes — asyncio.** `async def` functions are coroutines, like JS
+> `async` functions; FastAPI runs them on an event loop. The engine itself is
+> plain synchronous code; the manager calls it from the loop.
+
+## 11. Frontend
+
+Next.js App Router with strict TypeScript, Tailwind and shadcn/ui-style
+components. The town is drawn with PixiJS from the map the API sends: tiles,
+buildings and citizens are generated procedurally in code (an original pixel
+style, no external art). Citizen sprites interpolate along the path the engine
+reported, so movement is smooth even at one tick per second. Panels: top bar
+(time, population, speed, controls), citizen and building inspectors, filtered
+event feed, and an economy dashboard drawn with small SVG charts from the
+metrics history.
+
+## 12. Dependencies and what we deliberately left out
+
+- **Mesa** is not used. Mesa's value is its scheduler and spaces; our tick
+  lifecycle needs simultaneous decisions with an explicit conflict-resolution
+  phase, which Mesa's activation schedulers do not model, and our grid needs
+  costed pathfinding and buildings. Adopting Mesa would mean working around it.
+  It can still be used later for batch-run tooling.
+- **LiteLLM / Ollama** are not dependencies yet. The `CognitionProvider`
+  interface, budgets, recording and replay are in place; a LiteLLM provider is
+  the first roadmap item after the MVP. The MVP never calls a paid API.
+- **pgvector** waits until semantic memory retrieval needs embeddings.
+
+## 13. Main technical risks
+
+| Risk | Mitigation |
+|------|------------|
+| Hidden nondeterminism (set ordering, dict ordering, float drift) | Named RNG streams; no set iteration; event-stream digest test run under two different `PYTHONHASHSEED` values |
+| Economy collapses or explodes trivially | Transparent rules, all parameters in config, invariants, a 30-day benchmark that reports outcomes rather than hiding them |
+| Event volume grows without bound | Events go to sinks (DB, JSONL); the in-memory log keeps a bounded tail |
+| LLM outputs trying to change state | LLMs return a choice among engine-listed actions, validated by schema and again by the engine |
+| UI and engine drifting apart | UI renders only engine data; shared TypeScript types mirror API schemas |
