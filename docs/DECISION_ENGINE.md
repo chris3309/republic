@@ -205,8 +205,9 @@ Real models are not deterministic. A run made with one is reproducible from
 its records: `ReplayCognitionProvider` returns the recorded answers, and the
 replayed run has the same digest (tested with a fake OpenAI server).
 
-`CognitionService` enforces budgets, concurrency (thread pool, results always
-returned in request order), timeouts, validation, token and cost accounting,
+`CognitionService` enforces budgets (with `max_concurrency` 1 a batch stops
+at a money cap; concurrent batches can finish slightly past it), concurrency
+(thread pool, results always returned in request order), timeouts, validation, token and cost accounting,
 and records every call (`CognitionRecord`) to the snapshot and the database.
 The simulation works with cognition disabled (`cognition.enabled = false`).
 
