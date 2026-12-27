@@ -1,0 +1,1197 @@
+"""The simulation engine: the only authority over world state.
+
+`Simulation.step()` advances one tick through the eleven lifecycle phases
+documented in docs/ARCHITECTURE.md §4. Citizens propose; the engine
+validates, resolves conflicts and applies.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+
+from pydantic import BaseModel
+
+from republic.agents.actions import Action, ActionKind
+from republic.agents.citizen import (
+    ActionRecord,
+    Activity,
+    Citizen,
+    Goal,
+    IntentionKind,
+    IntentionSource,
+    TravelState,
+)
+from republic.agents.generation import generate_citizens
+from republic.agents.needs import update_needs
+from republic.agents.perception import observe, read_notice_board
+from republic.agents.routine import pre_decision
+from republic.agents.social import acceptance_probability, converse
+from republic.agents.utility import (
+    Scored,
+    choose,
+    record_decision,
+    score_candidates,
+    to_intention,
+)
+from republic.analytics.metrics import compute_metrics
+from republic.cognition.mock import MockCognitionProvider
+from republic.cognition.provider import CognitionProvider, CognitionRequest
+from republic.cognition.service import CognitionService
+from republic.cognition.triggers import build_request, check_trigger, describe, sanitize
+from republic.economy import market
+from republic.economy.business import Business, BusinessKind
+from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals
+from republic.events.log import EventLog
+from republic.events.models import Event, EventCategory, EventType
+from republic.memory.models import KnowledgeSource, MemoryKind
+from republic.memory.store import believe, daily_forgetting, remember
+from republic.simulation.clock import SimClock
+from republic.simulation.config import SimulationConfig, WealthDistribution
+from republic.simulation.invariants import check_invariants
+from republic.simulation.rng import RngStreams, seeded_uuid, weighted_choice
+from republic.simulation.state import Deposit, EventLogState, WorldState
+from republic.world.generation import generate_town
+from republic.world.grid import Location, LocationKind, Tile
+from republic.world.pathfinding import Pathfinder
+
+CATEGORY: dict[EventType, EventCategory] = {
+    EventType.SIMULATION_STARTED: EventCategory.SYSTEM,
+    EventType.DAY_STARTED: EventCategory.SYSTEM,
+    EventType.NOTICE_POSTED: EventCategory.SYSTEM,
+    EventType.FOOD_PURCHASED: EventCategory.ECONOMY,
+    EventType.PURCHASE_FAILED: EventCategory.ECONOMY,
+    EventType.WAGE_CHANGED: EventCategory.ECONOMY,
+    EventType.PRICE_CHANGED: EventCategory.ECONOMY,
+    EventType.BUSINESS_REPORT: EventCategory.ECONOMY,
+    EventType.STOCK_DEPLETED: EventCategory.ECONOMY,
+    EventType.WHOLESALE_TRADE: EventCategory.ECONOMY,
+    EventType.WAGES_UNPAID: EventCategory.ECONOMY,
+    EventType.FORAGED: EventCategory.ECONOMY,
+    EventType.HIRED: EventCategory.EMPLOYMENT,
+    EventType.APPLICATION_REJECTED: EventCategory.EMPLOYMENT,
+    EventType.QUIT_JOB: EventCategory.EMPLOYMENT,
+    EventType.FIRED: EventCategory.EMPLOYMENT,
+    EventType.LAID_OFF: EventCategory.EMPLOYMENT,
+    EventType.SHIFT_MISSED: EventCategory.EMPLOYMENT,
+    EventType.POSITION_OPENED: EventCategory.EMPLOYMENT,
+    EventType.FOOD_EATEN: EventCategory.NEEDS,
+    EventType.STARVING: EventCategory.NEEDS,
+    EventType.FELL_ASLEEP: EventCategory.NEEDS,
+    EventType.WOKE_UP: EventCategory.NEEDS,
+    EventType.COLLAPSED: EventCategory.NEEDS,
+    EventType.DIED: EventCategory.LIFE,
+    EventType.INTRODUCED: EventCategory.SOCIAL,
+    EventType.CONVERSATION: EventCategory.SOCIAL,
+    EventType.GOSSIP: EventCategory.SOCIAL,
+    EventType.FOOD_SHARED: EventCategory.SOCIAL,
+    EventType.ARRIVED: EventCategory.MOVEMENT,
+    EventType.TRAVEL_FAILED: EventCategory.MOVEMENT,
+    EventType.ACTION_REJECTED: EventCategory.SYSTEM,
+    EventType.COGNITION_DECISION: EventCategory.COGNITION,
+    EventType.COGNITION_FALLBACK: EventCategory.COGNITION,
+}
+
+EventValue = int | float | str | bool | None
+
+
+class TickResult(BaseModel):
+    tick: int
+    time: str
+    day: int
+    events: list[Event]
+    metrics: dict[str, float]
+
+
+TickListener = Callable[[TickResult], None]
+
+
+def make_provider(name: str) -> CognitionProvider:
+    if name == "mock":
+        return MockCognitionProvider()
+    raise ValueError(f"unknown cognition provider {name!r} (MVP ships only 'mock')")
+
+
+class Simulation:
+    # -- construction ------------------------------------------------------
+    def __init__(self, state: WorldState, provider: CognitionProvider | None = None) -> None:
+        self.state = state
+        self.cfg = state.config
+        self.clock: SimClock = state.clock
+        self.rng = RngStreams.from_state(state.rng)
+        self.citizens: dict[str, Citizen] = {c.id: c for c in state.citizens}
+        self.businesses: dict[str, Business] = {b.id: b for b in state.businesses}
+        self.locations: dict[str, Location] = {loc.id: loc for loc in state.town.locations}
+        self.business_at: dict[str, Business] = {b.location_id: b for b in state.businesses}
+        self.pathfinder = Pathfinder(state.town.grid)
+        self.ledger = Ledger(self._holder, totals=state.ledger)
+        self.ledger.recent.extend(state.recent_transactions)
+        ev = state.events
+        self.log = EventLog(self.cfg.event_buffer, next_seq=ev.next_seq, digest=ev.digest)
+        self.log.counts = dict(ev.counts)
+        self.log.recent.extend(ev.recent)
+        self.cognition = CognitionService(
+            provider or make_provider(self.cfg.cognition.provider),
+            self.cfg.cognition,
+            state.cognition,
+        )
+        self.occupants: dict[str, list[str]] = {}
+        self.cells: dict[tuple[int, int], list[str]] = {}
+        self.priority: dict[str, int] = {}
+        self._staffed: dict[str, bool] = {}
+        self._injected: dict[str, Action] = {}
+        self._listeners: list[TickListener] = []
+        self.metrics: dict[str, float] = (
+            dict(state.metrics_history[-1]) if state.metrics_history else {}
+        )
+        self.invariant_violations: list[str] = []
+
+    @classmethod
+    def create(
+        cls,
+        config: SimulationConfig,
+        provider: CognitionProvider | None = None,
+        simulation_id: str | None = None,
+    ) -> Simulation:
+        rngs = RngStreams(config.seed)
+        town = generate_town(config.population, config.world.house_capacity, rngs.world)
+        houses = town.by_kind(LocationKind.HOUSE)
+        citizens = generate_citizens(
+            config.population, houses, config.world.house_capacity, rngs.init
+        )
+        eco = config.economy
+        pop = config.population
+
+        def make_business(
+            kind: BusinessKind,
+            loc_kind: LocationKind,
+            product: str,
+            price: int,
+            per_capita: float,
+            shift: tuple[int, int],
+        ) -> Business:
+            loc = town.first(loc_kind)
+            biz_id = f"biz-{kind.value}"
+            loc.business_id = biz_id
+            return Business(
+                id=biz_id,
+                name=loc.name,
+                kind="business",
+                business_kind=kind,
+                location_id=loc.id,
+                product=product,
+                price=price,
+                wage_per_tick=eco.initial_wage_per_tick,
+                max_employees=max(1, round(per_capita * pop)),
+                shift_start_minute=shift[0],
+                shift_end_minute=shift[1],
+                objectives=["stay solvent", "sell its product"],
+                rules={"price": "follows stock", "wage": "follows cash runway"},
+            )
+
+        businesses = [
+            make_business(
+                BusinessKind.FARM,
+                LocationKind.FARM,
+                FOOD,
+                eco.initial_wholesale_food_price,
+                eco.farm_jobs_per_capita,
+                (7 * 60, 15 * 60),
+            ),
+            make_business(
+                BusinessKind.WORKSHOP,
+                LocationKind.WORKSHOP,
+                RAW,
+                eco.initial_raw_material_price,
+                eco.workshop_jobs_per_capita,
+                (7 * 60, 15 * 60),
+            ),
+            make_business(
+                BusinessKind.GROCERY,
+                LocationKind.GROCERY,
+                FOOD,
+                eco.initial_retail_food_price,
+                eco.grocery_jobs_per_capita,
+                (10 * 60, 18 * 60),
+            ),
+        ]
+        wilds = town.first(LocationKind.WILDS)
+        deposits = [
+            Deposit(
+                resource="wild_food",
+                location_id=wilds.id,
+                amount=float(eco.wild_food_capacity_per_capita * pop),
+                capacity=float(eco.wild_food_capacity_per_capita * pop),
+                regrowth_per_day=eco.wild_food_regrowth_per_capita_per_day * pop,
+            ),
+            Deposit(
+                resource="timber",
+                location_id=wilds.id,
+                amount=float(eco.timber_capacity_per_capita * pop),
+                capacity=float(eco.timber_capacity_per_capita * pop),
+                regrowth_per_day=eco.timber_regrowth_per_capita_per_day * pop,
+            ),
+        ]
+        state = WorldState(
+            simulation_id=simulation_id or seeded_uuid(rngs.init),
+            config=config,
+            clock=SimClock(tick=0, tick_minutes=config.tick_minutes, start_time=config.start_time),
+            town=town,
+            citizens=citizens,
+            businesses=businesses,
+            deposits=deposits,
+            ledger=LedgerTotals(),
+            events=EventLogState(),
+            rng=rngs.to_state(),
+        )
+        sim = cls(state, provider)
+        sim.rng = rngs
+        sim._initialise_economy()
+        sim.emit(
+            EventType.SIMULATION_STARTED,
+            f"{config.name} begins with {pop} citizens (seed {config.seed}).",
+            data={"seed": config.seed, "population": pop},
+            importance=0.9,
+        )
+        return sim
+
+    def _initialise_economy(self) -> None:
+        cfg = self.cfg.economy
+        rng = self.rng.init
+        pop = self.cfg.population
+        for c in self.state.citizens:
+            if cfg.initial_wealth_distribution == WealthDistribution.EQUAL:
+                money = cfg.initial_wealth_mean
+            elif cfg.initial_wealth_distribution == WealthDistribution.UNIFORM:
+                money = rng.randint(0, 2 * cfg.initial_wealth_mean)
+            else:
+                sigma = 0.6
+                mu = math.log(cfg.initial_wealth_mean) - sigma * sigma / 2
+                money = int(rng.lognormvariate(mu, sigma))
+            self.ledger.genesis(c.id, money)
+            self.ledger.genesis_resource(
+                c.id, FOOD, rng.randint(cfg.initial_food_min, cfg.initial_food_max)
+            )
+        weights = {BusinessKind.FARM: 1.2, BusinessKind.GROCERY: 1.0, BusinessKind.WORKSHOP: 0.6}
+        stock = {
+            BusinessKind.FARM: (FOOD, 2 * pop),
+            BusinessKind.GROCERY: (FOOD, 3 * pop),
+            BusinessKind.WORKSHOP: (RAW, pop),
+        }
+        for b in self.state.businesses:
+            self.ledger.genesis(
+                b.id, int(cfg.business_initial_balance_per_capita * pop * weights[b.business_kind])
+            )
+            res, qty = stock[b.business_kind]
+            self.ledger.genesis_resource(b.id, res, qty)
+            if b.business_kind == BusinessKind.FARM:
+                self.ledger.genesis_resource(b.id, RAW, pop)
+            b.demand_ema = (
+                pop * 2.5 if b.product == FOOD else pop * 2.5 * self.cfg.economy.farm_raw_per_food
+            )
+
+        # Initial employment: fill a share of each business's slots with the
+        # most skilled citizens not yet employed.
+        skill_of = {BusinessKind.FARM: "farming", BusinessKind.WORKSHOP: "crafting",
+                    BusinessKind.GROCERY: "retail"}  # fmt: skip
+        for b in self.state.businesses:
+            slots = round(b.max_employees * cfg.initial_employment_rate)
+            pool = [c for c in self.state.citizens if c.employer_id is None]
+            pool.sort(key=lambda c: (-c.skills[skill_of[b.business_kind]], c.id))
+            for c in pool[:slots]:
+                b.member_ids.append(c.id)
+                c.employer_id = b.id
+                c.worked_this_shift = True
+
+        # Innate knowledge: where they live, where they work, what food costs.
+        grocery = self.first_business(BusinessKind.GROCERY)
+        for c in self.state.citizens:
+            believe(c, f"price:food:{grocery.id}", grocery.price, KnowledgeSource.INNATE, 0)
+            if c.employer_id is not None:
+                emp = self.businesses[c.employer_id]
+                believe(c, f"wage:{emp.id}", emp.wage_per_tick, KnowledgeSource.INNATE, 0)
+            self._refresh_goals(c)
+
+    def _holder(self, holder_id: str) -> AccountHolder:
+        if holder_id in self.citizens:
+            return self.citizens[holder_id]
+        return self.businesses[holder_id]
+
+    # -- helpers used by the agent and economy modules -------------------------
+    def emit(
+        self,
+        type_: EventType,
+        message: str,
+        actors: list[str] | None = None,
+        location_id: str | None = None,
+        data: dict[str, EventValue] | None = None,
+        importance: float = 0.5,
+    ) -> Event:
+        event = Event(
+            seq=self.log.allocate_seq(),
+            tick=self.clock.tick,
+            time=self.clock.now.isoformat(),
+            type=type_,
+            category=CATEGORY[type_],
+            message=message,
+            actor_ids=actors or [],
+            location_id=location_id,
+            data=data or {},
+            importance=importance,
+        )
+        return self.log.append(event)
+
+    def name_of(self, entity_id: str) -> str:
+        if entity_id in self.citizens:
+            return self.citizens[entity_id].name
+        if entity_id in self.businesses:
+            return self.businesses[entity_id].name
+        if entity_id in self.locations:
+            return self.locations[entity_id].name
+        return entity_id
+
+    def describe_belief(self, key: str, value: object) -> str:
+        kind, _, ref = key.partition(":")
+        if kind == "price":
+            biz_id = ref.split(":", 1)[1]
+            return f"that food costs {value} at {self.name_of(biz_id)}"
+        if kind == "stock":
+            biz_id = ref.split(":", 1)[1]
+            return f"that {self.name_of(biz_id)} has {value} food in stock"
+        if kind == "opening":
+            if value in (0, False):
+                return f"that {self.name_of(ref)} is not hiring"
+            return f"that {self.name_of(ref)} is hiring"
+        if kind == "wage":
+            return f"that {self.name_of(ref)} pays {value} per tick"
+        if kind == "wild_food":
+            return f"that there is wild food ({value}) in {self.name_of(ref)}"
+        return f"about {key}"
+
+    def first_business(self, kind: BusinessKind) -> Business:
+        for b in self.state.businesses:
+            if b.business_kind == kind:
+                return b
+        raise KeyError(kind)
+
+    def first_business_kind(self, kind: str) -> Business:
+        return self.first_business(BusinessKind(kind))
+
+    def first_location(self, kind: LocationKind) -> Location:
+        return self.state.town.first(kind)
+
+    def first_location_id(self, kind: str) -> str:
+        return self.state.town.first(LocationKind(kind)).id
+
+    def deposit(self, resource: str) -> Deposit:
+        for d in self.state.deposits:
+            if d.resource == resource:
+                return d
+        raise KeyError(resource)
+
+    def is_staffed(self, biz: Business) -> bool:
+        return self._staffed.get(biz.id, False)
+
+    def movement_points(self) -> int:
+        return max(1, round(self.cfg.scale(self.cfg.world.movement_points_per_tick)))
+
+    def travel_ticks(self, c: Citizen, location_id: str) -> float | None:
+        loc = self.locations[location_id]
+        path = self.pathfinder.path(c.position, loc.entrance)
+        if path is None:
+            return None
+        return self.pathfinder.path_cost(path) / self.movement_points()
+
+    def nearby(self, c: Citizen) -> list[Citizen]:
+        """Citizens this one can perceive (same place, or close by in the open)."""
+        found: dict[str, Citizen] = {}
+        here = self.locations.get(c.location_id) if c.location_id else None
+        if here is not None:
+            for cid in self.occupants.get(here.id, []):
+                if cid != c.id:
+                    found[cid] = self.citizens[cid]
+            if here.is_building:
+                return list(found.values())
+        radius = self.cfg.social.perception_radius
+        cx, cy = c.position[0] // radius, c.position[1] // radius
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                for cid in self.cells.get((cx + dx, cy + dy), []):
+                    if cid == c.id or cid in found:
+                        continue
+                    o = self.citizens[cid]
+                    if (
+                        abs(o.position[0] - c.position[0]) + abs(o.position[1] - c.position[1])
+                        <= radius
+                    ):
+                        found[cid] = o
+        return list(found.values())
+
+    def can_talk(self, a: Citizen, b: Citizen) -> bool:
+        if a.location_id is not None and a.location_id == b.location_id:
+            return True
+        if self._inside(a) or self._inside(b):
+            return False
+        dist = abs(a.position[0] - b.position[0]) + abs(a.position[1] - b.position[1])
+        return dist <= self.cfg.social.interaction_distance
+
+    def _inside(self, c: Citizen) -> bool:
+        return c.location_id is not None and self.locations[c.location_id].is_building
+
+    def add_listener(self, listener: TickListener) -> None:
+        self._listeners.append(listener)
+
+    def inject_action(self, action: Action) -> None:
+        """Replace a citizen's proposal for the next tick (tests, future tools).
+
+        Injected actions go through the same validation as any other.
+        """
+        self._injected[action.citizen_id] = action
+
+    @property
+    def alive(self) -> list[Citizen]:
+        return [c for c in self.state.citizens if c.alive]
+
+    # -- the tick ------------------------------------------------------------
+    def step(self) -> TickResult:
+        tick = self.clock.tick
+        self.ledger.tick = tick
+
+        # 1. Environment.
+        if self.clock.is_minute(6 * 60) and self.state.last_planning_day != self.clock.day:
+            self._start_day()
+
+        # 2. Needs.
+        for c in self.alive:
+            update_needs(c, self.cfg)
+            self._check_wellbeing(c)
+
+        # 3. Observations.
+        self._build_indexes()
+        for c in self.alive:
+            observe(self, c)
+
+        # 4. Proposals.
+        actions = self._propose()
+
+        # 5-7. Resolve, validate, apply.
+        order = [c.id for c in self.alive]
+        self.rng.resolution.shuffle(order)
+        self.priority = {cid: i for i, cid in enumerate(order)}
+        valid: list[Action] = []
+        for cid in order:
+            action = actions.get(cid)
+            if action is None:
+                continue
+            reason = self._validate(self.citizens[cid], action)
+            if reason is not None:
+                self._reject(self.citizens[cid], action, reason)
+            else:
+                valid.append(action)
+        self._apply(valid)
+
+        # 8. Events are recorded as they happen (see emit).
+        # 9. Memories and relationships are updated by the social and economy modules.
+
+        # 10. Metrics (hourly; aggregate statistics change slowly).
+        if tick % max(1, self.clock.ticks_for_minutes(60)) == 0 or not self.metrics:
+            self.metrics = compute_metrics(self)
+            self.state.metrics_history.append(self.metrics)
+            if len(self.state.metrics_history) > 24 * 90:
+                del self.state.metrics_history[:24]
+        interval = self.cfg.invariant_check_interval
+        if interval and tick % interval == 0:
+            self.invariant_violations.extend(f"tick {tick}: {p}" for p in check_invariants(self))
+
+        # 11. Broadcast.
+        result = TickResult(
+            tick=tick,
+            time=self.clock.now.isoformat(),
+            day=self.clock.day,
+            events=self.log.take_pending(),
+            metrics=self.metrics,
+        )
+        self.clock.tick += 1
+        for listener in self._listeners:
+            listener(result)
+        return result
+
+    def run(self, ticks: int) -> None:
+        for _ in range(ticks):
+            self.step()
+
+    # -- phase 1 ----------------------------------------------------------------
+    def _start_day(self) -> None:
+        self.state.last_planning_day = self.clock.day
+        tick = self.clock.tick
+        if tick > 0:
+            for d in self.state.deposits:
+                d.amount = min(d.capacity, d.amount + d.regrowth_per_day)
+        self.ledger.reset_daily()
+        self.cognition.reset_daily()
+        for c in self.alive:
+            if tick > 0:
+                c.income_yesterday = c.income_today
+                if c.employer_id is None:
+                    c.days_unemployed += 1
+                else:
+                    c.days_employed += 1
+            c.income_today = 0
+            c.spent_today = 0
+            c.cognition_calls_today = 0
+            daily_forgetting(c, tick, self.cfg.memory)
+        market.daily_planning(self)
+        self._update_reputation()
+        for c in self.alive:
+            self._refresh_goals(c)
+        self.emit(
+            EventType.DAY_STARTED,
+            f"Day {self.clock.day + 1} begins ({self.clock.now:%A %d %B %Y}).",
+            data={"day": self.clock.day + 1, "population": len(self.alive)},
+            importance=0.6,
+        )
+
+    def _update_reputation(self) -> None:
+        sums: dict[str, list[float]] = {}
+        for c in self.state.citizens:
+            for rel in c.relationships.values():
+                if rel.familiarity > 0.05:
+                    sums.setdefault(rel.target_id, []).append(rel.affinity)
+        for c in self.state.citizens:
+            vals = sums.get(c.id, [])
+            c.reputation = round(sum(vals) / len(vals), 4) if vals else 0.0
+
+    def _refresh_goals(self, c: Citizen) -> None:
+        p = c.personality
+        goals: list[Goal] = []
+        if c.employer_id is None:
+            goals.append(
+                Goal(kind="find_work", description="Find a job", priority=0.8, horizon="short")
+            )
+        if c.food < 2 or c.balance < 400:
+            goals.append(
+                Goal(
+                    kind="secure_food",
+                    description="Make sure I have food",
+                    priority=0.9,
+                    horizon="short",
+                )
+            )
+        if c.needs.social > 55:
+            goals.append(
+                Goal(
+                    kind="make_friends",
+                    description="Spend time with people",
+                    priority=0.5,
+                    horizon="short",
+                )
+            )
+        if p.greed > 0.62 or p.ambition > 0.65:
+            goals.append(
+                Goal(
+                    kind="build_wealth",
+                    description="Build up savings",
+                    priority=0.5,
+                    horizon="long",
+                )
+            )
+        if p.status_desire > 0.62:
+            goals.append(
+                Goal(
+                    kind="earn_respect",
+                    description="Be well regarded in town",
+                    priority=0.4,
+                    horizon="long",
+                )
+            )
+        if p.empathy > 0.65:
+            goals.append(
+                Goal(
+                    kind="help_others",
+                    description="Look after people in need",
+                    priority=0.4,
+                    horizon="long",
+                )
+            )
+        if p.curiosity > 0.65:
+            goals.append(
+                Goal(
+                    kind="explore",
+                    description="Learn what is going on in town",
+                    priority=0.3,
+                    horizon="long",
+                )
+            )
+        c.goals = goals
+
+    # -- phase 2 ----------------------------------------------------------------
+    def _check_wellbeing(self, c: Citizen) -> None:
+        n = c.needs
+        if n.hunger >= self.cfg.needs.starving_threshold and not c.starving_reported:
+            c.starving_reported = True
+            ev = self.emit(
+                EventType.STARVING,
+                f"{c.name} is starving.",
+                [c.id],
+                c.location_id,
+                data={"food": c.food, "balance": c.balance},
+                importance=0.8,
+            )
+            remember(
+                c,
+                self.clock.tick,
+                MemoryKind.LIFE_EVENT,
+                "I went hungry for so long that I started to starve.",
+                0.9,
+                -0.9,
+                KnowledgeSource.EXPERIENCE,
+                event_seq=ev.seq,
+                tags=["food", "hunger"],
+                capacity=self.cfg.memory.capacity,
+            )
+        elif n.hunger < 60:
+            c.starving_reported = False
+        if n.health <= 0:
+            self._die(c, "starvation" if n.hunger >= 85 else "exhaustion")
+
+    def _die(self, c: Citizen, cause: str) -> None:
+        c.alive = False
+        c.died_tick = self.clock.tick
+        c.activity = Activity.DEAD
+        c.intention = None
+        c.travel = None
+        if c.employer_id is not None:
+            biz = self.businesses[c.employer_id]
+            market.separate(self, c, biz, EventType.LAID_OFF, "deceased")
+        self.emit(
+            EventType.DIED,
+            f"{c.name} died of {cause}.",
+            [c.id],
+            c.location_id,
+            data={"cause": cause, "age": c.age, "balance": c.balance, "food": c.food},
+            importance=1.0,
+        )
+        for other in self.state.citizens:
+            rel = other.relationships.get(c.id)
+            if other.alive and rel is not None and rel.familiarity > 0.2:
+                remember(
+                    other,
+                    self.clock.tick,
+                    MemoryKind.LIFE_EVENT,
+                    f"{c.name} died.",
+                    0.9,
+                    -0.8 * max(0.2, rel.affinity),
+                    KnowledgeSource.HEARSAY,
+                    others=[c.id],
+                    tags=["death", c.id],
+                    capacity=self.cfg.memory.capacity,
+                )
+
+    # -- phase 3 ----------------------------------------------------------------
+    def _build_indexes(self) -> None:
+        self.occupants = {}
+        self.cells = {}
+        radius = self.cfg.social.perception_radius
+        for c in self.alive:
+            if c.location_id is not None:
+                self.occupants.setdefault(c.location_id, []).append(c.id)
+            if not self._inside(c):
+                key = (c.position[0] // radius, c.position[1] // radius)
+                self.cells.setdefault(key, []).append(c.id)
+        # A business is staffed when one of its employees is on the premises
+        # and awake during shift hours.
+        self._staffed = {}
+        minute = self.clock.minute_of_day
+        for b in self.state.businesses:
+            in_hours = b.shift_start_minute <= minute < b.shift_end_minute
+            self._staffed[b.id] = in_hours and any(
+                self.citizens[cid].location_id == b.location_id
+                and self.citizens[cid].activity != Activity.SLEEPING
+                for cid in b.member_ids
+            )
+
+    # -- phase 4 ----------------------------------------------------------------
+    def _propose(self) -> dict[str, Action]:
+        actions: dict[str, Action] = {}
+        pending: list[tuple[Citizen, str, CognitionRequest, dict[str, Scored]]] = []
+        scored_for: dict[str, list[Scored]] = {}
+        for c in self.alive:
+            injected = self._injected.pop(c.id, None)
+            if injected is not None:
+                actions[c.id] = injected
+                continue
+            pre_decision(self, c)
+            if c.activity == Activity.SLEEPING:
+                actions[c.id] = Action(citizen_id=c.id, kind=ActionKind.SLEEP)  # stay asleep
+                continue
+            if c.intention is not None:
+                continue
+            scored = score_candidates(self, c)
+            trigger = check_trigger(self, c)
+            if trigger is not None and scored:
+                if self.cognition.has_global_budget():
+                    request, by_id = build_request(self, c, trigger, scored)
+                    pending.append((c, trigger, request, by_id))
+                    scored_for[c.id] = scored
+                    continue
+                self.state.cognition.stats.budget_denials += 1
+            chosen = choose(self, c, scored)
+            if chosen is not None:
+                c.intention = to_intention(self, chosen, IntentionSource.UTILITY)
+
+        if pending:
+            outcomes = self.cognition.decide_batch([p[2] for p in pending])
+            for (c, trigger, _req, by_id), outcome in zip(pending, outcomes, strict=True):
+                c.cognition_calls_today += 1
+                c.last_trigger_day[trigger] = self.clock.day
+                typed = scored_for[c.id]
+                pick = by_id.get(outcome.response.action_id) if outcome.response else None
+                if pick is not None and outcome.response is not None:
+                    rationale = sanitize(outcome.response.rationale)
+                    probs = [1.0 if s is pick else 0.0 for s in typed]
+                    record_decision(self, c, pick, typed, probs, 3, trigger, rationale)
+                    c.intention = to_intention(self, pick, IntentionSource.COGNITION)
+                    self.emit(
+                        EventType.COGNITION_DECISION,
+                        f"{c.name} thought hard ({trigger.replace('_', ' ')}) and decided: "
+                        f"{_describe_choice(self, pick)}.",
+                        [c.id],
+                        c.location_id,
+                        data={
+                            "trigger": trigger,
+                            "choice": pick.kind.value,
+                            "provider": self.cognition.provider.name,
+                            "rationale": rationale,
+                        },
+                        importance=0.55,
+                    )
+                else:
+                    self.emit(
+                        EventType.COGNITION_FALLBACK,
+                        f"{c.name} could not make up their mind and fell back on habit.",
+                        [c.id],
+                        c.location_id,
+                        data={"trigger": trigger, "error": (outcome.error or "")[:200]},
+                        importance=0.3,
+                    )
+                    chosen = choose(self, c, typed, trigger=f"fallback:{trigger}")
+                    if chosen is not None:
+                        c.intention = to_intention(self, chosen, IntentionSource.UTILITY)
+
+        for c in self.alive:
+            if c.id not in actions:
+                actions[c.id] = self._derive_action(c)
+        return actions
+
+    def _derive_action(self, c: Citizen) -> Action:
+        it = c.intention
+        if it is None:
+            return Action(citizen_id=c.id, kind=ActionKind.IDLE)
+        origin = it.source.value
+        if it.kind == IntentionKind.SLEEP and it.location_id is None:
+            return Action(citizen_id=c.id, kind=ActionKind.SLEEP, origin=origin)
+        if it.location_id is not None and c.location_id != it.location_id:
+            return Action(
+                citizen_id=c.id, kind=ActionKind.MOVE, location_id=it.location_id, origin=origin
+            )
+        simple = {
+            IntentionKind.SLEEP: ActionKind.SLEEP,
+            IntentionKind.REST: ActionKind.REST,
+            IntentionKind.EAT: ActionKind.EAT,
+            IntentionKind.WORK: ActionKind.WORK,
+            IntentionKind.BUY_FOOD: ActionKind.BUY,
+            IntentionKind.SEEK_JOB: ActionKind.APPLY,
+            IntentionKind.READ_BOARD: ActionKind.READ_BOARD,
+            IntentionKind.FORAGE: ActionKind.FORAGE,
+            IntentionKind.QUIT_JOB: ActionKind.QUIT,
+            IntentionKind.WANDER: ActionKind.IDLE,
+        }
+        minute = self.clock.minute_of_day
+        if it.kind in (IntentionKind.WORK, IntentionKind.BUY_FOOD) and it.business_id:
+            biz = self.businesses[it.business_id]
+            early = minute < biz.shift_start_minute
+            soon = 0 < biz.shift_start_minute - minute <= 90
+            if (it.kind == IntentionKind.BUY_FOOD and early) or soon:
+                return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)  # wait
+        if it.kind in simple:
+            return Action(
+                citizen_id=c.id,
+                kind=simple[it.kind],
+                location_id=it.location_id,
+                business_id=it.business_id,
+                quantity=it.quantity,
+                origin=origin,
+            )
+        if it.kind == IntentionKind.VISIT and it.target_citizen_id:
+            target = self.citizens.get(it.target_citizen_id)
+            if target is not None and target.alive and self.can_talk(c, target):
+                return Action(
+                    citizen_id=c.id,
+                    kind=ActionKind.TALK,
+                    target_citizen_id=target.id,
+                    origin=origin,
+                )
+            # They are not here: forget the stale whereabouts and reconsider.
+            c.beliefs.pop(f"whereabouts:{it.target_citizen_id}", None)
+            c.intention = None
+            return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
+        if it.kind == IntentionKind.SOCIALIZE:
+            partner = self._pick_partner(c)
+            if partner is not None:
+                return Action(
+                    citizen_id=c.id,
+                    kind=ActionKind.TALK,
+                    target_citizen_id=partner.id,
+                    origin=origin,
+                )
+            return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
+        return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
+
+    def _pick_partner(self, c: Citizen) -> Citizen | None:
+        options = [
+            o
+            for o in self.nearby(c)
+            if o.alive and o.activity != Activity.SLEEPING and self.can_talk(c, o)
+        ]
+        if not options:
+            return None
+        weights = []
+        for o in options:
+            rel = c.relationships.get(o.id)
+            fam = rel.familiarity if rel else 0.0
+            aff = rel.affinity if rel else 0.0
+            novelty = 0.4 * c.personality.openness if rel is None else 0.0
+            weights.append(max(0.05, 0.3 + fam + aff + novelty))
+        return weighted_choice(self.rng.social, options, weights)
+
+    # -- phase 6 ----------------------------------------------------------------
+    def _validate(self, c: Citizen, a: Action) -> str | None:
+        k = a.kind
+        if k == ActionKind.MOVE:
+            if a.location_id is None or a.location_id not in self.locations:
+                return "unknown destination"
+            return None
+        if k == ActionKind.SLEEP:
+            if c.collapsed or c.location_id == c.home_id or c.activity == Activity.SLEEPING:
+                return None
+            return "can only sleep at home"
+        if k == ActionKind.REST:
+            return None if c.location_id == c.home_id else "can only rest at home"
+        if k == ActionKind.EAT:
+            return None if c.food > 0 else "has no food"
+        if k == ActionKind.WORK:
+            biz = self.businesses.get(a.business_id or "")
+            if biz is None or c.employer_id != biz.id:
+                return "not employed there"
+            if c.location_id != biz.location_id:
+                return "not at the workplace"
+            if not (biz.shift_start_minute <= self.clock.minute_of_day < biz.shift_end_minute):
+                return "outside shift hours"
+            return None
+        if k == ActionKind.BUY:
+            biz = self.businesses.get(a.business_id or "")
+            if biz is None or biz.business_kind != BusinessKind.GROCERY:
+                return "no such shop"
+            if c.location_id != biz.location_id:
+                return "not at the shop"
+            if a.quantity <= 0:
+                return "must buy a positive quantity"
+            return None
+        if k == ActionKind.APPLY:
+            biz = self.businesses.get(a.business_id or "")
+            if biz is None:
+                return "no such business"
+            if c.employer_id is not None:
+                return "already employed"
+            if c.location_id != biz.location_id:
+                return "not at the business"
+            return None
+        if k == ActionKind.QUIT:
+            return None if c.employer_id is not None else "not employed"
+        if k == ActionKind.TALK:
+            other = self.citizens.get(a.target_citizen_id or "")
+            if other is None or other.id == c.id or not other.alive:
+                return "no such person"
+            if other.activity == Activity.SLEEPING:
+                return "they are asleep"
+            if not self.can_talk(c, other):
+                return "too far away"
+            return None
+        if k == ActionKind.FORAGE:
+            wilds = self.first_location(LocationKind.WILDS)
+            return None if c.location_id == wilds.id else "not in the wilds"
+        if k == ActionKind.READ_BOARD:
+            square = self.first_location(LocationKind.SQUARE)
+            return None if c.location_id == square.id else "not at the square"
+        if k == ActionKind.IDLE:
+            return None
+        return "unknown action"
+
+    def _reject(self, c: Citizen, a: Action, reason: str) -> None:
+        self.emit(
+            EventType.ACTION_REJECTED,
+            f"{c.name} could not {a.kind.value.replace('_', ' ')}: {reason}.",
+            [c.id],
+            c.location_id,
+            data={"action": a.kind.value, "reason": reason, "origin": a.origin},
+            importance=0.15,
+        )
+        self._history(c, a.kind.value, "rejected", reason)
+        c.intention = None
+        c.travel = None
+        if c.activity not in (Activity.SLEEPING,):
+            c.activity = Activity.IDLE
+
+    # -- phase 7 ----------------------------------------------------------------
+    def _apply(self, actions: list[Action]) -> None:
+        by_kind: dict[ActionKind, list[Action]] = {}
+        for a in actions:
+            by_kind.setdefault(a.kind, []).append(a)
+
+        for a in by_kind.get(ActionKind.MOVE, []):
+            self._move(self.citizens[a.citizen_id], a.location_id or "")
+        for kind in (ActionKind.SLEEP, ActionKind.REST, ActionKind.IDLE):
+            for a in by_kind.get(kind, []):
+                self._simple(self.citizens[a.citizen_id], kind)
+        for a in by_kind.get(ActionKind.EAT, []):
+            self._eat(self.citizens[a.citizen_id])
+        for a in by_kind.get(ActionKind.QUIT, []):
+            c = self.citizens[a.citizen_id]
+            if c.employer_id is not None:
+                market.separate(
+                    self, c, self.businesses[c.employer_id], EventType.QUIT_JOB, "chose_to"
+                )
+            c.intention = None
+            c.activity = Activity.IDLE
+            self._history(c, "quit", "ok")
+        for a in by_kind.get(ActionKind.READ_BOARD, []):
+            c = self.citizens[a.citizen_id]
+            changed = read_notice_board(self, c)
+            c.activity = Activity.READING_BOARD
+            c.intention = None
+            self._history(c, "read_board", "ok", f"{changed} new facts")
+        # Contested resources, in this tick's priority order.
+        for a in by_kind.get(ActionKind.WORK, []):
+            c = self.citizens[a.citizen_id]
+            biz = self.businesses[a.business_id or ""]
+            market.work_tick(self, c, biz)
+            self._staffed[biz.id] = True
+        for a in by_kind.get(ActionKind.FORAGE, []):
+            self._forage(self.citizens[a.citizen_id])
+        for a in by_kind.get(ActionKind.BUY, []):
+            c = self.citizens[a.citizen_id]
+            outcome = market.purchase(self, c, self.businesses[a.business_id or ""], a.quantity)
+            self._history(c, "buy", outcome, f"wanted {a.quantity}")
+            c.intention = None
+            if c.activity != Activity.SHOPPING:
+                c.activity = Activity.IDLE
+        applicants: dict[str, list[Citizen]] = {}
+        for a in by_kind.get(ActionKind.APPLY, []):
+            applicants.setdefault(a.business_id or "", []).append(self.citizens[a.citizen_id])
+        for biz_id, people in applicants.items():
+            market.process_applications(self, self.businesses[biz_id], people)
+            for c in people:
+                c.intention = None
+                c.activity = Activity.SEEKING_WORK
+                self._history(c, "apply", "hired" if c.employer_id == biz_id else "rejected")
+        for a in by_kind.get(ActionKind.TALK, []):
+            self._talk(self.citizens[a.citizen_id], self.citizens[a.target_citizen_id or ""])
+        self._workplace_chats(by_kind.get(ActionKind.WORK, []))
+
+    def _simple(self, c: Citizen, kind: ActionKind) -> None:
+        if kind == ActionKind.SLEEP:
+            if c.activity != Activity.SLEEPING:
+                c.activity = Activity.SLEEPING
+                self.emit(
+                    EventType.FELL_ASLEEP,
+                    f"{c.name} fell asleep.",
+                    [c.id],
+                    c.location_id,
+                    importance=0.05,
+                )
+                self._history(c, "sleep", "ok")
+        elif kind == ActionKind.REST:
+            c.activity = Activity.RESTING
+        else:
+            c.activity = Activity.IDLE
+
+    def _eat(self, c: Citizen) -> None:
+        self.ledger.consume(c.id, FOOD, 1, "meal")
+        c.needs.hunger = max(0.0, c.needs.hunger - self.cfg.needs.meal_hunger_relief)
+        c.last_meal_tick = self.clock.tick
+        c.activity = Activity.EATING
+        c.intention = None
+        self.emit(
+            EventType.FOOD_EATEN,
+            f"{c.name} ate a meal.",
+            [c.id],
+            c.location_id,
+            data={"food_left": c.food},
+            importance=0.05,
+        )
+        self._history(c, "eat", "ok")
+
+    def _forage(self, c: Citizen) -> None:
+        deposit = self.deposit("wild_food")
+        rate = self.cfg.scale(self.cfg.economy.forage_food_per_tick)
+        gathered = min(rate, deposit.amount)
+        c.activity = Activity.FORAGING
+        if gathered <= 0.0:
+            believe(
+                c,
+                f"wild_food:{deposit.location_id}",
+                0,
+                KnowledgeSource.OBSERVATION,
+                self.clock.tick,
+            )
+            c.intention = None
+            self._history(c, "forage", "nothing left")
+            return
+        deposit.amount -= gathered
+        c.forage_progress += gathered
+        units = int(c.forage_progress)
+        if units > 0:
+            c.forage_progress -= units
+            self.ledger.produce(c.id, FOOD, units, "foraging")
+            self.emit(
+                EventType.FORAGED,
+                f"{c.name} foraged {units} unit{'s' if units != 1 else ''} of wild food.",
+                [c.id],
+                deposit.location_id,
+                data={"quantity": units, "deposit_left": round(deposit.amount, 2)},
+                importance=0.3,
+            )
+            self._history(c, "forage", "ok", f"+{units} food")
+
+    def _talk(self, a: Citizen, b: Citizen) -> None:
+        tick = self.clock.tick
+        if a.talked_tick == tick or b.talked_tick == tick:
+            return  # one of them is already in a conversation this tick
+        if not self.can_talk(a, b) or b.activity == Activity.SLEEPING:
+            return
+        if self.rng.social.random() >= acceptance_probability(b, a):
+            rel = a.relationship(b.id)
+            rel.affinity = max(-1.0, rel.affinity - 0.02)
+            a.talked_tick = tick
+            self._history(a, "talk", "declined", b.name)
+            return
+        converse(self, a, b)
+        self._history(a, "talk", "ok", b.name)
+        self._history(b, "talk", "ok", a.name)
+        if a.intention is not None and a.intention.kind == IntentionKind.VISIT:
+            a.intention = None
+
+    def _workplace_chats(self, work_actions: list[Action]) -> None:
+        tick = self.clock.tick
+        at: dict[str, list[Citizen]] = {}
+        for act in work_actions:
+            c = self.citizens[act.citizen_id]
+            at.setdefault(c.location_id or "", []).append(c)
+        for people in at.values():
+            if len(people) < 2:
+                continue
+            for c in people:
+                if c.talked_tick == tick:
+                    continue
+                if self.rng.social.random() >= 0.04 * (0.5 + c.personality.extraversion):
+                    continue
+                others = [o for o in people if o.id != c.id and o.talked_tick != tick]
+                if not others:
+                    continue
+                other = others[self.rng.social.randrange(len(others))]
+                if self.rng.social.random() < acceptance_probability(other, c):
+                    converse(self, c, other)
+                    c.activity = Activity.WORKING
+                    other.activity = Activity.WORKING
+
+    def _move(self, c: Citizen, location_id: str) -> None:
+        loc = self.locations[location_id]
+        if c.travel is None or c.travel.destination_id != location_id:
+            dest = self._destination_tile(loc)
+            path = self.pathfinder.path(c.position, dest)
+            if path is None:
+                self.emit(
+                    EventType.TRAVEL_FAILED,
+                    f"{c.name} could not find a way to {loc.name}.",
+                    [c.id],
+                    c.location_id,
+                    data={"destination": location_id},
+                    importance=0.4,
+                )
+                self._history(c, "move", "unreachable", loc.name)
+                c.intention = None
+                c.travel = None
+                c.activity = Activity.IDLE
+                return
+            c.travel = TravelState(destination_id=location_id, path=list(path))
+            c.location_id = None
+            self._history(c, "move", "started", loc.name)
+        travel = c.travel
+        points = self.movement_points() + travel.carry
+        grid = self.state.town.grid
+        while travel.path:
+            nx, ny = travel.path[0]
+            cost = grid.cost(nx, ny) or 1
+            if cost > points:
+                break
+            points -= cost
+            c.position = travel.path.pop(0)
+        travel.carry = min(points, 3)
+        c.activity = Activity.TRAVELING
+        if not travel.path:
+            c.location_id = location_id
+            c.travel = None
+            c.activity = Activity.IDLE
+
+    def _destination_tile(self, loc: Location) -> Tile:
+        if loc.is_building:
+            return loc.entrance
+        grid = self.state.town.grid
+        rng = self.rng.decisions
+        for _ in range(8):
+            x = loc.x + rng.randrange(loc.width)
+            y = loc.y + rng.randrange(loc.height)
+            if grid.passable(x, y):
+                return (x, y)
+        return loc.entrance
+
+    def _history(self, c: Citizen, action: str, outcome: str, detail: str | None = None) -> None:
+        c.action_history.append(
+            ActionRecord(tick=self.clock.tick, action=action, outcome=outcome, detail=detail)
+        )
+        keep = self.cfg.memory.actions_kept
+        if len(c.action_history) > keep:
+            del c.action_history[: len(c.action_history) - keep]
+
+    # -- snapshots ---------------------------------------------------------------
+    def sync_state(self) -> WorldState:
+        """Copy engine-side bookkeeping into the state object and return it."""
+        s = self.state
+        s.ledger = self.ledger.totals
+        s.recent_transactions = list(self.ledger.recent)[-200:]
+        s.events = EventLogState(
+            next_seq=self.log.next_seq,
+            digest=self.log.digest,
+            counts=dict(self.log.counts),
+            recent=list(self.log.recent)[-300:],
+        )
+        s.rng = self.rng.to_state()
+        return s
+
+    def snapshot_json(self) -> str:
+        return self.sync_state().model_dump_json()
+
+    @classmethod
+    def from_snapshot_json(cls, text: str, provider: CognitionProvider | None = None) -> Simulation:
+        return cls(WorldState.model_validate_json(text), provider)
+
+    @property
+    def digest(self) -> str:
+        return f"{self.log.digest}:{self.ledger.totals.digest}"
+
+
+def _describe_choice(sim: Simulation, sc: Scored) -> str:
+    return describe(sc, sim).lower()
+
+
+__all__ = ["Simulation", "TickResult"]

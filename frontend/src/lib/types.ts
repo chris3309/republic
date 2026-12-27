@@ -1,0 +1,258 @@
+// Mirrors backend/src/republic/api/schemas.py and the engine models it uses.
+// Change both sides together.
+
+export type Tile = [number, number];
+
+export interface SimulationSummary {
+  id: string;
+  name: string;
+  seed: number;
+  population: number;
+  tick: number;
+  time: string;
+  day: number;
+  running: boolean;
+  speed: number;
+  tick_minutes: number;
+  parent_id: string | null;
+}
+
+export type LocationKind = "house" | "grocery" | "farm" | "workshop" | "park" | "square" | "wilds";
+
+export interface Location {
+  id: string;
+  kind: LocationKind;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  entrance: Tile;
+  is_building: boolean;
+  capacity: number;
+  business_id: string | null;
+}
+
+export interface Appearance {
+  skin: string;
+  hair: string;
+  shirt: string;
+  pants: string;
+}
+
+export interface CitizenIdentity {
+  id: string;
+  first_name: string;
+  last_name: string;
+  age: number;
+  home_id: string;
+  appearance: Appearance;
+}
+
+export interface CitizenView {
+  id: string;
+  x: number;
+  y: number;
+  activity: string;
+  location_id: string | null;
+  path: Tile[];
+  hunger: number;
+  energy: number;
+  social: number;
+  health: number;
+  balance: number;
+  food: number;
+  employer_id: string | null;
+  alive: boolean;
+  intention: string | null;
+}
+
+export interface BusinessView {
+  id: string;
+  name: string;
+  kind: "grocery" | "farm" | "workshop";
+  location_id: string;
+  balance: number;
+  price: number;
+  product: string;
+  wage_per_tick: number;
+  employees: number;
+  max_employees: number;
+  open_positions: number;
+  stock: Record<string, number>;
+  shift_start_minute: number;
+  shift_end_minute: number;
+  staffed: boolean;
+}
+
+export type Metrics = Record<string, number>;
+
+export interface WorldView {
+  simulation: SimulationSummary;
+  width: number;
+  height: number;
+  rows: string[];
+  locations: Location[];
+  identities: CitizenIdentity[];
+  citizens: CitizenView[];
+  businesses: BusinessView[];
+  metrics: Metrics;
+}
+
+export interface SimEvent {
+  seq: number;
+  tick: number;
+  time: string;
+  type: string;
+  category: string;
+  message: string;
+  actor_ids: string[];
+  location_id: string | null;
+  data: Record<string, number | string | boolean | null>;
+  importance: number;
+}
+
+export interface Personality {
+  openness: number;
+  conscientiousness: number;
+  extraversion: number;
+  agreeableness: number;
+  neuroticism: number;
+  ambition: number;
+  risk_tolerance: number;
+  honesty: number;
+  empathy: number;
+  patience: number;
+  greed: number;
+  curiosity: number;
+  loyalty: number;
+  aggressiveness: number;
+  status_desire: number;
+}
+
+export interface Needs {
+  hunger: number;
+  energy: number;
+  social: number;
+  health: number;
+  purpose: number;
+}
+
+export interface Goal {
+  kind: string;
+  description: string;
+  priority: number;
+  horizon: string;
+}
+
+export interface RelationshipView {
+  target_id: string;
+  name: string;
+  label: string;
+  familiarity: number;
+  affinity: number;
+  trust: number;
+  their_affinity: number | null;
+  interactions: number;
+}
+
+export interface Memory {
+  id: string;
+  tick: number;
+  kind: string;
+  description: string;
+  importance: number;
+  emotional_significance: number;
+  confidence: number;
+  source: string;
+  source_citizen_id: string | null;
+  associated_citizen_ids: string[];
+}
+
+export interface Belief {
+  key: string;
+  value: number | string | boolean;
+  confidence: number;
+  source: string;
+  source_citizen_id: string | null;
+  learned_tick: number;
+  origin_tick: number;
+  hops: number;
+}
+
+export interface CandidateScore {
+  kind: string;
+  target: string | null;
+  utility: number;
+  probability: number;
+  factors: Record<string, number>;
+}
+
+export interface DecisionRecord {
+  tick: number;
+  tier: number;
+  trigger: string;
+  chosen: string;
+  target: string | null;
+  candidates: CandidateScore[];
+  top_factors: [string, number][];
+  rationale: string | null;
+}
+
+export interface ActionRecord {
+  tick: number;
+  action: string;
+  outcome: string;
+  detail: string | null;
+}
+
+export interface CitizenDetail {
+  identity: CitizenIdentity;
+  biography: string;
+  occupation: string;
+  view: CitizenView;
+  location_name: string | null;
+  personality: Personality;
+  needs: Needs;
+  emotion: { valence: number; arousal: number };
+  balance: number;
+  inventory: Record<string, number>;
+  income_today: number;
+  income_yesterday: number;
+  spent_today: number;
+  skills: Record<string, number>;
+  days_employed: number;
+  days_unemployed: number;
+  goals: Goal[];
+  intention: string | null;
+  relationships: RelationshipView[];
+  memories: Memory[];
+  beliefs: Belief[];
+  decisions: DecisionRecord[];
+  actions: ActionRecord[];
+  reputation: number;
+  died_tick: number | null;
+}
+
+export interface RelationshipGraph {
+  nodes: { id: string; name: string; alive: boolean }[];
+  edges: { source: string; target: string; affinity: number; familiarity: number; label: string }[];
+}
+
+export interface SnapshotInfo {
+  id: number;
+  tick: number;
+  label: string;
+}
+
+export type ServerMessage =
+  | { type: "hello"; world: WorldView }
+  | {
+      type: "tick";
+      simulation: SimulationSummary;
+      citizens: CitizenView[];
+      businesses: BusinessView[];
+      events: SimEvent[];
+      metrics: Metrics;
+    }
+  | { type: "status"; simulation: SimulationSummary };

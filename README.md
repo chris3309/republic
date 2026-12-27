@@ -1,0 +1,135 @@
+# Republic
+
+An experimental civilization simulator. A small town of persistent citizens
+eat, sleep, work, shop, forage, talk, gossip, make friends and enemies, and get
+hired, fired or hungry, all decided by the citizens themselves inside rules the
+engine enforces.
+
+The developer writes the rules of the world. The citizens decide what happens
+in it. Nothing in the town (friendships, inequality, a famine) is scripted.
+
+![Town view](docs/screenshot.png)
+
+- **Authoritative engine**: one world state, changed only by validated
+  actions; every credit and every unit of food is accounted for.
+- **Deterministic**: the same seed gives the same history; snapshots restore
+  and continue exactly.
+- **Three-tier decisions**: routines, utility scoring with recorded factors,
+  and a cognition interface for unusual situations (a deterministic mock
+  provider by default, so no paid API is needed).
+- **Headless first**: runs from the command line; the web app is a client.
+
+Results are outputs of explicit, configurable assumptions. They are not
+validated predictions of human behaviour.
+
+## Quick start with Docker
+
+```bash
+docker compose up --build
+```
+
+Then open http://localhost:3000. The backend creates a 20-citizen town on
+first start and runs it. Data lives in PostgreSQL (the image includes pgvector
+for later).
+
+## Local setup on Linux (no Docker)
+
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 20+.
+
+```bash
+# Backend on http://localhost:8000 (a SQLite file by default: no database setup)
+cd backend
+uv sync
+uv run republic serve
+
+# Frontend on http://localhost:3000 (second terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+To use PostgreSQL instead of SQLite, set `DATABASE_URL`, for example
+`postgresql+psycopg://republic:republic@localhost:5432/republic`. Migrations run
+when the server starts (or run `uv run alembic upgrade head`). See
+`.env.example` for every setting.
+
+If uv is missing: `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+
+## Headless runs
+
+```bash
+cd backend
+uv run republic run --citizens 20 --days 3 --seed 42         # prints a report
+uv run republic run --citizens 50 --days 7 --out runs/demo   # also writes events.jsonl,
+                                                             # transactions.jsonl, snapshot.json
+uv run republic replay runs/demo/snapshot.json --days 2      # continue from a snapshot
+uv run republic benchmark                                    # 100 citizens, 30 days
+```
+
+### Benchmark: 100 citizens, 30 simulated days, seed 7
+
+Measured on the development machine (4 vCPU):
+
+| Measure | Result |
+|---|---|
+| Runtime | 40–47 s over two runs (61–73 ticks per second) |
+| Events | 46,597 |
+| Transactions | 51,015 |
+| Invariant violations | 0 |
+| Population | 100 → 93 (7 starved) |
+| Employed at day 30 | 21 (78% unemployed) |
+| Wealth Gini | 0.75 |
+| Food price at day 30 | 51 credits (started at 60) |
+| Friendships | 226 |
+| Tier 3 decisions | 2,092 (mock provider, cost 0) |
+
+The default economy drifts towards high unemployment and inequality, and the
+wild food runs out in the fourth week. [SIMULATION_RULES.md §7](docs/SIMULATION_RULES.md)
+explains why. These are emergent results of the current rules, not targets.
+
+## Using the app
+
+- **Top bar**: name, simulated date and time, population, play/pause, single
+  step, speed (ticks per real second), settings (name labels; overlays for
+  hunger, energy, loneliness and wealth).
+- **Town**: drag to pan, scroll to zoom, click a citizen or a building.
+- **Inspect**: identity, activity, position, needs, finances, goals, recent
+  decisions with their utility scores and factors, relationships in both
+  directions, memories, beliefs with provenance, personality, action history.
+  Buildings show their business, staff, residents and who is inside.
+- **Events**: the live feed, filterable by the selected citizen, event type and
+  time window.
+- **Economy**: population, employment, money held by citizens and businesses,
+  prices and wages, food flows, Gini, needs, the wealth distribution,
+  businesses and Tier 3 usage.
+- **Society**: the directional relationship graph, friendships and mood.
+
+## Development
+
+```bash
+cd backend
+uv run pytest      # 50 tests; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+                   # to run the API tests against PostgreSQL
+uv run mypy        # strict
+uv run ruff check . && uv run ruff format --check .
+
+cd frontend
+npm run typecheck && npm run lint && npm run build
+```
+
+Conventions are in [AGENTS.md](AGENTS.md).
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, tick lifecycle, determinism, persistence, risks
+- [docs/SIMULATION_RULES.md](docs/SIMULATION_RULES.md): every rule and parameter of the world
+- [docs/DECISION_ENGINE.md](docs/DECISION_ENGINE.md): routines, utility scoring, cognition, memory
+- [docs/ROADMAP.md](docs/ROADMAP.md): progress checklist and what comes next
+
+## Layout
+
+```
+backend/   Python package `republic` (engine, API), tests, Alembic migrations
+frontend/  Next.js App Router, PixiJS town view and dashboard
+docs/      design documents
+```

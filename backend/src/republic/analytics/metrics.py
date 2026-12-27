@@ -1,0 +1,86 @@
+"""Aggregate metrics, computed from the authoritative world state."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from republic.economy.ledger import FOOD, RAW
+
+if TYPE_CHECKING:
+    from republic.simulation.engine import Simulation
+
+
+def gini(values: list[int] | list[float]) -> float:
+    """Gini coefficient of non-negative values (0 = equal, ~1 = concentrated)."""
+    xs = sorted(float(v) for v in values)
+    n = len(xs)
+    total = sum(xs)
+    if n == 0 or total <= 0:
+        return 0.0
+    weighted = sum((i + 1) * x for i, x in enumerate(xs))
+    return (2.0 * weighted) / (n * total) - (n + 1.0) / n
+
+
+def compute_metrics(sim: Simulation) -> dict[str, float]:
+    state = sim.state
+    alive = [c for c in state.citizens if c.alive]
+    pop = len(alive)
+    balances = [c.balance for c in alive]
+    employed = [c for c in alive if c.employer_id is not None]
+    wages = [sim.businesses[c.employer_id].wage_per_tick for c in employed if c.employer_id]
+    citizen_money = sum(c.balance for c in state.citizens)
+    business_money = sum(b.balance for b in state.businesses)
+    citizen_food = sum(c.food for c in state.citizens)
+    business_food = sum(b.inventory.get(FOOD, 0) for b in state.businesses)
+    totals = sim.ledger.totals
+    shift_ticks = 32 * 15 // sim.clock.tick_minutes
+
+    def mean(xs: list[float]) -> float:
+        return sum(xs) / len(xs) if xs else 0.0
+
+    friendships = 0
+    for c in alive:
+        for rel in c.relationships.values():
+            if rel.label == "friend":
+                friendships += 1
+
+    return {
+        "tick": float(sim.clock.tick),
+        "day": float(sim.clock.day),
+        "population": float(pop),
+        "deaths": float(len(state.citizens) - pop),
+        "money_supply": float(citizen_money + business_money),
+        "citizen_money": float(citizen_money),
+        "business_money": float(business_money),
+        "mean_balance": mean([float(b) for b in balances]),
+        "median_balance": float(sorted(balances)[pop // 2]) if pop else 0.0,
+        "gini": round(gini(balances), 4),
+        "employed": float(len(employed)),
+        "unemployment_rate": round(1.0 - len(employed) / pop, 4) if pop else 0.0,
+        "average_wage_per_tick": round(mean([float(w) for w in wages]), 3),
+        "average_daily_wage": round(mean([float(w) for w in wages]) * shift_ticks, 2),
+        "food_price": float(sim.first_business_kind("grocery").price),
+        "food_citizens": float(citizen_food),
+        "food_businesses": float(business_food),
+        "food_per_capita": round((citizen_food + business_food) / pop, 3) if pop else 0.0,
+        "raw_materials": float(sum(b.inventory.get(RAW, 0) for b in state.businesses)),
+        "wild_food": round(sim.deposit("wild_food").amount, 2),
+        "food_produced_today": float(totals.produced_today.get(FOOD, 0)),
+        "food_consumed_today": float(totals.consumed_today.get(FOOD, 0)),
+        "food_produced_total": float(totals.produced.get(FOOD, 0)),
+        "food_consumed_total": float(totals.consumed.get(FOOD, 0)),
+        "transactions_today": float(totals.tx_count_today),
+        "money_volume_today": float(totals.money_volume_today),
+        "avg_hunger": round(mean([c.needs.hunger for c in alive]), 2),
+        "avg_energy": round(mean([c.needs.energy for c in alive]), 2),
+        "avg_social": round(mean([c.needs.social for c in alive]), 2),
+        "avg_health": round(mean([c.needs.health for c in alive]), 2),
+        "avg_valence": round(mean([c.emotion.valence for c in alive]), 3),
+        "starving": float(sum(1 for c in alive if c.needs.hunger >= 85)),
+        "friendships": float(friendships),
+        "cognition_calls": float(state.cognition.stats.calls),
+        "cognition_tokens": float(
+            state.cognition.stats.tokens_in + state.cognition.stats.tokens_out
+        ),
+        "cognition_cost_micro_usd": float(state.cognition.stats.cost_micro_usd),
+    }

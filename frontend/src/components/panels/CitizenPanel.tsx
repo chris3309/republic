@@ -1,0 +1,294 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Meter, Trait } from "@/components/ui/meter";
+import { api } from "@/lib/api";
+import type { CitizenDetail, DecisionRecord } from "@/lib/types";
+import { credits, humanize } from "@/lib/utils";
+
+const RELATION_COLOURS: Record<string, string> = {
+  family: "text-violet-200",
+  friend: "text-emerald-200",
+  rival: "text-rose-300",
+  acquaintance: "text-stone-300",
+  stranger: "text-stone-500",
+};
+
+function Decision({ d }: { d: DecisionRecord }) {
+  return (
+    <div className="rounded border border-stone-800 p-2">
+      <div className="mb-1 flex items-center gap-1.5 text-[11px]">
+        <Badge>tier {d.tier}</Badge>
+        <span className="font-medium text-stone-200">{humanize(d.chosen)}</span>
+        <span className="text-stone-500">tick {d.tick}</span>
+        {d.trigger !== "replan" && <span className="text-violet-300">{humanize(d.trigger)}</span>}
+      </div>
+      {d.rationale && <p className="mb-1 text-[11px] italic text-stone-400">“{d.rationale}”</p>}
+      <div className="mb-1 flex flex-wrap gap-1">
+        {d.top_factors.map(([k, v]) => (
+          <span key={k} className={`text-[10px] ${v >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+            {humanize(k)} {v >= 0 ? "+" : ""}
+            {v.toFixed(2)}
+          </span>
+        ))}
+      </div>
+      <table className="w-full text-[10px]">
+        <tbody>
+          {d.candidates.slice(0, 5).map((c, i) => (
+            <tr key={i} className={c.kind === d.chosen ? "text-stone-100" : "text-stone-500"}>
+              <td className="pr-2">{humanize(c.kind)}</td>
+              <td className="text-right tabular-nums">{c.utility.toFixed(2)}</td>
+              <td className="w-20 pl-2">
+                <div className="h-1 rounded bg-stone-800">
+                  <div className="h-1 rounded bg-sky-300/70" style={{ width: `${c.probability * 100}%` }} />
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citizenId: string; tick: number }) {
+  const [detail, setDetail] = useState<CitizenDetail | null>(null);
+  const lastFetch = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const now = Date.now();
+    if (detail?.identity.id === citizenId && now - lastFetch.current < 900) return;
+    lastFetch.current = now;
+    void api.citizen(simId, citizenId).then((d) => {
+      if (!cancelled) setDetail(d);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Refresh on every tick (throttled above) and when the selection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simId, citizenId, tick]);
+
+  if (!detail || detail.identity.id !== citizenId) {
+    return <div className="p-4 text-xs text-stone-500">Loading citizen...</div>;
+  }
+  const d = detail;
+  const p = d.personality;
+  return (
+    <div className="space-y-2 p-2">
+      <Card>
+        <CardContent className="pt-3">
+          <div className="flex items-start justify-between">
+            <div>
+              <div className="text-sm font-semibold text-stone-100">
+                {d.identity.first_name} {d.identity.last_name}
+              </div>
+              <div className="text-[11px] text-stone-400">
+                {d.identity.age} · {d.occupation}
+              </div>
+            </div>
+            <div className="text-right">
+              <Badge className={d.view.alive ? "" : "border-red-900 text-red-300"}>
+                {d.view.alive ? humanize(d.view.activity) : "deceased"}
+              </Badge>
+              <div className="mt-1 text-[10px] text-stone-500">
+                {d.location_name ?? "on the move"} · ({d.view.x}, {d.view.y})
+              </div>
+            </div>
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-stone-400">{d.biography}</p>
+          {d.intention && (
+            <p className="mt-1 text-[11px] text-stone-300">
+              Intends to <span className="text-amber-100">{humanize(d.intention)}</span>
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Needs</CardTitle>
+          <span className="text-[10px] text-stone-500">mood {d.emotion.valence.toFixed(2)}</span>
+        </CardHeader>
+        <CardContent className="space-y-1">
+          <Meter label="Hunger" value={d.needs.hunger} invert />
+          <Meter label="Energy" value={d.needs.energy} />
+          <Meter label="Social" value={d.needs.social} invert />
+          <Meter label="Health" value={d.needs.health} />
+          <Meter label="Purpose" value={d.needs.purpose} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Finances</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+          <span className="text-stone-400">Balance</span>
+          <span className="text-right tabular-nums text-stone-100">{credits(d.balance)}</span>
+          <span className="text-stone-400">Earned today</span>
+          <span className="text-right tabular-nums">{credits(d.income_today)}</span>
+          <span className="text-stone-400">Earned yesterday</span>
+          <span className="text-right tabular-nums">{credits(d.income_yesterday)}</span>
+          <span className="text-stone-400">Spent today</span>
+          <span className="text-right tabular-nums">{credits(d.spent_today)}</span>
+          <span className="text-stone-400">Inventory</span>
+          <span className="text-right tabular-nums">
+            {Object.entries(d.inventory)
+              .filter(([, v]) => v > 0)
+              .map(([k, v]) => `${v} ${humanize(k)}`)
+              .join(", ") || "nothing"}
+          </span>
+          <span className="text-stone-400">Employed / idle days</span>
+          <span className="text-right tabular-nums">
+            {d.days_employed} / {d.days_unemployed}
+          </span>
+          <span className="text-stone-400">Skills</span>
+          <span className="text-right text-[10px]">
+            {Object.entries(d.skills)
+              .map(([k, v]) => `${k} ${v.toFixed(2)}`)
+              .join(" · ")}
+          </span>
+        </CardContent>
+      </Card>
+
+      {d.goals.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Goals</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-1">
+            {d.goals.map((g) => (
+              <Badge key={g.kind} title={`${g.horizon}-term, priority ${g.priority}`}>
+                {g.description}
+              </Badge>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent decisions</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-1.5">
+          {d.decisions.slice(0, 3).map((dec) => (
+            <Decision key={`${dec.tick}-${dec.chosen}`} d={dec} />
+          ))}
+          {d.decisions.length === 0 && <p className="text-[11px] text-stone-500">No decisions yet.</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Relationships</CardTitle>
+          <span className="text-[10px] text-stone-500">reputation {d.reputation.toFixed(2)}</span>
+        </CardHeader>
+        <CardContent>
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="text-[10px] text-stone-500">
+                <th className="text-left font-normal">person</th>
+                <th className="text-right font-normal" title="how they feel about this citizen">
+                  their view
+                </th>
+                <th className="text-right font-normal" title="how this citizen feels about them">
+                  my view
+                </th>
+                <th className="text-right font-normal">trust</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.relationships.slice(0, 12).map((r) => (
+                <tr key={r.target_id}>
+                  <td className={RELATION_COLOURS[r.label] ?? ""}>
+                    {r.name} <span className="text-[9px] text-stone-500">{r.label}</span>
+                  </td>
+                  <td className="text-right tabular-nums text-stone-400">{r.their_affinity?.toFixed(2) ?? "–"}</td>
+                  <td className="text-right tabular-nums">{r.affinity.toFixed(2)}</td>
+                  <td className="text-right tabular-nums text-stone-400">{r.trust.toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {d.relationships.length === 0 && <p className="text-[11px] text-stone-500">Knows no one yet.</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Memories</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-1">
+          {d.memories.slice(0, 10).map((m) => (
+            <div key={m.id} className="flex gap-2 text-[11px]">
+              <span
+                className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                  m.emotional_significance > 0.15
+                    ? "bg-emerald-400"
+                    : m.emotional_significance < -0.15
+                      ? "bg-rose-400"
+                      : "bg-stone-500"
+                }`}
+              />
+              <span className="text-stone-300">{m.description}</span>
+              <span className="ml-auto shrink-0 text-[10px] text-stone-500">{humanize(m.source)}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Beliefs</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-0.5">
+          {d.beliefs.slice(0, 8).map((b) => (
+            <div key={b.key} className="flex justify-between gap-2 text-[10px]">
+              <span className="truncate text-stone-400">{b.key}</span>
+              <span className="shrink-0 text-stone-300">
+                {String(b.value)}{" "}
+                <span className="text-stone-500">
+                  ({humanize(b.source)}
+                  {b.hops > 0 ? `, ${b.hops} hop${b.hops > 1 ? "s" : ""}` : ""})
+                </span>
+              </span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Personality</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-1">
+          {(Object.keys(p) as (keyof typeof p)[]).map((k) => (
+            <Trait key={k} label={humanize(k)} value={p[k]} />
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Action history</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-0.5">
+          {d.actions.slice(0, 15).map((a, i) => (
+            <div key={i} className="flex gap-2 text-[10px]">
+              <span className="w-10 text-stone-500 tabular-nums">{a.tick}</span>
+              <span className="text-stone-300">{humanize(a.action)}</span>
+              <span className={a.outcome === "ok" || a.outcome === "started" ? "text-stone-500" : "text-amber-200"}>
+                {humanize(a.outcome)}
+              </span>
+              {a.detail && <span className="truncate text-stone-500">{a.detail}</span>}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

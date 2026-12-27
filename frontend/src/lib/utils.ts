@@ -1,0 +1,38 @@
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
+}
+
+export function credits(n: number | undefined): string {
+  if (n === undefined || Number.isNaN(n)) return "–";
+  return `${Math.round(n).toLocaleString("en-US")} cr`;
+}
+
+export function pct(n: number | undefined): string {
+  if (n === undefined || Number.isNaN(n)) return "–";
+  return `${Math.round(n * 100)}%`;
+}
+
+export function simTime(iso: string | undefined): string {
+  if (!iso) return "–";
+  const d = new Date(iso);
+  return d.toLocaleString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function clock(iso: string | undefined): string {
+  if (!iso) return "–";
+  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+export function humanize(s: string): string {
+  return s.replace(/_/g, " ");
+}
