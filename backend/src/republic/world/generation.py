@@ -96,7 +96,7 @@ def _build(
     wild_anchor = (wx + ww // 2, wy + wh // 2)
     for y in range(wy, wy + wh):
         for x in range(wx, wx + ww):
-            if (x, y) != wild_anchor and rng.random() < 0.12:
+            if (x, y) != wild_anchor and rng.random() < 0.2:
                 g.set(x, y, TileType.TREE)
     px, py = wx + 1 + rng.randrange(max(1, ww - 4)), wy + 1 + rng.randrange(max(1, wh // 3))
     g.fill_rect(px, py, 2, 2, TileType.WATER)

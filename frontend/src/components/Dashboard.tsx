@@ -1,0 +1,144 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { CitizenPanel } from "@/components/panels/CitizenPanel";
+import { EconomyPanel } from "@/components/panels/EconomyPanel";
+import { EventFeed } from "@/components/panels/EventFeed";
+import { LocationPanel } from "@/components/panels/LocationPanel";
+import { SocietyPanel } from "@/components/panels/SocietyPanel";
+import { TopBar } from "@/components/panels/TopBar";
+import { type Overlay, TownCanvas } from "@/components/town/TownCanvas";
+import { Tabs } from "@/components/ui/tabs";
+import { useSimulation } from "@/lib/useSimulation";
+
+type Tab = "inspect" | "events" | "economy" | "society";
+
+export function Dashboard() {
+  const { simId, state, control } = useSimulation();
+  const [tab, setTab] = useState<Tab>("events");
+  const [citizenId, setCitizenId] = useState<string | null>(null);
+  const [locationId, setLocationId] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>("none");
+  const [showLabels, setShowLabels] = useState(false);
+
+  const selectCitizen = useCallback((id: string | null) => {
+    setCitizenId(id);
+    setLocationId(null);
+    if (id) setTab("inspect");
+  }, []);
+  const selectLocation = useCallback((id: string | null) => {
+    setLocationId(id);
+    setCitizenId(null);
+    if (id) setTab("inspect");
+  }, []);
+
+  const onControl = useCallback(
+    (a: "pause" | "resume" | "step" | "speed", extra?: { speed?: number; steps?: number }) => {
+      void control(a, extra);
+    },
+    [control],
+  );
+
+  const world = state.world;
+  const location = locationId ? world?.locations.find((l) => l.id === locationId) : undefined;
+  const business = location ? state.businesses.find((b) => b.location_id === location.id) : undefined;
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden">
+      <TopBar
+        summary={state.summary}
+        connected={state.connected}
+        onControl={onControl}
+        overlay={overlay}
+        setOverlay={setOverlay}
+        showLabels={showLabels}
+        setShowLabels={setShowLabels}
+      />
+      <div className="flex min-h-0 flex-1">
+        <main className="relative min-w-0 flex-1 bg-[#0c0f13]">
+          {world ? (
+            <TownCanvas
+              world={world}
+              citizens={state.citizens}
+              identities={state.identities}
+              summary={state.summary}
+              tickArrivedAt={state.tickArrivedAt}
+              selectedCitizenId={citizenId}
+              selectedLocationId={locationId}
+              overlay={overlay}
+              showLabels={showLabels}
+              onSelectCitizen={selectCitizen}
+              onSelectLocation={selectLocation}
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-stone-500">
+              {state.error ?? "Connecting to the simulation..."}
+            </div>
+          )}
+          <div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-stone-800 bg-stone-950/80 px-2.5 py-1.5 text-[10px] text-stone-400">
+            Drag to pan · scroll to zoom · click a citizen or building
+          </div>
+        </main>
+        <aside className="flex w-[400px] shrink-0 flex-col border-l border-stone-800 bg-stone-950">
+          <Tabs<Tab>
+            value={tab}
+            onChange={setTab}
+            items={[
+              { value: "inspect", label: "Inspect" },
+              { value: "events", label: "Events" },
+              { value: "economy", label: "Economy" },
+              { value: "society", label: "Society" },
+            ]}
+          />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {tab === "inspect" && simId && citizenId && (
+              <CitizenPanel simId={simId} citizenId={citizenId} tick={state.summary?.tick ?? 0} />
+            )}
+            {tab === "inspect" && location && (
+              <LocationPanel
+                location={location}
+                business={business}
+                citizens={state.citizens}
+                identities={state.identities}
+                onSelectCitizen={selectCitizen}
+              />
+            )}
+            {tab === "inspect" && !citizenId && !location && (
+              <div className="p-4 text-xs leading-relaxed text-stone-500">
+                Select a citizen or a building in the town to inspect it. Everything shown here comes from the
+                simulation engine: needs, money, beliefs, memories and the utility scores behind each decision.
+              </div>
+            )}
+            {tab === "events" && (
+              <EventFeed
+                simId={simId}
+                liveEvents={state.events}
+                identities={state.identities}
+                selectedCitizenId={citizenId}
+                onSelectCitizen={selectCitizen}
+                currentTick={state.summary?.tick ?? 0}
+              />
+            )}
+            {tab === "economy" && (
+              <EconomyPanel
+                metrics={state.metrics}
+                history={state.history}
+                citizens={state.citizens}
+                businesses={state.businesses}
+              />
+            )}
+            {tab === "society" && simId && (
+              <SocietyPanel
+                simId={simId}
+                history={state.history}
+                day={state.summary?.day ?? 0}
+                selectedCitizenId={citizenId}
+                onSelectCitizen={selectCitizen}
+              />
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

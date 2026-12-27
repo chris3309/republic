@@ -359,7 +359,9 @@ class Simulation:
             biz_id = ref.split(":", 1)[1]
             return f"that {self.name_of(biz_id)} has {value} food in stock"
         if kind == "opening":
-            return f"that {self.name_of(ref)} has {value} job opening(s)"
+            if value in (0, False):
+                return f"that {self.name_of(ref)} is not hiring"
+            return f"that {self.name_of(ref)} is hiring"
         if kind == "wage":
             return f"that {self.name_of(ref)} pays {value} per tick"
         if kind == "wild_food":

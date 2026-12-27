@@ -170,15 +170,17 @@ no ledger changes.
 The engine never touches the database. `persistence/` stores:
 
 - `simulations` — id, name, seed, config, status, current tick
-- `snapshots` — full `WorldState` JSON (JSONB on PostgreSQL)
+- `snapshots` — full `WorldState` JSON (stored as text: it is written and read whole)
 - `events` — append-only event log
 - `transactions` — every money and resource movement
 - `metrics` — periodic aggregate metrics
 - `cognition_records` — every Tier 3 request/response, tokens and cost
 
-SQLAlchemy 2.0 typed ORM models; Alembic migrations in `backend/alembic`.
-PostgreSQL is the target; SQLite works for local experiments and tests because
-we only use portable column types (`JSON` becomes `JSONB` on PostgreSQL).
+SQLAlchemy 2.0 typed ORM models; Alembic migrations in `backend/alembic` run
+automatically when the server starts. PostgreSQL is the target (Docker Compose);
+SQLite works for local runs without Docker and for tests, because we only use
+portable column types (`JSON` becomes `JSONB` on PostgreSQL). The API tests run
+against both.
 pgvector is not used yet (no embeddings in the MVP); the Docker image already
 includes it.
 
