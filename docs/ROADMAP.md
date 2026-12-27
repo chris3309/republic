@@ -22,6 +22,7 @@
 - [x] Real Tier 3 providers: OpenAI (and OpenAI-compatible servers) and local Ollama, schema-constrained answers, retries, money caps, `republic check-provider`
 - [x] Memories and beliefs with provenance, retrieval scoring and forgetting
 - [x] Conversations, directional relationships, gossip with provenance and distortion, food sharing
+- [x] Multi-turn and group conversations (up to 5 people): turn-taking, structured moves (share facts, opinions, ask for and offer food), lines written by rules or by a model, transcripts as events and memories
 - [x] Information only through observation, the notice board and conversation
 - [x] Metrics: money supply, wealth distribution, Gini, unemployment, wages, food, production, consumption, transactions, needs, friendships, LLM usage
 - [x] Invariant checks (money and resource conservation, no negatives, positions, employment)
@@ -35,8 +36,8 @@
 
 ## Next
 
-1. **Conversations with content**: Tier 3 dialogue for significant meetings,
-   promises and agreements stored as memories, with provenance.
+1. **Agreements in conversation**: promises, deals and plans as moves, stored
+   as memories with provenance and checked later (kept or broken).
 2. **More goods and needs**: housing (rent, ownership), safety, autonomy and
    self-esteem needs, so that savings have somewhere to go.
 3. **Private businesses**: citizens found businesses (Tier 3), own them, set

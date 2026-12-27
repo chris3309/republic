@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
+from republic.agents import conversation
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import (
     ActionRecord,
@@ -27,7 +28,7 @@ from republic.agents.generation import generate_citizens
 from republic.agents.needs import update_needs
 from republic.agents.perception import observe, read_notice_board
 from republic.agents.routine import pre_decision
-from republic.agents.social import acceptance_probability, converse
+from republic.agents.social import acceptance_probability
 from republic.agents.utility import (
     Scored,
     choose,
@@ -84,6 +85,7 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.DIED: EventCategory.LIFE,
     EventType.INTRODUCED: EventCategory.SOCIAL,
     EventType.CONVERSATION: EventCategory.SOCIAL,
+    EventType.UTTERANCE: EventCategory.SOCIAL,
     EventType.GOSSIP: EventCategory.SOCIAL,
     EventType.FOOD_SHARED: EventCategory.SOCIAL,
     EventType.ARRIVED: EventCategory.MOVEMENT,
@@ -153,6 +155,7 @@ class Simulation:
         self.priority: dict[str, int] = {}
         self._staffed: dict[str, bool] = {}
         self._injected: dict[str, Action] = {}
+        self._conversations: list[conversation.Conversation] = []
         self._listeners: list[TickListener] = []
         self.metrics: dict[str, float] = (
             dict(state.metrics_history[-1]) if state.metrics_history else {}
@@ -1010,6 +1013,8 @@ class Simulation:
         for a in by_kind.get(ActionKind.TALK, []):
             self._talk(self.citizens[a.citizen_id], self.citizens[a.target_citizen_id or ""])
         self._workplace_chats(by_kind.get(ActionKind.WORK, []))
+        convos, self._conversations = self._conversations, []
+        conversation.run_all(self, convos)
 
     def _simple(self, c: Citizen, kind: ActionKind) -> None:
         if kind == ActionKind.SLEEP:
@@ -1088,7 +1093,7 @@ class Simulation:
             a.talked_tick = tick
             self._history(a, "talk", "declined", b.name)
             return
-        converse(self, a, b)
+        self._open_conversation(a, b, at_work=False)
         self._history(a, "talk", "ok", b.name)
         self._history(b, "talk", "ok", a.name)
         if a.intention is not None and a.intention.kind == IntentionKind.VISIT:
@@ -1113,9 +1118,20 @@ class Simulation:
                     continue
                 other = others[self.rng.social.randrange(len(others))]
                 if self.rng.social.random() < acceptance_probability(other, c):
-                    converse(self, c, other)
-                    c.activity = Activity.WORKING
-                    other.activity = Activity.WORKING
+                    self._open_conversation(c, other, at_work=True)
+
+    def _open_conversation(self, a: Citizen, b: Citizen, at_work: bool) -> None:
+        tick = self.clock.tick
+        a.talked_tick = tick
+        b.talked_tick = tick
+        self._conversations.append(
+            conversation.Conversation(
+                id=f"conv-{tick}-{len(self._conversations)}",
+                location_id=a.location_id,
+                participants=[a.id, b.id],
+                at_work=at_work,
+            )
+        )
 
     def _move(self, c: Citizen, location_id: str) -> None:
         loc = self.locations[location_id]

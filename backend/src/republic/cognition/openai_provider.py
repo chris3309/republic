@@ -21,9 +21,10 @@ import time
 import httpx
 from pydantic import BaseModel
 
-from republic.cognition import prompt
+from republic.cognition import prompt, speech
 from republic.cognition.http import ProviderError, post_json
 from republic.cognition.provider import CognitionRequest, ProviderResult, estimate_tokens
+from republic.cognition.speech import SpeechRequest
 
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -77,18 +78,16 @@ class OpenAICognitionProvider:
         # httpx.Client is safe to share between the service's worker threads.
         self._client = httpx.Client(timeout=timeout_seconds, transport=transport)
 
-    def payload(self, request: CognitionRequest) -> dict[str, object]:
+    def payload(
+        self, messages: list[dict[str, str]], schema: dict[str, object], name: str
+    ) -> dict[str, object]:
         body: dict[str, object] = {
             "model": self.model,
-            "messages": prompt.messages(request),
+            "messages": messages,
             "max_completion_tokens": self.max_output_tokens,
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {
-                    "name": "citizen_decision",
-                    "strict": True,
-                    "schema": prompt.response_schema(request),
-                },
+                "json_schema": {"name": name, "strict": True, "schema": schema},
             },
         }
         if self.temperature is not None:
@@ -96,11 +95,23 @@ class OpenAICognitionProvider:
         return body
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
+        return self.complete(
+            prompt.messages(request), prompt.response_schema(request), "citizen_decision"
+        )
+
+    def speak(self, request: SpeechRequest) -> ProviderResult:
+        return self.complete(
+            speech.speech_messages(request), speech.speech_schema(request), "citizen_speech"
+        )
+
+    def complete(
+        self, messages: list[dict[str, str]], schema: dict[str, object], name: str
+    ) -> ProviderResult:
         started = time.monotonic()
         data = post_json(
             self._client,
             self._url,
-            self.payload(request),
+            self.payload(messages, schema, name),
             headers=self._headers,
             retries=self.max_retries,
         )
@@ -122,9 +133,7 @@ class OpenAICognitionProvider:
         if not isinstance(usage, dict):
             usage = {}
         # Fall back to an estimate if a compatible server reports no usage.
-        tokens_in = _int(usage.get("prompt_tokens")) or estimate_tokens(
-            json.dumps(prompt.messages(request))
-        )
+        tokens_in = _int(usage.get("prompt_tokens")) or estimate_tokens(json.dumps(messages))
         tokens_out = _int(usage.get("completion_tokens")) or estimate_tokens(raw)
         return ProviderResult(
             raw_text=raw,

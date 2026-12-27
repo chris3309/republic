@@ -17,6 +17,9 @@ in it. Nothing in the town (friendships, inequality, a famine) is scripted.
 - **Three-tier decisions**: routines, utility scoring with recorded factors,
   and model-backed cognition for unusual situations: OpenAI, a local Ollama
   model, or a deterministic mock (the default, so no paid API is needed).
+- **Conversations**: citizens talk in pairs and groups of up to five, over
+  several turns; what they say passes on facts and opinions, asks for and
+  offers food, and is remembered.
 - **Headless first**: runs from the command line; the web app is a client.
 
 Results are outputs of explicit, configurable assumptions. They are not
@@ -126,16 +129,17 @@ Measured on the development machine (4 vCPU):
 
 | Measure | Result |
 |---|---|
-| Runtime | 40–47 s over two runs (61–73 ticks per second) |
-| Events | 46,597 |
-| Transactions | 51,015 |
+| Runtime | 46–50 s over two runs (58–63 ticks per second) |
+| Events | 169,142 (103,780 conversation lines) |
+| Conversations | 16,874 |
+| Transactions | 51,842 |
 | Invariant violations | 0 |
-| Population | 100 → 93 (7 starved) |
-| Employed at day 30 | 21 (78% unemployed) |
+| Population | 100 → 99 (1 starved) |
+| Employed at day 30 | 21 (79% unemployed) |
 | Wealth Gini | 0.75 |
 | Food price at day 30 | 51 credits (started at 60) |
-| Friendships | 226 |
-| Tier 3 decisions | 2,092 (mock provider, cost 0) |
+| Friendships | 698 |
+| Tier 3 decisions | 2,024 (mock provider, cost 0) |
 
 The default economy drifts towards high unemployment and inequality, and the
 wild food runs out in the fourth week. [SIMULATION_RULES.md §7](docs/SIMULATION_RULES.md)
@@ -152,7 +156,8 @@ explains why. These are emergent results of the current rules, not targets.
   directions, memories, beliefs with provenance, personality, action history.
   Buildings show their business, staff, residents and who is inside.
 - **Events**: the live feed, filterable by the selected citizen, event type and
-  time window.
+  time window. Pick the "utterance" type (with a citizen selected) to read
+  what they said; small talk is hidden from the unfiltered feed.
 - **Economy**: population, employment, money held by citizens and businesses,
   prices and wages, food flows, Gini, needs, the wealth distribution,
   businesses and Tier 3 usage.
@@ -162,7 +167,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 71 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 80 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

@@ -1,0 +1,848 @@
+"""Conversations: several turns between two or more citizens.
+
+A conversation starts when one citizen talks to another and they accept (see
+`Simulation._talk`), or when coworkers chat on shift. Free citizens nearby may
+join, up to `max_group_size`. The whole exchange happens within the tick.
+
+Each turn, one participant speaks. The speaker picks a structured *move* the
+engine offers (greet, chat, share a fact they believe, give an opinion of
+someone absent, ask for food, offer food, leave), who it is addressed to, a
+tone, and a line of text. The lines come from a rule-based speaker (default,
+deterministic) or, for a share of conversations when a real Tier 3 provider
+is set up, from the model (`cognition/speech.py`).
+
+The engine, not the text, decides what happens:
+
+- `share` moves pass the speaker's belief to the listeners through the
+  gossip rules (provenance, hops, distortion, trust);
+- `opinion` moves shift listeners' views of the person discussed;
+- `offer_food` moves transfer one unit of food through the ledger, if the
+  giver still has it;
+- the tone of the turns between two people drives how each updates their
+  (directional) view of the other.
+
+Running a conversation has two phases. `plan` decides every turn and reads
+the world without changing it, so conversations voiced by a model can be
+planned in parallel threads; `apply` then changes the world, conversation by
+conversation and turn by turn, in a fixed order. Planning randomness comes
+from a `random.Random` seeded from the `social` stream, so it does not depend
+on thread timing.
+"""
+
+from __future__ import annotations
+
+import random
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from republic.agents.citizen import Activity, Citizen
+from republic.cognition.provider import ProviderResult
+from republic.cognition.speech import (
+    EVERYONE,
+    TONE_VALUE,
+    Move,
+    MoveKind,
+    Participant,
+    SpeechRequest,
+    Tone,
+    parse_speech,
+)
+from republic.cognition.triggers import citizen_context, sanitize
+from republic.economy.ledger import FOOD
+from republic.events.models import EventType
+from republic.memory.models import Belief, KnowledgeSource, MemoryKind
+from republic.memory.store import believe, remember
+
+if TYPE_CHECKING:
+    from republic.simulation.engine import Simulation
+
+SHAREABLE_PREFIXES = ("price:food:", "opening:", "wage:", "stock:food:", "wild_food:")
+MAX_FACT_MOVES = 3
+MAX_OPINION_MOVES = 2
+HUNGRY = 60.0
+VISIBLY_STARVING = 80.0
+
+
+@dataclass
+class Turn:
+    index: int
+    speaker_id: str
+    to_id: str | None  # None means everyone present
+    move: MoveKind
+    ref: str | None
+    tone: float
+    text: str
+    by_model: bool
+    listeners: list[str]  # who heard it (present at the time, not the speaker)
+
+
+@dataclass
+class ModelCall:
+    request: SpeechRequest
+    result: ProviderResult | Exception
+    valid: bool
+    error: str | None
+
+
+@dataclass
+class Conversation:
+    id: str
+    location_id: str | None
+    participants: list[str]
+    at_work: bool = False
+    seed: int = 0
+    model_turns: int = 0  # how many lines the model may write
+    turns: list[Turn] = field(default_factory=list)
+    calls: list[ModelCall] = field(default_factory=list)
+
+
+# -- opening and joining ----------------------------------------------------------
+
+
+def free_to_join(sim: Simulation, c: Citizen, convo: Conversation) -> bool:
+    if not c.alive or c.talked_tick == sim.clock.tick or c.id in convo.participants:
+        return False
+    if c.activity == Activity.SLEEPING or c.travel is not None:
+        return False
+    return convo.at_work or c.activity != Activity.WORKING
+
+
+def recruit(sim: Simulation, convo: Conversation) -> None:
+    """Nearby free citizens may join, drawn by extraversion and liking."""
+    cfg = sim.cfg.conversation
+    rng = sim.rng.social
+    first = sim.citizens[convo.participants[0]]
+    candidates = [
+        o for o in sim.nearby(first) if free_to_join(sim, o, convo) and sim.can_talk(first, o)
+    ]
+    for o in candidates:
+        if len(convo.participants) >= cfg.max_group_size:
+            break
+        likes = [o.relationships[p].affinity for p in convo.participants if p in o.relationships]
+        warmth = sum(likes) / len(likes) if likes else 0.0
+        chance = cfg.join_chance * (0.4 + o.personality.extraversion) * (1.0 + 0.5 * warmth)
+        if rng.random() < chance:
+            convo.participants.append(o.id)
+            o.talked_tick = sim.clock.tick
+
+
+# -- planning (reads the world, changes nothing) -------------------------------
+
+
+def _shareable(sim: Simulation, c: Citizen) -> list[Belief]:
+    tick = sim.clock.tick
+    facts = [
+        b
+        for b in c.beliefs.values()
+        if b.key.startswith(SHAREABLE_PREFIXES)
+        and tick - b.origin_tick < 2 * sim.clock.ticks_per_day
+    ]
+    facts.sort(key=lambda b: (-b.origin_tick, b.key))
+    return facts[:MAX_FACT_MOVES]
+
+
+def _opinions(c: Citizen, present: list[str]) -> list[tuple[str, float]]:
+    found = [
+        (r.target_id, r.affinity)
+        for r in c.relationships.values()
+        if r.target_id not in present and abs(r.affinity) >= 0.35 and r.familiarity >= 0.2
+    ]
+    found.sort(key=lambda t: (-abs(t[1]), t[0]))
+    return found[:MAX_OPINION_MOVES]
+
+
+def _willingness(giver: Citizen, receiver: Citizen) -> float:
+    rel = giver.relationships.get(receiver.id)
+    p = giver.personality
+    affinity = rel.affinity if rel else 0.0
+    family = 0.35 if rel is not None and rel.is_family else 0.0
+    return 0.5 * p.empathy + 0.35 * affinity + family - 0.3 * p.greed
+
+
+@dataclass
+class _Plan:
+    """Planning state for one conversation (local copies, never the world)."""
+
+    present: list[str]
+    food: dict[str, int]
+    spoken: list[str] = field(default_factory=list)
+    asked_by: dict[str, str] = field(default_factory=dict)  # requester -> asked
+    asked_already: list[str] = field(default_factory=list)
+    # Facts and people already brought up here: not worth repeating.
+    mentioned: list[str] = field(default_factory=list)
+
+
+def available_moves(sim: Simulation, c: Citizen, plan: _Plan, turn: int) -> list[Move]:
+    moves: list[Move] = []
+
+    def add(
+        kind: MoveKind, description: str, ref: str | None = None, target: str | None = None
+    ) -> None:
+        moves.append(
+            Move(
+                id=f"m{len(moves) + 1}",
+                kind=kind,
+                description=description,
+                ref=ref,
+                target_name=target,
+            )
+        )
+
+    others = [o for o in plan.present if o != c.id]
+    if c.id not in plan.spoken:
+        add(MoveKind.GREET, "Greet the others (introduce yourself to anyone new)")
+    add(MoveKind.CHAT, "Chat: small talk, how you feel, your plans, or reply to what was said")
+    for b in _shareable(sim, c):
+        if b.key in plan.mentioned:
+            continue
+        add(MoveKind.SHARE, f"Tell them {sim.describe_belief(b.key, b.value)}", ref=b.key)
+    for target_id, affinity in _opinions(c, plan.present):
+        if target_id in plan.mentioned:
+            continue
+        view = "you like them" if affinity > 0 else "you dislike them"
+        add(
+            MoveKind.OPINION,
+            f"Say what you think of {sim.name_of(target_id)} ({view})",
+            ref=target_id,
+        )
+    if c.needs.hunger >= HUNGRY and plan.food[c.id] == 0 and c.id not in plan.asked_already:
+        add(MoveKind.ASK_FOOD, "Ask for some food (you are hungry and have none)")
+    for o in others:
+        asked = plan.asked_by.get(o) == c.id
+        starving = sim.citizens[o].needs.hunger >= VISIBLY_STARVING
+        if plan.food[c.id] >= (1 if asked else 2) and (asked or starving):
+            name = sim.name_of(o)
+            add(
+                MoveKind.OFFER_FOOD,
+                f"Give {name} one portion of your food (you have {plan.food[c.id]})",
+                ref=o,
+                target=name,
+            )
+    if turn >= 1:
+        add(MoveKind.LEAVE, "Say goodbye and leave the conversation")
+    return moves
+
+
+def _next_speaker(sim: Simulation, convo: Conversation, plan: _Plan, rng: random.Random) -> Citizen:
+    if not convo.turns:
+        return sim.citizens[convo.participants[0]]
+    last = convo.turns[-1]
+    if last.to_id is not None and last.to_id in plan.present:
+        return sim.citizens[last.to_id]  # someone spoken to answers
+    options = [p for p in plan.present if p != last.speaker_id] or plan.present
+    weights = []
+    for pid in options:
+        c = sim.citizens[pid]
+        weights.append(0.3 + c.personality.extraversion + c.needs.social / 100.0)
+    return sim.citizens[rng.choices(options, weights=weights, k=1)[0]]
+
+
+def _rule_tone(c: Citizen, others: list[str], rng: random.Random) -> float:
+    p = c.personality
+    likes = [c.relationships[o].affinity for o in others if o in c.relationships]
+    affinity = sum(likes) / len(likes) if likes else 0.0
+    tone = (
+        0.12
+        + 0.35 * p.agreeableness
+        + 0.25 * affinity
+        + 0.1 * c.emotion.valence
+        - 0.3 * p.aggressiveness
+        + rng.gauss(0.0, 0.25)
+    )
+    return max(-1.0, min(1.0, tone))
+
+
+def _tone_word(tone: float) -> Tone:
+    if tone > 0.25:
+        return Tone.WARM
+    if tone > -0.2:
+        return Tone.NEUTRAL
+    if tone > -0.5:
+        return Tone.COLD
+    return Tone.HOSTILE
+
+
+def _rule_turn(
+    sim: Simulation,
+    convo: Conversation,
+    plan: _Plan,
+    speaker: Citizen,
+    moves: list[Move],
+    rng: random.Random,
+) -> tuple[Move, str | None, float]:
+    """The rule-based speaker: weighted choice among the offered moves."""
+    p = speaker.personality
+    turn = len(convo.turns)
+    others = [o for o in plan.present if o != speaker.id]
+    strangers = [o for o in others if o not in speaker.relationships]
+    weights: list[float] = []
+    for m in moves:
+        if m.kind == MoveKind.GREET:
+            w = 8.0 if strangers else 0.6
+        elif m.kind == MoveKind.CHAT:
+            w = 1.0
+        elif m.kind == MoveKind.SHARE:
+            n_facts = sum(1 for x in moves if x.kind == MoveKind.SHARE)
+            w = (0.3 + 0.4 * p.extraversion) / n_facts * 1.2
+        elif m.kind == MoveKind.OPINION:
+            w = 0.15 * (0.5 + p.extraversion)
+        elif m.kind == MoveKind.ASK_FOOD:
+            w = 4.0
+        elif m.kind == MoveKind.OFFER_FOOD:
+            receiver = sim.citizens[m.ref or ""]
+            w = 3.0 * max(0.0, _willingness(speaker, receiver))
+        else:  # LEAVE
+            w = max(0.0, 0.2 * turn * (1.3 - p.extraversion))
+            if speaker.needs.social < 15:
+                w += 0.4
+        weights.append(w)
+    move = rng.choices(moves, weights=weights, k=1)[0]
+    tone = _rule_tone(speaker, others, rng)
+    if move.kind == MoveKind.OFFER_FOOD:
+        to: str | None = move.ref
+    elif move.kind == MoveKind.ASK_FOOD:
+        to = max(
+            others,
+            key=lambda o: (
+                speaker.relationships[o].affinity if o in speaker.relationships else 0.0,
+                o,
+            ),
+        )
+    elif convo.turns and convo.turns[-1].to_id == speaker.id:
+        to = convo.turns[-1].speaker_id  # answer whoever spoke to you
+    else:
+        to = others[0] if len(others) == 1 else None
+    return move, to, tone
+
+
+def _rule_text(
+    sim: Simulation,
+    speaker: Citizen,
+    move: Move,
+    to: str | None,
+    tone: float,
+    plan: _Plan,
+    rng: random.Random,
+) -> str:
+    to_name = sim.citizens[to].first_name if to else "everyone"
+    word = _tone_word(tone)
+    if move.kind == MoveKind.GREET:
+        if any(o not in speaker.relationships for o in plan.present if o != speaker.id):
+            return f"Hello, I'm {speaker.first_name}."
+        return rng.choice([f"Hi {to_name}.", "Good to see you.", "Hello again."])
+    if move.kind == MoveKind.SHARE:
+        belief = speaker.beliefs.get(move.ref or "")
+        value = belief.value if belief else "?"
+        fact = sim.describe_belief(move.ref or "", value).removeprefix("that ")
+        return rng.choice([f"I heard {fact}.", f"Did you know {fact}?", f"Word is {fact}."])
+    if move.kind == MoveKind.OPINION:
+        name = sim.name_of(move.ref or "")
+        rel = speaker.relationships.get(move.ref or "")
+        if rel is not None and rel.affinity > 0:
+            return rng.choice([f"{name} is a good person.", f"I like {name}."])
+        return rng.choice([f"I don't trust {name}.", f"{name} is trouble."])
+    if move.kind == MoveKind.ASK_FOOD:
+        return f"{to_name}, I haven't eaten. Could you spare some food?"
+    if move.kind == MoveKind.OFFER_FOOD:
+        return f"Here, {to_name}, take some of my food."
+    if move.kind == MoveKind.LEAVE:
+        return "I'm done here." if word == Tone.HOSTILE else "I should get going."
+    # CHAT
+    if to is not None and plan.asked_by.get(to) == speaker.id:
+        return "Sorry, I can't spare any."
+    lines = {
+        Tone.WARM: [
+            "It's good to talk to you.",
+            "What a day. How are you keeping?",
+            "I'm glad we ran into each other.",
+        ],
+        Tone.NEUTRAL: ["Busy day.", "How are things?", "Not much new with me."],
+        Tone.COLD: ["I don't have long.", "Hm. If you say so.", "Let's keep this short."],
+        Tone.HOSTILE: ["You again?", "I've had enough of you.", "Mind your own business."],
+    }
+    return rng.choice(lines[word])
+
+
+def _model_turn(
+    sim: Simulation,
+    convo: Conversation,
+    plan: _Plan,
+    speaker: Citizen,
+    moves: list[Move],
+) -> tuple[Move, str | None, float, str] | None:
+    """Ask the provider for this line. None means fall back to the rules."""
+    others = [o for o in plan.present if o != speaker.id]
+    participants = []
+    for o in others:
+        rel = speaker.relationships.get(o)
+        participants.append(
+            Participant(
+                name=sim.name_of(o),
+                relationship=rel.label if rel else "stranger",
+                affinity=round(rel.affinity, 2) if rel else 0.0,
+                trust=round(rel.trust, 2) if rel else 0.5,
+            )
+        )
+    transcript = []
+    for t in convo.turns:
+        to = f" (to {sim.name_of(t.to_id)})" if t.to_id else ""
+        transcript.append(f"{sim.name_of(t.speaker_id)}{to}: {t.text}")
+    tags = ["conversation", *others]
+    request = SpeechRequest(
+        citizen_id=speaker.id,
+        tick=sim.clock.tick,
+        trigger=f"speech:{convo.id}:{len(convo.turns)}",
+        place=sim.locations[convo.location_id].name if convo.location_id else "outdoors",
+        context=citizen_context(sim, speaker, tags=tags),
+        participants=participants,
+        transcript=transcript[-12:],
+        turn=len(convo.turns),
+        max_turns=max_turns(sim, convo),
+        moves=moves,
+    )
+    speak = getattr(sim.cognition.provider, "speak", None)
+    try:
+        if speak is None:
+            raise LookupError("provider cannot speak")
+        result: ProviderResult = speak(request)
+    except Exception as exc:  # any provider failure means: use the rules
+        convo.calls.append(
+            ModelCall(request=request, result=exc, valid=False, error=str(exc)[:200])
+        )
+        return None
+    try:
+        response = parse_speech(result.raw_text)
+    except ValueError as exc:
+        convo.calls.append(
+            ModelCall(request=request, result=result, valid=False, error=str(exc)[:200])
+        )
+        return None
+    move = next((m for m in moves if m.id == response.move), None)
+    names = {sim.name_of(o): o for o in others}
+    error = None
+    if move is None:
+        error = f"move {response.move!r} was not offered"
+    elif response.to != EVERYONE and response.to not in names:
+        error = f"{response.to!r} is not in the conversation"
+    if error is not None or move is None:
+        convo.calls.append(ModelCall(request=request, result=result, valid=False, error=error))
+        return None
+    convo.calls.append(ModelCall(request=request, result=result, valid=True, error=None))
+    if move.kind == MoveKind.OFFER_FOOD:
+        to_id: str | None = move.ref
+    elif response.to == EVERYONE:
+        to_id = others[0] if len(others) == 1 else None
+    else:
+        to_id = names[response.to]
+    text = sanitize(response.text, 280) or "..."
+    return move, to_id, TONE_VALUE[response.tone], text
+
+
+def max_turns(sim: Simulation, convo: Conversation) -> int:
+    cfg = sim.cfg.conversation
+    extra = max(0, len(convo.participants) - 2) * cfg.turns_per_extra_member
+    return cfg.max_turns + extra
+
+
+def plan(sim: Simulation, convo: Conversation) -> None:
+    """Decide every turn. Reads the world; writes only to `convo`."""
+    rng = random.Random(convo.seed)
+    state = _Plan(
+        present=list(convo.participants),
+        food={p: sim.citizens[p].food for p in convo.participants},
+    )
+    model_left = convo.model_turns
+    for _ in range(max_turns(sim, convo)):
+        if len(state.present) < 2:
+            break
+        speaker = _next_speaker(sim, convo, state, rng)
+        moves = available_moves(sim, speaker, state, len(convo.turns))
+        voiced = None
+        if model_left > 0:
+            model_left -= 1
+            voiced = _model_turn(sim, convo, state, speaker, moves)
+        if voiced is not None:
+            move, to_id, tone, text = voiced
+            by_model = True
+        else:
+            move, to_id, tone = _rule_turn(sim, convo, state, speaker, moves, rng)
+            text = _rule_text(sim, speaker, move, to_id, tone, state, rng)
+            by_model = False
+        # Everyone still in the conversation hears the line, even if it is
+        # addressed to one person.
+        listeners = [p for p in state.present if p != speaker.id]
+        convo.turns.append(
+            Turn(
+                index=len(convo.turns),
+                speaker_id=speaker.id,
+                to_id=to_id,
+                move=move.kind,
+                ref=move.ref,
+                tone=tone,
+                text=text,
+                by_model=by_model,
+                listeners=listeners,
+            )
+        )
+        if speaker.id not in state.spoken:
+            state.spoken.append(speaker.id)
+        if move.kind in (MoveKind.SHARE, MoveKind.OPINION) and move.ref:
+            state.mentioned.append(move.ref)
+        if move.kind == MoveKind.ASK_FOOD and to_id is not None:
+            state.asked_by[speaker.id] = to_id
+            state.asked_already.append(speaker.id)
+        elif move.kind == MoveKind.OFFER_FOOD and move.ref is not None:
+            state.food[speaker.id] -= 1
+            state.food[move.ref] += 1
+            state.asked_by.pop(move.ref, None)
+        elif move.kind == MoveKind.LEAVE:
+            state.present.remove(speaker.id)
+
+
+# -- applying (changes the world, in a fixed order) --------------------------------
+
+
+def apply(sim: Simulation, convo: Conversation) -> None:
+    tick = sim.clock.tick
+    for call in convo.calls:
+        sim.cognition.record_speech(call.request, call.result, call.valid, call.error)
+    names = {p: sim.name_of(p) for p in convo.participants}
+    for t in convo.turns:
+        to = f" to {names[t.to_id]}" if t.to_id else ""
+        sim.emit(
+            EventType.UTTERANCE,
+            f'{names[t.speaker_id]}{to}: "{t.text}"',
+            [t.speaker_id, *([t.to_id] if t.to_id else [])],
+            convo.location_id,
+            data={
+                "conversation": convo.id,
+                "turn": t.index,
+                "move": t.move.value,
+                "tone": _tone_word(t.tone).value,
+                "by_model": t.by_model,
+            },
+            # Small talk is hidden from the feed by default (below 0.2); lines
+            # that carry information, requests or a model's words are shown.
+            importance=(
+                0.35
+                if t.move not in (MoveKind.CHAT, MoveKind.GREET, MoveKind.LEAVE)
+                else 0.3
+                if t.by_model
+                else 0.15
+            ),
+        )
+        speaker = sim.citizens[t.speaker_id]
+        if t.move == MoveKind.SHARE and t.ref:
+            for listener in t.listeners:
+                share_fact(sim, speaker, sim.citizens[listener], t.ref)
+        elif t.move == MoveKind.OPINION and t.ref:
+            for listener in t.listeners:
+                share_opinion(sim, speaker, sim.citizens[listener], t.ref)
+        elif t.move == MoveKind.OFFER_FOOD and t.ref:
+            give_food(sim, speaker, sim.citizens[t.ref])
+    _settle(sim, convo, tick)
+
+
+def _pair_tone(convo: Conversation, me: str, other: str) -> float | None:
+    tones = [
+        t.tone
+        for t in convo.turns
+        if (t.speaker_id == other and me in t.listeners and t.to_id in (me, None))
+        or (t.speaker_id == me and other in t.listeners and t.to_id in (other, None))
+    ]
+    return sum(tones) / len(tones) if tones else None
+
+
+def _settle(sim: Simulation, convo: Conversation, tick: int) -> None:
+    """Relationships, needs, mood, memories and the summary event."""
+    relief = sim.cfg.social.conversation_social_relief
+    people = [sim.citizens[p] for p in convo.participants]
+    overall = sum(t.tone for t in convo.turns) / len(convo.turns) if convo.turns else 0.0
+    first_meetings: list[tuple[str, str]] = []
+    for i, a in enumerate(people):
+        for b in people[i + 1 :]:
+            ra, rb = a.relationships.get(b.id), b.relationships.get(a.id)
+            if (ra is None or ra.familiarity == 0.0) and (rb is None or rb.familiarity == 0.0):
+                first_meetings.append((a.id, b.id))
+
+    # Each person builds about as much tie as in a one-to-one talk, spread
+    # over everyone present.
+    group_weight = 1.0 / (len(people) - 1)
+    noise = sim.rng.social
+    for me in people:
+        heard = [
+            q for o in people if o.id != me.id if (q := _pair_tone(convo, me.id, o.id)) is not None
+        ]
+        mine = sum(heard) / len(heard) if heard else overall
+        took_part = any(t.speaker_id == me.id or t.to_id == me.id for t in convo.turns)
+        me.needs.social = max(
+            0.0,
+            me.needs.social - relief * (0.6 + 0.4 * max(mine, 0.0)) * (1.0 if took_part else 0.7),
+        )
+        me.emotion.valence = max(-1.0, min(1.0, me.emotion.valence + 0.08 * mine))
+        me.talked_tick = tick
+        me.last_conversation_tick = tick
+        me.activity = Activity.WORKING if convo.at_work else Activity.TALKING
+        for other in people:
+            if other.id == me.id:
+                continue
+            q = _pair_tone(convo, me.id, other.id)
+            # Ties form more slowly in a crowd, and more slowly still with
+            # someone you never spoke to directly.
+            weight = (1.0 if q is not None else 0.4) * group_weight
+            # How the exchange *felt* to me, beyond the average tone of the lines.
+            q = (overall if q is None else q) + noise.gauss(0.0, 0.18)
+            q = max(-1.0, min(1.0, q))
+            rel = me.relationship(other.id)
+            rel.familiarity = min(1.0, rel.familiarity + 0.08 * weight * (1.0 - rel.familiarity))
+            agree = me.personality.agreeableness
+            rel.affinity = max(
+                -1.0, min(1.0, rel.affinity + 0.12 * weight * q * (0.5 + 0.5 * agree))
+            )
+            rel.trust = max(
+                0.0, min(1.0, rel.trust + 0.04 * weight * q * (0.5 + me.personality.empathy))
+            )
+            rel.interactions += 1
+            rel.last_interaction_tick = tick
+            if other.location_id is not None:
+                believe(
+                    me,
+                    f"whereabouts:{other.id}",
+                    other.location_id,
+                    KnowledgeSource.OBSERVATION,
+                    tick,
+                )
+
+    tone = (
+        "a friendly chat"
+        if overall > 0.25
+        else "a polite talk"
+        if overall > -0.2
+        else "an argument"
+    )
+    names = [p.name for p in people]
+    for a_id, b_id in first_meetings:
+        sim.emit(
+            EventType.INTRODUCED,
+            f"{sim.name_of(a_id)} and {sim.name_of(b_id)} met for the first time.",
+            [a_id, b_id],
+            convo.location_id,
+            data={"conversation": convo.id},
+            importance=0.45,
+        )
+    who = (
+        names[0] + " and " + names[1]
+        if len(names) == 2
+        else ", ".join(names[:-1]) + " and " + names[-1]
+    )
+    ev = sim.emit(
+        EventType.CONVERSATION,
+        f"{who} had {tone} ({len(convo.turns)} lines).",
+        [p.id for p in people],
+        convo.location_id,
+        data={
+            "conversation": convo.id,
+            "quality": round(overall, 3),
+            "turns": len(convo.turns),
+            "size": len(people),
+            "by_model": sum(1 for t in convo.turns if t.by_model),
+        },
+        importance=0.25 if overall > -0.2 and len(people) == 2 else 0.45,
+    )
+    met = {x for pair in first_meetings for x in pair}
+    for me in people:
+        others = [o for o in people if o.id != me.id]
+        other_names = (
+            " and ".join(o.name for o in others) if len(others) < 3 else f"{len(others)} people"
+        )
+        line = _notable_line(convo, me.id)
+        quote = f' {sim.name_of(line.speaker_id)} said: "{line.text[:120]}"' if line else ""
+        pair_q = _pair_tone(convo, me.id, others[0].id) if len(others) == 1 else overall
+        q = overall if pair_q is None else pair_q
+        remember(
+            me,
+            tick,
+            MemoryKind.CONVERSATION,
+            f"Talked with {other_names} ({_tone_word(q).value}).{quote}",
+            min(1.0, 0.2 + 0.4 * abs(q) + (0.2 if me.id in met else 0.0) + 0.1 * (len(people) > 2)),
+            q * 0.6,
+            KnowledgeSource.EXPERIENCE,
+            event_seq=ev.seq,
+            others=[o.id for o in others],
+            tags=["conversation", *[o.id for o in others]],
+            capacity=sim.cfg.memory.capacity,
+        )
+
+
+def _notable_line(convo: Conversation, me: str) -> Turn | None:
+    rank = {
+        MoveKind.OFFER_FOOD: 5,
+        MoveKind.ASK_FOOD: 4,
+        MoveKind.SHARE: 3,
+        MoveKind.OPINION: 3,
+        MoveKind.CHAT: 1,
+    }
+    heard = [t for t in convo.turns if t.speaker_id != me and me in t.listeners and t.move in rank]
+    if not heard:
+        return None
+    return max(heard, key=lambda t: (rank[t.move] + abs(t.tone), -t.index))
+
+
+# -- move effects ------------------------------------------------------------------
+
+
+def share_fact(sim: Simulation, speaker: Citizen, listener: Citizen, key: str) -> None:
+    fact = speaker.beliefs.get(key)
+    if fact is None:
+        return
+    rng = sim.rng.social
+    tick = sim.clock.tick
+    trust = listener.relationship(speaker.id).trust
+    value = fact.value
+    distorted = False
+    if isinstance(value, int) and not isinstance(value, bool) and value > 2:
+        chance = sim.cfg.social.gossip_distortion * (1.0 - listener.personality.conscientiousness)
+        if rng.random() < chance:
+            value = max(0, round(value * rng.uniform(0.85, 1.15)))
+            distorted = value != fact.value
+    changed = believe(
+        listener,
+        fact.key,
+        value,
+        KnowledgeSource.HEARSAY,
+        tick,
+        confidence=fact.confidence * 0.85 * (0.5 + 0.5 * trust),
+        source_citizen_id=speaker.id,
+        origin_tick=fact.origin_tick,
+        hops=fact.hops + 1,
+    )
+    if changed:
+        sim.emit(
+            EventType.GOSSIP,
+            f"{speaker.name} told {listener.name} {sim.describe_belief(fact.key, value)}.",
+            [speaker.id, listener.id],
+            speaker.location_id,
+            data={
+                "kind": "fact",
+                "key": fact.key,
+                "value": value if not isinstance(value, float) else round(value, 2),
+                "hops": fact.hops + 1,
+                "distorted": distorted,
+            },
+            importance=0.3,
+        )
+
+
+def share_opinion(sim: Simulation, speaker: Citizen, listener: Citizen, about_id: str) -> None:
+    about = speaker.relationships.get(about_id)
+    if about is None or about_id == listener.id:
+        return
+    tick = sim.clock.tick
+    trust = listener.relationship(speaker.id).trust
+    listener_rel = listener.relationship(about_id)
+    shift = 0.1 * about.affinity * trust
+    listener_rel.affinity = max(-1.0, min(1.0, listener_rel.affinity + shift))
+    third = sim.name_of(about_id)
+    view = "well" if about.affinity > 0 else "badly"
+    ev = sim.emit(
+        EventType.GOSSIP,
+        f"{speaker.name} spoke {view} of {third} to {listener.name}.",
+        [speaker.id, listener.id, about_id],
+        speaker.location_id,
+        data={"kind": "opinion", "about": about_id, "shift": round(shift, 3)},
+        importance=0.3,
+    )
+    remember(
+        listener,
+        tick,
+        MemoryKind.SOCIAL,
+        f"{speaker.name} spoke {view} of {third}.",
+        0.3,
+        0.1 * about.affinity,
+        KnowledgeSource.HEARSAY,
+        event_seq=ev.seq,
+        others=[speaker.id, about_id],
+        tags=["gossip", about_id],
+        source_citizen_id=speaker.id,
+        confidence=trust,
+        capacity=sim.cfg.memory.capacity,
+    )
+
+
+def give_food(sim: Simulation, giver: Citizen, receiver: Citizen) -> None:
+    """Validated against the real inventory: words alone cannot move food."""
+    if giver.food < 1 or not receiver.alive:
+        return
+    sim.ledger.move_resource(giver.id, receiver.id, FOOD, 1, "gift")
+    tick = sim.clock.tick
+    receiver_rel = receiver.relationship(giver.id)
+    receiver_rel.affinity = min(1.0, receiver_rel.affinity + 0.15)
+    receiver_rel.trust = min(1.0, receiver_rel.trust + 0.1)
+    giver.needs.purpose = min(100.0, giver.needs.purpose + 3.0)
+    ev = sim.emit(
+        EventType.FOOD_SHARED,
+        f"{giver.name} gave {receiver.name} some food.",
+        [giver.id, receiver.id],
+        giver.location_id,
+        data={"quantity": 1},
+        importance=0.6,
+    )
+    remember(
+        receiver,
+        tick,
+        MemoryKind.SOCIAL,
+        f"{giver.name} gave me food when I was hungry.",
+        0.7,
+        0.7,
+        KnowledgeSource.EXPERIENCE,
+        event_seq=ev.seq,
+        others=[giver.id],
+        tags=["food", "kindness", giver.id],
+        capacity=sim.cfg.memory.capacity,
+    )
+    remember(
+        giver,
+        tick,
+        MemoryKind.ACHIEVEMENT,
+        f"I shared food with {receiver.name}.",
+        0.45,
+        0.4,
+        KnowledgeSource.EXPERIENCE,
+        event_seq=ev.seq,
+        others=[receiver.id],
+        tags=["food", "kindness", receiver.id],
+        capacity=sim.cfg.memory.capacity,
+    )
+
+
+# -- the tick's conversations --------------------------------------------------------
+
+
+def run_all(sim: Simulation, convos: list[Conversation]) -> None:
+    """Recruit, plan (model-voiced ones in parallel) and apply in order."""
+    if not convos:
+        return
+    cfg = sim.cfg.conversation
+    service = sim.cognition
+    can_voice = sim.cfg.cognition.enabled and service.speaks()
+    allotted = 0
+    for convo in convos:
+        recruit(sim, convo)
+        convo.seed = sim.rng.social.getrandbits(64)
+        if can_voice and sim.rng.social.random() < cfg.model_share:
+            room = service.speech_room(cfg.model_turns_per_day, allotted)
+            convo.model_turns = min(max_turns(sim, convo), room)
+            allotted += convo.model_turns
+    voiced = [c for c in convos if c.model_turns > 0]
+    for convo in convos:
+        if convo.model_turns == 0:
+            plan(sim, convo)
+    if len(voiced) > 1 and sim.cfg.cognition.max_concurrency > 1:
+        with ThreadPoolExecutor(max_workers=sim.cfg.cognition.max_concurrency) as pool:
+            list(pool.map(lambda c: plan(sim, c), voiced))
+    else:
+        for convo in voiced:
+            plan(sim, convo)
+    for convo in convos:
+        apply(sim, convo)

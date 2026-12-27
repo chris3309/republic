@@ -95,8 +95,3 @@ def strip_code_fence(text: str) -> str:
     text = text.strip()
     match = _FENCE.match(text)
     return match.group(1) if match else text
-
-
-def request_seed(request: CognitionRequest) -> int:
-    """A stable per-request seed, for providers that accept one (Ollama)."""
-    return int(request.request_hash()[:8], 16)

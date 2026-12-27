@@ -113,6 +113,35 @@ truncated to 300 characters, and it is stored for display only. Any failure
 (bad JSON, unknown action, exception, timeout) is recorded and the citizen
 falls back to Tier 2.
 
+### Conversation lines
+
+Conversations (SIMULATION_RULES.md §5) use the same providers for their
+*lines*. With the mock provider, a deterministic rule-based speaker writes
+every line. With a real provider, `conversation.model_share` (25%) of
+conversations are voiced by the model, up to `model_turns_per_day` (120) lines
+a day, within the same money caps.
+
+For each line the model gets a `SpeechRequest` (`cognition/speech.py`): the
+speaker's own context, the others present as the speaker sees them (name,
+relationship label, affinity, trust), the place, what has been said so far in
+this conversation (last 12 lines), and the moves the engine offers. It answers
+`{"move", "to", "tone", "text"}` under a JSON schema whose `move` and `to` are
+enums of the offered ids and the names present. The engine rejects anything
+else (an unoffered move, an absent addressee) and that line falls back to the
+rule-based speaker. The text is sanitised (control characters removed, 280
+characters) and is only shown and remembered: what changes the world is the
+move, applied by the engine (facts pass on through the gossip rules, food
+moves through the ledger only if the giver has it).
+
+A conversation is planned first and applied afterwards. Planning reads the
+world without changing it, so model-voiced conversations of the same tick are
+planned in parallel (`max_concurrency`), each with its own `random.Random`
+seeded from the `social` stream. Applying, including recording every model
+call, happens in a fixed order, so the result does not depend on which call
+finished first. Each line's call is recorded under the key
+`speech:<conversation id>:<turn>`, so `ReplayCognitionProvider` replays
+conversations too.
+
 ### Providers
 
 - `MockCognitionProvider` (default): deterministic rules over the request,
