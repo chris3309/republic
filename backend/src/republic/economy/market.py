@@ -484,7 +484,21 @@ def _adjust_wage(sim: Simulation, biz: Business) -> None:
         )
 
 
+def expected_output(sim: Simulation, biz: Business) -> float:
+    """Units per day the current staff would produce at their skill levels."""
+    cfg = sim.cfg.economy
+    rate = {
+        BusinessKind.FARM: cfg.farm_food_per_worker_tick,
+        BusinessKind.WORKSHOP: cfg.workshop_raw_per_worker_tick,
+    }.get(biz.business_kind, 0.0)
+    ticks = biz.shift_ticks(sim.clock.tick_minutes)
+    return sum(
+        sim.cfg.scale(rate) * skill_factor(sim.citizens[cid], biz) * ticks for cid in biz.member_ids
+    )
+
+
 def _staffing(sim: Simulation, biz: Business) -> None:
+    """Hiring and layoffs. Producers staff to match demand; shops to match sales."""
     tm = sim.clock.tick_minutes
     employees = len(biz.member_ids)
     y = biz.yesterday
@@ -492,25 +506,28 @@ def _staffing(sim: Simulation, biz: Business) -> None:
         newest = sim.citizens[biz.member_ids[-1]]
         separate(sim, newest, biz, EventType.LAID_OFF, "cash_shortfall")
         employees -= 1
-    overstocked = biz.business_kind != BusinessKind.GROCERY and biz.inventory.get(
-        biz.product, 0
-    ) > 3 * _target_stock(sim, biz)
-    if overstocked and employees > 1:
-        for _ in range(max(1, employees // 4)):
-            newest = sim.citizens[biz.member_ids[-1]]
-            separate(sim, newest, biz, EventType.LAID_OFF, "overstocked")
-            employees -= 1
+
+    stock = biz.inventory.get(biz.product, 0)
+    target = _target_stock(sim, biz)
+    if biz.business_kind == BusinessKind.GROCERY:
+        needed = employees < 2 or biz.demand_ema > 40 * employees
+        stocked_up = False
+    else:
+        output = expected_output(sim, biz)
+        needed = (output < biz.demand_ema * 1.05 and stock < 1.5 * target) or stock < 0.5 * target
+        stocked_up = stock > 2 * target
+        if stock > 3 * target and output > biz.demand_ema and employees > 1:
+            for _ in range(max(1, employees // 4)):
+                newest = sim.citizens[biz.member_ids[-1]]
+                separate(sim, newest, biz, EventType.LAID_OFF, "overstocked")
+                employees -= 1
+
     before = biz.open_positions
     with_one_more = biz.runway_days(tm, extra_employees=1)
-    stocked_up = biz.business_kind != BusinessKind.GROCERY and biz.inventory.get(
-        biz.product, 0
-    ) > 2 * _target_stock(sim, biz)
-    if stocked_up:
-        biz.open_positions = 0
-    elif employees < biz.max_employees and with_one_more >= 5:
-        biz.open_positions = min(biz.max_employees - employees, 1 + int(with_one_more // 15))
-    elif employees == 0 and biz.balance >= biz.wage_per_tick * biz.shift_ticks(tm) * 3:
+    if employees == 0 and biz.balance >= biz.wage_per_tick * biz.shift_ticks(tm) * 3:
         biz.open_positions = 1
+    elif not stocked_up and needed and employees < biz.max_employees and with_one_more >= 5:
+        biz.open_positions = min(biz.max_employees - employees, 1 + int(with_one_more // 15))
     else:
         biz.open_positions = 0
     if biz.open_positions > before:

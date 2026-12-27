@@ -1,0 +1,173 @@
+"""Build API views from engine state. Read-only: never mutates the simulation."""
+
+from __future__ import annotations
+
+from republic.agents.citizen import Citizen
+from republic.api.schemas import (
+    BusinessView,
+    CitizenDetail,
+    CitizenIdentity,
+    CitizenView,
+    GraphEdge,
+    GraphNode,
+    RelationshipGraph,
+    RelationshipView,
+    SimulationSummary,
+    WorldView,
+)
+from republic.simulation.engine import Simulation
+
+PATH_PREVIEW = 16
+
+
+def summary(
+    sim: Simulation, running: bool, speed: float, parent_id: str | None
+) -> SimulationSummary:
+    return SimulationSummary(
+        id=sim.state.simulation_id,
+        name=sim.cfg.name,
+        seed=sim.cfg.seed,
+        population=len(sim.alive),
+        tick=sim.clock.tick,
+        time=sim.clock.now.isoformat(),
+        day=sim.clock.day,
+        running=running,
+        speed=speed,
+        tick_minutes=sim.clock.tick_minutes,
+        parent_id=parent_id,
+    )
+
+
+def citizen_view(c: Citizen) -> CitizenView:
+    return CitizenView(
+        id=c.id,
+        x=c.position[0],
+        y=c.position[1],
+        activity=c.activity.value,
+        location_id=c.location_id,
+        path=list(c.travel.path[:PATH_PREVIEW]) if c.travel else [],
+        hunger=round(c.needs.hunger, 1),
+        energy=round(c.needs.energy, 1),
+        social=round(c.needs.social, 1),
+        health=round(c.needs.health, 1),
+        balance=c.balance,
+        food=c.food,
+        employer_id=c.employer_id,
+        alive=c.alive,
+        intention=c.intention.kind.value if c.intention else None,
+    )
+
+
+def identity(c: Citizen) -> CitizenIdentity:
+    return CitizenIdentity(
+        id=c.id,
+        first_name=c.first_name,
+        last_name=c.last_name,
+        age=c.age,
+        home_id=c.home_id,
+        appearance=c.appearance,
+    )
+
+
+def business_views(sim: Simulation) -> list[BusinessView]:
+    return [
+        BusinessView(
+            id=b.id,
+            name=b.name,
+            kind=b.business_kind.value,
+            location_id=b.location_id,
+            balance=b.balance,
+            price=b.price,
+            product=b.product,
+            wage_per_tick=b.wage_per_tick,
+            employees=len(b.member_ids),
+            max_employees=b.max_employees,
+            open_positions=b.open_positions,
+            stock=dict(b.inventory),
+            shift_start_minute=b.shift_start_minute,
+            shift_end_minute=b.shift_end_minute,
+            staffed=sim.is_staffed(b),
+        )
+        for b in sim.state.businesses
+    ]
+
+
+def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
+    grid = sim.state.town.grid
+    return WorldView(
+        simulation=sim_summary,
+        width=grid.width,
+        height=grid.height,
+        rows=grid.rows,
+        locations=sim.state.town.locations,
+        identities=[identity(c) for c in sim.state.citizens],
+        citizens=[citizen_view(c) for c in sim.state.citizens],
+        businesses=business_views(sim),
+        metrics=sim.metrics,
+    )
+
+
+def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
+    employer = sim.businesses.get(c.employer_id) if c.employer_id else None
+    rels = []
+    for rel in sorted(
+        c.relationships.values(), key=lambda r: (-r.familiarity, -r.affinity, r.target_id)
+    ):
+        other = sim.citizens.get(rel.target_id)
+        back = other.relationships.get(c.id) if other else None
+        rels.append(
+            RelationshipView(
+                target_id=rel.target_id,
+                name=sim.name_of(rel.target_id),
+                label=rel.label,
+                familiarity=round(rel.familiarity, 3),
+                affinity=round(rel.affinity, 3),
+                trust=round(rel.trust, 3),
+                their_affinity=round(back.affinity, 3) if back else None,
+                interactions=rel.interactions,
+            )
+        )
+    return CitizenDetail(
+        identity=identity(c),
+        biography=c.biography,
+        occupation=employer.name if employer else "Unemployed",
+        view=citizen_view(c),
+        location_name=sim.locations[c.location_id].name if c.location_id else None,
+        personality=c.personality,
+        needs=c.needs,
+        emotion=c.emotion,
+        balance=c.balance,
+        inventory=dict(c.inventory),
+        income_today=c.income_today,
+        income_yesterday=c.income_yesterday,
+        spent_today=c.spent_today,
+        skills=c.skills,
+        days_employed=c.days_employed,
+        days_unemployed=c.days_unemployed,
+        goals=c.goals,
+        intention=c.intention.kind.value if c.intention else None,
+        relationships=rels[:40],
+        memories=sorted(c.memories, key=lambda m: (-m.tick, m.id))[:30],
+        beliefs=sorted(c.beliefs.values(), key=lambda b: (-b.learned_tick, b.key))[:30],
+        decisions=list(reversed(c.recent_decisions)),
+        actions=list(reversed(c.action_history)),
+        reputation=c.reputation,
+        died_tick=c.died_tick,
+    )
+
+
+def relationship_graph(sim: Simulation, min_familiarity: float = 0.15) -> RelationshipGraph:
+    nodes = [GraphNode(id=c.id, name=c.name, alive=c.alive) for c in sim.state.citizens]
+    edges = [
+        GraphEdge(
+            source=c.id,
+            target=rel.target_id,
+            affinity=round(rel.affinity, 3),
+            familiarity=round(rel.familiarity, 3),
+            label=rel.label,
+        )
+        for c in sim.state.citizens
+        for rel in c.relationships.values()
+        if rel.familiarity >= min_familiarity
+    ]
+    return RelationshipGraph(nodes=nodes, edges=edges)

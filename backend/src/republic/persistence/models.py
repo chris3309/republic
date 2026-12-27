@@ -1,0 +1,123 @@
+"""Database tables (SQLAlchemy 2.0 typed ORM).
+
+Python notes: `Mapped[int]` annotations declare columns, much like TypeORM
+entity fields. `JSON().with_variant(JSONB, "postgresql")` stores JSON as JSONB
+on PostgreSQL and as text on SQLite.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import JSON, BigInteger, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+JsonType = JSON().with_variant(JSONB(), "postgresql")
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class SimulationRow(Base):
+    __tablename__ = "simulations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    seed: Mapped[int] = mapped_column(BigInteger)
+    config: Mapped[dict[str, Any]] = mapped_column(JsonType)
+    status: Mapped[str] = mapped_column(String(20), default="paused")
+    speed: Mapped[float] = mapped_column(Float, default=1.0)
+    current_tick: Mapped[int] = mapped_column(Integer, default=0)
+    parent_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    parent_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class SnapshotRow(Base):
+    __tablename__ = "snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    simulation_id: Mapped[str] = mapped_column(ForeignKey("simulations.id", ondelete="CASCADE"))
+    tick: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(100), default="auto")
+    state: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (Index("ix_snapshots_sim_tick", "simulation_id", "tick"),)
+
+
+class EventRow(Base):
+    __tablename__ = "events"
+
+    simulation_id: Mapped[str] = mapped_column(
+        ForeignKey("simulations.id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tick: Mapped[int] = mapped_column(Integer)
+    type: Mapped[str] = mapped_column(String(40))
+    category: Mapped[str] = mapped_column(String(20))
+    importance: Mapped[float] = mapped_column(Float)
+    message: Mapped[str] = mapped_column(Text)
+    actor_ids: Mapped[list[str]] = mapped_column(JsonType)
+    location_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JsonType)
+
+    __table_args__ = (
+        Index("ix_events_sim_tick", "simulation_id", "tick"),
+        Index("ix_events_sim_type", "simulation_id", "type"),
+    )
+
+
+class TransactionRow(Base):
+    __tablename__ = "transactions"
+
+    simulation_id: Mapped[str] = mapped_column(
+        ForeignKey("simulations.id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tick: Mapped[int] = mapped_column(Integer)
+    resource: Mapped[str] = mapped_column(String(30))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    from_id: Mapped[str] = mapped_column(String(64))
+    to_id: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(String(40))
+
+    __table_args__ = (Index("ix_tx_sim_tick", "simulation_id", "tick"),)
+
+
+class MetricRow(Base):
+    __tablename__ = "metrics"
+
+    simulation_id: Mapped[str] = mapped_column(
+        ForeignKey("simulations.id", ondelete="CASCADE"), primary_key=True
+    )
+    tick: Mapped[int] = mapped_column(Integer, primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JsonType)
+
+
+class CognitionRow(Base):
+    __tablename__ = "cognition_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    simulation_id: Mapped[str] = mapped_column(ForeignKey("simulations.id", ondelete="CASCADE"))
+    tick: Mapped[int] = mapped_column(Integer)
+    citizen_id: Mapped[str] = mapped_column(String(36))
+    trigger: Mapped[str] = mapped_column(String(40))
+    request_hash: Mapped[str] = mapped_column(String(40))
+    provider: Mapped[str] = mapped_column(String(40))
+    raw_text: Mapped[str] = mapped_column(Text)
+    tokens_in: Mapped[int] = mapped_column(Integer)
+    tokens_out: Mapped[int] = mapped_column(Integer)
+    cost_micro_usd: Mapped[int] = mapped_column(BigInteger)
+    valid: Mapped[bool]
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -162,9 +162,13 @@ class SimulationController:
     async def run_forever(self) -> None:
         while not self._stopped:
             await self._running.wait()
-            if self._stopped:
-                break
             started = time.perf_counter()
-            await self.step()
+            async with self._lock:
+                # Re-check under the lock: a pause may have arrived while waiting.
+                if self._stopped:
+                    break
+                if not self.running:
+                    continue
+                self.sim.step()
             delay = max(0.0, 1.0 / self.speed - (time.perf_counter() - started))
             await asyncio.sleep(delay)
