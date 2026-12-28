@@ -27,6 +27,9 @@ class EventLog:
     def add_sink(self, sink: EventSink) -> None:
         self._sinks.append(sink)
 
+    def remove_sink(self, sink: EventSink) -> None:
+        self._sinks.remove(sink)
+
     def append(self, event: Event) -> Event:
         self.recent.append(event)
         self._pending.append(event)

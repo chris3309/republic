@@ -164,7 +164,10 @@ Costs are tracked from the token counts OpenAI reports. Prices are built in
 for gpt-4o-mini, gpt-4.1-mini and gpt-6-luna; for other models set
 `COGNITION_PRICE_INPUT_PER_MTOK` and `COGNITION_PRICE_OUTPUT_PER_MTOK` (USD
 per million tokens) or the cost budgets cannot apply. Each run stops calling
-the model after $0.50 per simulated day or $5 in total (`CognitionConfig`).
+the model when its next estimated call would exceed $0.50 per simulated day
+or $5 in total (`CognitionConfig`). Decisions and dialogue share these limits.
+The estimates depend on configured prices and provider usage reports. For a
+hard billing ceiling, set a spending limit with your provider if available.
 A server left running keeps simulating days, so keep an eye on the Economy
 tab's Tier 3 usage. `OPENAI_BASE_URL` points the same provider at any
 OpenAI-compatible server (vLLM, LM Studio, Ollama's `/v1`); no key is needed

@@ -50,6 +50,7 @@ class CognitionStats(BaseModel):
     speech_calls: int = 0
     speech_calls_today: int = 0
     budget_denials: int = 0
+    peak_call_micro_usd: int = 0
 
 
 class CognitionState(BaseModel):
@@ -61,6 +62,7 @@ class Outcome(BaseModel):
     request: CognitionRequest
     response: CognitionResponse | None
     error: str | None
+    denied: bool = False
 
 
 RecordSink = Callable[[CognitionRecord], None]
@@ -111,25 +113,31 @@ class CognitionService:
         self._sinks.append(sink)
 
     def has_global_budget(self, pending: int = 0) -> bool:
-        """Room for one more call today, counting calls already queued this tick.
-
-        Money caps are checked against what has been spent so far. Run one at a
-        time (max_concurrency 1), a batch stops at the cap; run concurrently,
-        the last batch before a cap can finish slightly past it.
-        """
+        """Count queued decisions here. Reserve money when dispatching each round."""
         stats, cfg = self.state.stats, self.config
-        return (
-            stats.calls_today + pending < cfg.global_daily_budget
-            and stats.cost_today_micro_usd < cfg.daily_cost_budget_micro_usd
-            and stats.cost_micro_usd < cfg.total_cost_budget_micro_usd
+        return stats.calls_today + pending < cfg.global_daily_budget and self.remaining_money() > 0
+
+    def remaining_money(self) -> int:
+        stats, cfg = self.state.stats, self.config
+        return max(
+            0,
+            min(
+                cfg.daily_cost_budget_micro_usd - stats.cost_today_micro_usd,
+                cfg.total_cost_budget_micro_usd - stats.cost_micro_usd,
+            ),
         )
 
-    def _within_money_caps(self) -> bool:
-        stats, cfg = self.state.stats, self.config
-        return (
-            stats.cost_today_micro_usd < cfg.daily_cost_budget_micro_usd
-            and stats.cost_micro_usd < cfg.total_cost_budget_micro_usd
-        )
+    def reserve_for(self, request: CognitionRequest | SpeechRequest) -> int:
+        # Custom providers may report usage without offering an advance quote.
+        quote = getattr(self.provider, "cost_reserve", None)
+        estimate = int(quote(request)) if quote is not None else 0
+        return max(estimate, self.state.stats.peak_call_micro_usd)
+
+    def _charge(self, cost: int) -> None:
+        stats = self.state.stats
+        stats.cost_micro_usd += cost
+        stats.cost_today_micro_usd += cost
+        stats.peak_call_micro_usd = max(stats.peak_call_micro_usd, cost)
 
     def reset_daily(self) -> None:
         self.state.stats.calls_today = 0
@@ -148,13 +156,9 @@ class CognitionService:
 
     def speech_room(self, daily_cap: int, allotted: int) -> int:
         """How many more model-written lines today, counting ones already allotted."""
-        stats, cfg = self.state.stats, self.config
-        if (
-            stats.cost_today_micro_usd >= cfg.daily_cost_budget_micro_usd
-            or stats.cost_micro_usd >= cfg.total_cost_budget_micro_usd
-        ):
+        if not self.remaining_money():
             return 0
-        return max(0, daily_cap - stats.speech_calls_today - allotted)
+        return max(0, daily_cap - self.state.stats.speech_calls_today - allotted)
 
     def record_speech(
         self,
@@ -162,6 +166,7 @@ class CognitionService:
         result: ProviderResult | Exception,
         valid: bool,
         error: str | None,
+        timeout_cost: int = 0,
     ) -> None:
         stats = self.state.stats
         stats.calls += 1
@@ -169,12 +174,12 @@ class CognitionService:
         stats.speech_calls_today += 1
         if isinstance(result, Exception):
             stats.failures += 1
-            self._store(request, "", 0, 0, 0, valid=False, error=error)
+            self._charge(timeout_cost)
+            self._store(request, "", 0, 0, timeout_cost, valid=False, error=error)
             return
         stats.tokens_in += result.tokens_in
         stats.tokens_out += result.tokens_out
-        stats.cost_micro_usd += result.cost_micro_usd
-        stats.cost_today_micro_usd += result.cost_micro_usd
+        self._charge(result.cost_micro_usd)
         if not valid:
             stats.failures += 1
         self._store(
@@ -188,46 +193,45 @@ class CognitionService:
         )
 
     def decide_batch(self, requests: list[CognitionRequest]) -> list[Outcome]:
-        if not requests:
-            return []
-        results: list[ProviderResult | Exception] = []
-        if self.config.max_concurrency <= 1 or len(requests) == 1:
-            # One at a time: stop calling as soon as a money cap is reached, so
-            # a large batch cannot run far past it.
-            sequential: list[Outcome] = []
-            for req in requests:
-                if not self._within_money_caps():
-                    self.state.stats.budget_denials += 1
-                    sequential.append(
-                        Outcome(request=req, response=None, error="cost budget reached")
-                    )
-                    continue
-                sequential.append(self._finish(req, self._call(req)))
-            return sequential
-        else:
-            results = self._call_concurrently(requests)
-
         outcomes: list[Outcome] = []
-        for req, res in zip(requests, results, strict=True):
-            outcomes.append(self._finish(req, res))
+        width = max(1, self.config.max_concurrency)
+        while len(outcomes) < len(requests):
+            start = len(outcomes)
+            remaining = self.remaining_money()
+            wave: list[CognitionRequest] = []
+            reserves: list[int] = []
+            for req in requests[start : start + width]:
+                reserve = self.reserve_for(req)
+                if not remaining or reserve > remaining:
+                    break
+                wave.append(req)
+                reserves.append(reserve)
+                remaining -= reserve
+                # Learn the first actual price before multiplying it across workers.
+                if not self.state.stats.calls and self.provider.name != "mock":
+                    break
+            if not wave:
+                self.state.stats.budget_denials += 1
+                outcomes.append(
+                    Outcome(
+                        request=requests[start],
+                        response=None,
+                        error="cost budget reached",
+                        denied=True,
+                    )
+                )
+                continue
+            results = self._call_concurrently(wave)
+            for req, res, reserve in zip(wave, results, reserves, strict=True):
+                outcomes.append(self._finish(req, res, reserve))
         return outcomes
 
     def _call_concurrently(
         self, requests: list[CognitionRequest]
     ) -> list[ProviderResult | Exception]:
-        """Call the provider for every request, `max_concurrency` at a time.
-
-        The whole batch gets one deadline: `timeout_seconds` for each round of
-        `max_concurrency` calls. A call still running at the deadline counts
-        as timed out and the tick goes on without it (that citizen falls back
-        to Tier 2); its thread is left to finish on its own in the background
-        and its answer is thrown away. Before, the tick waited for every slow
-        call even after it had timed out.
-        """
-        workers = self.config.max_concurrency
-        rounds = -(-len(requests) // workers)  # ceiling division
-        deadline = time.monotonic() + self.config.timeout_seconds * rounds
-        pool = ThreadPoolExecutor(max_workers=workers)
+        """Wait at most one timeout for this round, even if there is only one call."""
+        deadline = time.monotonic() + self.config.timeout_seconds
+        pool = ThreadPoolExecutor(max_workers=len(requests))
         try:
             futures = [pool.submit(self.provider.decide, r) for r in requests]
             results: list[ProviderResult | Exception] = []
@@ -244,28 +248,22 @@ class CognitionService:
             # Don't wait for calls that timed out; drop ones not started yet.
             pool.shutdown(wait=False, cancel_futures=True)
 
-    def _call(self, request: CognitionRequest) -> ProviderResult | Exception:
-        started = time.monotonic()
-        try:
-            result = self.provider.decide(request)
-        except Exception as exc:
-            return exc
-        if time.monotonic() - started > self.config.timeout_seconds:
-            return TimeoutError("provider timed out")
-        return result
-
-    def _finish(self, request: CognitionRequest, res: ProviderResult | Exception) -> Outcome:
+    def _finish(
+        self, request: CognitionRequest, res: ProviderResult | Exception, reserve: int
+    ) -> Outcome:
         stats = self.state.stats
         stats.calls += 1
         stats.calls_today += 1
         if isinstance(res, Exception):
             stats.failures += 1
-            self._store(request, "", 0, 0, 0, valid=False, error=str(res)[:200])
+            # A provider may still bill a timed-out request.
+            cost = reserve if isinstance(res, TimeoutError) else 0
+            self._charge(cost)
+            self._store(request, "", 0, 0, cost, valid=False, error=str(res)[:200])
             return Outcome(request=request, response=None, error=str(res)[:200])
         stats.tokens_in += res.tokens_in
         stats.tokens_out += res.tokens_out
-        stats.cost_micro_usd += res.cost_micro_usd
-        stats.cost_today_micro_usd += res.cost_micro_usd
+        self._charge(res.cost_micro_usd)
         error: str | None = None
         response: CognitionResponse | None = None
         try:

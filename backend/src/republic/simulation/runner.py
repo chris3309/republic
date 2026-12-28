@@ -26,7 +26,6 @@ import contextlib
 import json
 import time
 from pathlib import Path
-from typing import IO
 
 from pydantic import BaseModel
 
@@ -63,29 +62,29 @@ def run_headless(
     check_every: int = 96,
     progress: bool = False,
 ) -> RunReport:
-    files: list[IO[str]] = []
-    if out_dir is not None:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        ev_file = (out_dir / "events.jsonl").open("w")
-        tx_file = (out_dir / "transactions.jsonl").open("w")
-        files = [ev_file, tx_file]
+    with contextlib.ExitStack() as cleanup:
+        if out_dir is not None:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            ev_file = cleanup.enter_context((out_dir / "events.jsonl").open("w"))
+            tx_file = cleanup.enter_context((out_dir / "transactions.jsonl").open("w"))
 
-        def write_event(e: Event) -> None:
-            ev_file.write(e.model_dump_json() + "\n")
+            def write_event(e: Event) -> None:
+                ev_file.write(e.model_dump_json() + "\n")
 
-        def write_tx(t: Transaction) -> None:
-            tx_file.write(t.model_dump_json() + "\n")
+            def write_tx(t: Transaction) -> None:
+                tx_file.write(t.model_dump_json() + "\n")
 
-        sim.log.add_sink(write_event)
-        sim.ledger.add_sink(write_tx)
+            sim.log.add_sink(write_event)
+            cleanup.callback(sim.log.remove_sink, write_event)
+            sim.ledger.add_sink(write_tx)
+            cleanup.callback(sim.ledger.remove_sink, write_tx)
 
-    start_pop = len(sim.alive)
-    tx_before = sim.ledger.totals.tx_count
-    ev_before = sim.log.next_seq
-    counts_before = dict(sim.log.counts)
-    violations: list[str] = []
-    started = time.perf_counter()
-    try:
+        start_pop = len(sim.alive)
+        tx_before = sim.ledger.totals.tx_count
+        ev_before = sim.log.next_seq
+        counts_before = dict(sim.log.counts)
+        violations: list[str] = []
+        started = time.perf_counter()
         for i in range(ticks):
             sim.step()
             if check_every and (i + 1) % check_every == 0:
@@ -100,9 +99,6 @@ def run_headless(
                         f"avg hunger {m.get('avg_hunger', 0):>5.1f}",
                         flush=True,
                     )
-    finally:
-        for f in files:
-            f.close()
     violations.extend(f"tick {sim.clock.tick}: {p}" for p in check_invariants(sim))
     elapsed = time.perf_counter() - started
     if out_dir is not None:
@@ -143,7 +139,7 @@ class SimulationController:
 
     def __init__(self, sim: Simulation, speed: float = 1.0, running: bool = True) -> None:
         self.sim = sim
-        self.speed = speed
+        self.set_speed(speed)
         self._running = asyncio.Event()
         if running:
             self._running.set()
@@ -161,7 +157,7 @@ class SimulationController:
         self._running.set()
 
     def set_speed(self, speed: float) -> None:
-        if speed <= 0 or speed > 64:
+        if not 0 < speed <= 64:
             raise ValueError("speed must be in (0, 64] ticks per second")
         self.speed = speed
 

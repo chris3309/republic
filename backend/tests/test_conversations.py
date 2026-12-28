@@ -227,3 +227,34 @@ def test_rule_based_lines_are_used_with_the_mock_provider() -> None:
     lines = [e for e in events if e.type == "utterance"]
     assert lines and not any(e.data["by_model"] for e in lines)
     assert sim.state.cognition.stats.speech_calls == 0
+
+
+def test_parallel_dialogue_shares_remaining_decision_budget() -> None:
+    class PaidSpeaker(Speaker):
+        def cost_reserve(self, request: SpeechRequest | CognitionRequest) -> int:
+            return 100
+
+        def speak(self, request: SpeechRequest) -> ProviderResult:
+            result = super().speak(request)
+            result.cost_micro_usd = 100
+            return result
+
+    config = town(model_share=1.0)
+    config.cognition.total_cost_budget_micro_usd = 300
+    provider = PaidSpeaker()
+    sim = Simulation.create(config, provider=provider)
+    sim.cognition.state.stats.cost_micro_usd = 100
+    people = sim.alive[:4]
+    gather(sim, people)
+    convos = [
+        conversation.Conversation(
+            id=str(i),
+            location_id=people[i].location_id,
+            participants=[people[i].id, people[i + 1].id],
+        )
+        for i in (0, 2)
+    ]
+    conversation.run_all(sim, convos)
+    assert len(provider.requests) == 2
+    assert all(len(c.calls) == 1 for c in convos)
+    assert sim.cognition.remaining_money() == 0

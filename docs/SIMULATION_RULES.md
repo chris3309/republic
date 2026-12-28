@@ -12,7 +12,8 @@ kept explicit so experiments can change them.
 
 - One tick = 15 simulated minutes (96 ticks per day). The run starts at
   06:00 on 1 March 2030.
-- A simulated day begins at 06:00, when daily rules run (§7).
+- A simulated day begins at 06:00. Daily rules (§7) run once on the first
+  tick starting at or after 06:00, including when a tick spans dawn.
 - Night is 22:00–06:00 (*fixed*, `agents/utility.py`).
 
 ## 2. The town
@@ -167,6 +168,8 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
 - Buying food: at the open grocery, a citizen buys up to the quantity they
   planned (2 + 4 × conscientiousness), limited by stock and by what they can
   afford at the current price, which may differ from what they believed.
+  The shop checks for an awake employee on site during shift hours at the
+  moment of sale, after movement, sleep and resignations for that tick.
 - Foraging in the wilds gathers 0.3 food per tick while wild food lasts.
 - Applying for a job: everyone who applies to the same business in the same tick
   is ranked by relevant skill; ties follow the tick's priority order. The
@@ -238,6 +241,11 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
   acquaintance; stranger.
 - Co-workers chat occasionally during shifts (the same conversation rules,
   without outsiders).
+
+Model decisions and dialogue share the daily and lifetime spending limits.
+When a decision cannot fit the remaining budget, the citizen uses Tier 2.
+When a line cannot fit its conversation's allocation, the rule-based speaker
+supplies it. See `DECISION_ENGINE.md` §4 for the accounting rules.
 
 ## 6. Information
 
