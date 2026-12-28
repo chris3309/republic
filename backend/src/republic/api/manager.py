@@ -1,14 +1,30 @@
-"""Holds running simulations, persists their output and fans out live updates."""
+"""Holds running simulations, persists their output and fans out live updates.
+
+Ticks run on a worker thread (see `simulation/runner.py`), so the tick
+listener below runs there too. It may write to the database, but it never
+touches the asyncio queues directly: `broadcast` hands each message to the
+event loop with `call_soon_threadsafe`, because asyncio queues are not
+thread-safe. Code on the event loop that reads the world or flushes the
+buffers takes `controller.lock` first.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import logging
+import threading
 import uuid
 
 from republic.api.schemas import SimulationSummary, StatusMessage, TickMessage
-from republic.api.views import business_views, citizen_view, identity, property_views, summary
+from republic.api.views import (
+    business_views,
+    citizen_view,
+    identity,
+    property_views,
+    summary,
+    world_view,
+)
 from republic.cognition.factory import ProviderConfigError, ProviderSettings
 from republic.cognition.service import CognitionRecord
 from republic.economy.ledger import Transaction
@@ -39,6 +55,12 @@ class ManagedSimulation:
         self.controller = SimulationController(sim, speed=speed, running=running)
         self.task: asyncio.Task[None] | None = None
         self.subscribers: list[asyncio.Queue[str]] = []
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._loop_thread: int | None = None
+        # The whole world as JSON at the end of the last tick, kept only for
+        # runs with a real model, whose ticks can take a long time: a page
+        # that opens mid-tick gets this at once instead of waiting.
+        self._world_json: str | None = None
         self._events: list[Event] = []
         self._transactions: list[Transaction] = []
         self._cognition: list[CognitionRecord] = []
@@ -54,10 +76,19 @@ class ManagedSimulation:
     def id(self) -> str:
         return self.sim.state.simulation_id
 
+    @property
+    def lock(self) -> asyncio.Lock:
+        """Held for the whole of every tick; see the module docstring."""
+        return self.controller.lock
+
     def summary(self) -> SimulationSummary:
+        # Safe without the lock: it reads a few counters, never a structure
+        # that a tick could leave half-changed.
         return summary(self.sim, self.controller.running, self.controller.speed, self.parent_id)
 
     def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._loop_thread = threading.get_ident()
         if self.task is None:
             self.task = asyncio.create_task(self.controller.run_forever(), name=f"sim-{self.id}")
 
@@ -65,13 +96,32 @@ class ManagedSimulation:
         was_running = self.controller.running
         self.controller.stop()
         if self.task is not None:
+            # If a tick is running, cancelling still waits for it to finish
+            # (the controller shields it), so the flush below is safe.
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(self.task, timeout=5)
         self.flush(status="running" if was_running else "paused")
         self.save_snapshot("shutdown")
 
+    async def world_json(self) -> str:
+        """The world as JSON, between ticks.
+
+        While a tick is running, the world as it was when the last tick ended
+        (if kept), otherwise wait for the running tick to finish.
+        """
+        cached = self._world_json
+        if cached is not None and self.lock.locked():
+            return cached
+        async with self.lock:
+            return self._build_world_json()
+
+    def _build_world_json(self) -> str:
+        return world_view(self.sim, self.summary()).model_dump_json()
+
     def _on_tick(self, result: TickResult) -> None:
         sim = self.sim
+        if sim.cognition.provider.name != "mock":
+            self._world_json = self._build_world_json()
         if sim.metrics and int(sim.metrics.get("tick", -1)) != self._last_metric_tick:
             self._last_metric_tick = int(sim.metrics["tick"])
             self._metrics.append(dict(sim.metrics))
@@ -95,6 +145,16 @@ class ManagedSimulation:
         self.broadcast(message)
 
     def broadcast(self, message: str) -> None:
+        """Send a message to every subscriber. Safe to call from a tick's thread."""
+        loop = self._loop
+        if loop is None or threading.get_ident() == self._loop_thread:
+            self._deliver(message)
+            return
+        # Called from the tick's worker thread: let the event loop deliver it.
+        with contextlib.suppress(RuntimeError):  # the loop has already closed
+            loop.call_soon_threadsafe(self._deliver, message)
+
+    def _deliver(self, message: str) -> None:
         for queue in list(self.subscribers):
             if queue.full():
                 # Slow client: drop its oldest update rather than block the simulation.
@@ -120,7 +180,24 @@ class ManagedSimulation:
         if queue in self.subscribers:
             self.subscribers.remove(queue)
 
+    def save_status(self) -> None:
+        """Record running/paused, speed and tick without waiting for a tick to end."""
+        try:
+            self.repo.update_simulation(
+                self.id,
+                status="running" if self.controller.running else "paused",
+                speed=self.controller.speed,
+                tick=self.sim.clock.tick,
+            )
+        except Exception:
+            log.exception("failed to save the status of %s", self.id)
+
     def flush(self, status: str | None = None) -> None:
+        """Write buffered events, transactions, metrics and model calls.
+
+        Call from inside a tick, or with `lock` held, so the buffers are not
+        being appended to while they are copied.
+        """
         # Copy then clear in place: the sinks hold references to these lists.
         events, txs = list(self._events), list(self._transactions)
         metrics, cognition = list(self._metrics), list(self._cognition)

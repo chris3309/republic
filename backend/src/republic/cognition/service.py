@@ -205,20 +205,44 @@ class CognitionService:
                 sequential.append(self._finish(req, self._call(req)))
             return sequential
         else:
-            with ThreadPoolExecutor(max_workers=self.config.max_concurrency) as pool:
-                futures = [pool.submit(self.provider.decide, r) for r in requests]
-                for fut in futures:
-                    try:
-                        results.append(fut.result(timeout=self.config.timeout_seconds))
-                    except FutureTimeout:
-                        results.append(TimeoutError("provider timed out"))
-                    except Exception as exc:
-                        results.append(exc)
+            results = self._call_concurrently(requests)
 
         outcomes: list[Outcome] = []
         for req, res in zip(requests, results, strict=True):
             outcomes.append(self._finish(req, res))
         return outcomes
+
+    def _call_concurrently(
+        self, requests: list[CognitionRequest]
+    ) -> list[ProviderResult | Exception]:
+        """Call the provider for every request, `max_concurrency` at a time.
+
+        The whole batch gets one deadline: `timeout_seconds` for each round of
+        `max_concurrency` calls. A call still running at the deadline counts
+        as timed out and the tick goes on without it (that citizen falls back
+        to Tier 2); its thread is left to finish on its own in the background
+        and its answer is thrown away. Before, the tick waited for every slow
+        call even after it had timed out.
+        """
+        workers = self.config.max_concurrency
+        rounds = -(-len(requests) // workers)  # ceiling division
+        deadline = time.monotonic() + self.config.timeout_seconds * rounds
+        pool = ThreadPoolExecutor(max_workers=workers)
+        try:
+            futures = [pool.submit(self.provider.decide, r) for r in requests]
+            results: list[ProviderResult | Exception] = []
+            for fut in futures:
+                try:
+                    left = max(0.0, deadline - time.monotonic())
+                    results.append(fut.result(timeout=left))
+                except FutureTimeout:
+                    results.append(TimeoutError("provider timed out"))
+                except Exception as exc:
+                    results.append(exc)
+            return results
+        finally:
+            # Don't wait for calls that timed out; drop ones not started yet.
+            pool.shutdown(wait=False, cancel_futures=True)
 
     def _call(self, request: CognitionRequest) -> ProviderResult | Exception:
         started = time.monotonic()

@@ -394,3 +394,84 @@ def test_real_provider_runs_replay_exactly_without_the_model() -> None:
     replayed = Simulation.create(config, provider=ReplayCognitionProvider(records))
     replayed.run(96 * 3)
     assert replayed.digest == original.digest
+
+
+def _ollama_ok(req: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={"message": {"role": "assistant", "content": '{"action_id": "a1", "rationale": "x"}'}},
+    )
+
+
+def test_ollama_think_flag_is_sent_and_dropped_if_refused() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(req.content))
+        return _ollama_ok(req)
+
+    ollama(handler).decide(sample_request())
+    assert bodies[-1]["think"] is False  # off by default: faster, same JSON answer
+    ollama(handler, think=None).decide(sample_request())
+    assert "think" not in bodies[-1]  # leave it to Ollama
+
+    refused: list[dict[str, Any]] = []
+
+    def strict(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        refused.append(body)
+        if "think" in body:
+            return httpx.Response(400, json={"error": '"m" does not support thinking'})
+        return _ollama_ok(req)
+
+    provider = ollama(strict, max_retries=0)
+    assert provider.decide(sample_request()).raw_text.startswith("{")
+    assert ["think" in b for b in refused] == [True, False]
+    provider.decide(sample_request())
+    assert "think" not in refused[-1]  # remembered
+
+
+def test_blank_environment_values_count_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Docker Compose passes `${VAR:-}` as an empty string when VAR is not set.
+    for name in (
+        "COGNITION_MODEL",
+        "COGNITION_PRICE_INPUT_PER_MTOK",
+        "COGNITION_PRICE_OUTPUT_PER_MTOK",
+        "OLLAMA_THINK",
+        "COGNITION_MAX_OUTPUT_TOKENS",
+        "COGNITION_TIMEOUT_SECONDS",
+        "COGNITION_MAX_CONCURRENCY",
+    ):
+        monkeypatch.setenv(name, "")
+    env = ProviderSettings(_env_file=None)
+    assert env.cognition_price_input_per_mtok is None
+    assert env.cognition_price_output_per_mtok is None
+    assert env.cognition_model is None and env.ollama_think is None
+    assert env.cognition_max_output_tokens is None
+    monkeypatch.setenv("COGNITION_PRICE_INPUT_PER_MTOK", "0.15")
+    monkeypatch.setenv("OLLAMA_THINK", "true")
+    env = ProviderSettings(_env_file=None)
+    assert env.cognition_price_input_per_mtok == 0.15 and env.ollama_think is True
+    monkeypatch.setenv("COGNITION_PRICE_INPUT_PER_MTOK", "cheap")
+    with pytest.raises(ValueError):
+        ProviderSettings(_env_file=None)
+
+
+def test_slow_machine_settings_apply_to_new_runs() -> None:
+    env = ProviderSettings(
+        _env_file=None,
+        cognition_provider="ollama",
+        cognition_max_output_tokens=120,
+        cognition_timeout_seconds=150,
+        cognition_max_concurrency=1,
+    )
+    cfg = CognitionConfig()
+    env.apply_defaults(cfg)
+    assert (cfg.max_output_tokens, cfg.timeout_seconds, cfg.max_concurrency) == (120, 150, 1)
+    provider = make_provider(cfg, env)
+    assert isinstance(provider, OllamaCognitionProvider)
+    assert provider.payload([], {}, 1)["options"] == {
+        "num_predict": 120,
+        "seed": 1,
+        "temperature": 0.3,
+    }

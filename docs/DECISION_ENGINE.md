@@ -349,10 +349,10 @@ so snapshots, records and logs never hold a secret.
 | `global_daily_budget` | 200 | calls per simulated day for the whole town |
 | `daily_cost_budget_micro_usd` | 500,000 ($0.50) | spend per simulated day |
 | `total_cost_budget_micro_usd` | 5,000,000 ($5) | spend for the whole run |
-| `max_concurrency` | 4 | parallel calls within a tick |
-| `timeout_seconds` | 20 (60 for Ollama) | per HTTP call |
+| `max_concurrency` | 4 | parallel calls within a tick (`COGNITION_MAX_CONCURRENCY` for new runs) |
+| `timeout_seconds` | 20 (60 for Ollama) | per HTTP call; a concurrent batch gets this much per round of `max_concurrency` calls (`COGNITION_TIMEOUT_SECONDS`) |
 | `max_retries` | 1 | extra tries after 408/409/429/5xx or a dropped connection |
-| `max_output_tokens` | 300 | answer length cap |
+| `max_output_tokens` | 300 | answer length cap (`COGNITION_MAX_OUTPUT_TOKENS`) |
 | `temperature` | model default (Ollama 0.3) | |
 
 Money caps are checked before each tick's batch, so the last batch can finish
@@ -370,6 +370,19 @@ at a money cap; concurrent batches can finish slightly past it), concurrency
 (thread pool, results always returned in request order), timeouts, validation, token and cost accounting,
 and records every call (`CognitionRecord`) to the snapshot and the database.
 The simulation works with cognition disabled (`cognition.enabled = false`).
+
+In a concurrent batch, a call still running at the batch's deadline counts as
+timed out: the tick goes on and that citizen uses Tier 2. Its thread finishes
+in the background and its answer is dropped. Ollama's `think` flag is sent as
+`false` by default (`OLLAMA_THINK`), so models that can reason first answer
+straight away; some Ollama versions refuse the flag for models that cannot
+think, and then it is no longer sent.
+
+While a server runs a town, each tick runs on a worker thread
+(`SimulationController`, `simulation/runner.py`), so a tick that waits on a
+model does not stop the API or the WebSocket from answering. Only one tick
+runs at a time, and API reads of the world wait for the current tick to end.
+The engine code is the same, so mock runs stay identical.
 
 ## 5. Validation and conflict resolution
 

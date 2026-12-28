@@ -220,3 +220,60 @@ def test_civics_endpoint_and_government_presets(client: TestClient) -> None:
     assert detail["civic"]["day"] == 0
     bad = client.post("/api/simulations", json={"government": "anarchy-ish"})
     assert bad.status_code == 422
+
+
+def test_server_answers_while_a_tick_waits_on_a_model(tmp_path: Path) -> None:
+    settings = Settings(database_url=_url(tmp_path), default_population=10, default_speed=0.5)
+    with TestClient(create_app(settings)) as c:
+        sim_id = _default_id(c)
+        c.post(f"/api/simulations/{sim_id}/control", json={"action": "pause"})
+        sim = c.app.state.manager.get(sim_id).sim  # type: ignore[attr-defined]
+        # Pretend a real model is in use: the server then keeps the world from
+        # the end of each tick for pages that open mid-tick.
+        sim.cognition.provider.name = "ollama:fake"
+        c.post(f"/api/simulations/{sim_id}/control", json={"action": "step", "steps": 1})
+        real_step = sim.step
+
+        def slow_step():  # type: ignore[no-untyped-def]
+            time.sleep(1.5)  # a slow model call
+            return real_step()
+
+        sim.step = slow_step
+        c.post(f"/api/simulations/{sim_id}/control", json={"action": "speed", "speed": 32})
+        c.post(f"/api/simulations/{sim_id}/control", json={"action": "resume"})
+        time.sleep(0.2)  # a tick is now running
+        started = time.monotonic()
+        assert c.get("/api/health").json() == {"status": "ok"}
+        assert c.get("/api/simulations").status_code == 200
+        paused = c.post(f"/api/simulations/{sim_id}/control", json={"action": "pause"})
+        assert paused.json()["running"] is False
+        world = c.get(f"/api/simulations/{sim_id}/world")
+        assert world.status_code == 200 and world.json()["width"] > 0
+        with c.websocket_connect(f"/ws/simulations/{sim_id}") as ws:
+            assert json.loads(ws.receive_text())["type"] == "hello"
+        assert time.monotonic() - started < 1.0  # none of these waited for the tick
+        # Other reads wait for the tick to end, then answer.
+        assert c.get(f"/api/simulations/{sim_id}/civics").status_code == 200
+        sim.step = real_step
+
+
+def test_migrations_retry_while_the_database_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from sqlalchemy.exc import OperationalError
+
+    from republic.api import app as app_module
+
+    calls: list[str] = []
+
+    def flaky(url: str) -> None:
+        calls.append(url)
+        if len(calls) < 3:
+            raise OperationalError("connect", {}, Exception("connection refused"))
+
+    monkeypatch.setattr(app_module, "run_migrations", flaky)
+    asyncio.run(app_module.migrate_when_ready("postgresql://x", attempts=5, wait_seconds=0))
+    assert len(calls) == 3
+    calls.clear()
+    with pytest.raises(OperationalError):
+        asyncio.run(app_module.migrate_when_ready("postgresql://x", attempts=2, wait_seconds=0))
