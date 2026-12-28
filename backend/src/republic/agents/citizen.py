@@ -6,6 +6,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from republic.housing.models import HousingPlan
 from republic.memory.models import Belief, Memory
 from republic.world.grid import Tile
 
@@ -130,6 +131,8 @@ class Relationship(BaseModel):
     is_partner: bool = False
     # 0..1: romantic attachment this citizen feels. Grows only between adults.
     attachment: float = 0.0
+    # They were partners once and separated (not set when a partner dies).
+    former_partner: bool = False
     interactions: int = 0
     last_interaction_tick: int | None = None
 
@@ -210,6 +213,7 @@ class Citizen(BaseModel):
     partner_id: str | None = None
     partnered_tick: int | None = None
     family_plan: FamilyPlan | None = None
+    housing_plan: HousingPlan | None = None
 
     personality: Personality
     needs: Needs = Field(default_factory=Needs)

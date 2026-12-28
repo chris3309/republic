@@ -271,15 +271,20 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
             or sim.clock.tick - b.learned_tick > sim.clock.ticks_per_day
             for biz in sim.state.businesses
         )
+        board_factors = {
+            "job_search": (0.55 if stale else 0.15) if employer is None and adult else 0.0,
+            "curiosity": 0.2 * p.curiosity,
+            "baseline": -0.1,
+        }
+        plan = c.housing_plan
+        if adult and plan is not None and plan.wants_move and plan.day == sim.clock.day:
+            # Looking for a place and knowing of nothing they could take today.
+            board_factors["house_hunting"] = 0.25 if plan.options else 0.6
         add(
             Scored(
                 kind=IntentionKind.READ_BOARD,
                 location_id=square.id,
-                factors={
-                    "job_search": (0.55 if stale else 0.15) if employer is None and adult else 0.0,
-                    "curiosity": 0.2 * p.curiosity,
-                    "baseline": -0.1,
-                },
+                factors=board_factors,
                 duration_ticks=sim.clock.ticks_for_minutes(120),
             )
         )

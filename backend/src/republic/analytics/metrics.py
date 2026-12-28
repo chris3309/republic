@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from republic.agents.citizen import Citizen
 from republic.economy.ledger import FOOD, RAW
+from republic.housing.models import Tenure
+from republic.housing.registry import housing_on, is_vacant, owner_lives_in, shelter_id, tenure
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -49,6 +52,14 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
     minors = pop - len(adults)
     partnered = sum(1 for c in alive if c.partner_id is not None)
     homes = {c.home_id for c in alive}  # only counted, never iterated
+    housing = housing_metrics(sim, alive, adults) if housing_on(sim) else {}
+    if housing:
+        # Each person sleeping rough is their own household.
+        rough = int(housing["homeless"])
+        homes.discard(shelter_id(sim))
+        n_households = len(homes) + rough
+    else:
+        n_households = len(homes)
 
     return {
         "tick": float(sim.clock.tick),
@@ -65,8 +76,8 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "partnerships": float(partnered // 2),
         "pregnancies": float(len(state.pregnancies)),
         "mean_age": round(mean([float(c.age) for c in alive]), 2),
-        "households": float(len(homes)),
-        "mean_household_size": round(pop / len(homes), 3) if homes else 0.0,
+        "households": float(n_households),
+        "mean_household_size": round(pop / n_households, 3) if n_households else 0.0,
         "money_supply": float(citizen_money + business_money),
         "citizen_money": float(citizen_money),
         "business_money": float(business_money),
@@ -102,4 +113,50 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
             state.cognition.stats.tokens_in + state.cognition.stats.tokens_out
         ),
         "cognition_cost_micro_usd": float(state.cognition.stats.cost_micro_usd),
+        **housing,
+    }
+
+
+def housing_metrics(
+    sim: Simulation, alive: list[Citizen], adults: list[Citizen]
+) -> dict[str, float]:
+    hs = sim.state.housing
+    props = hs.properties
+    counts = dict.fromkeys(Tenure, 0)
+    for c in adults:
+        counts[tenure(sim, c)] += 1
+    homeless_people = sum(1 for c in alive if tenure(sim, c) == Tenure.HOMELESS)
+    leases = [p.lease for p in props if p.lease is not None]
+    vacant = [p for p in props if is_vacant(sim, p)]
+    landlords = {
+        p.owner_id for p in props if not owner_lives_in(sim, p) and sim.citizens[p.owner_id].alive
+    }  # only counted
+    value_of: dict[str, int] = {}
+    for p in props:
+        value_of[p.owner_id] = value_of.get(p.owner_id, 0) + p.value
+    net_worth = [c.balance + value_of.get(c.id, 0) for c in alive]
+
+    def mean(xs: list[int]) -> float:
+        return round(sum(xs) / len(xs), 2) if xs else 0.0
+
+    return {
+        "houses": float(len(props)),
+        "vacant_houses": float(len(vacant)),
+        "rented_houses": float(len(leases)),
+        "houses_for_sale": float(sum(1 for p in props if p.for_sale)),
+        "homeowners": float(counts[Tenure.OWNER]),
+        "tenants": float(counts[Tenure.TENANT]),
+        "household_members": float(counts[Tenure.HOUSEHOLD]),
+        "homeless": float(homeless_people),
+        "home_ownership_rate": round(counts[Tenure.OWNER] / len(adults), 4) if adults else 0.0,
+        "landlords": float(len(landlords)),
+        "mean_rent": mean([lease.rent_per_day for lease in leases]),
+        "mean_asking_rent": mean([p.rent_per_day for p in vacant]),
+        "mean_house_value": mean([p.value for p in props]),
+        "rent_arrears": float(sum(lease.arrears for lease in leases)),
+        "rent_paid_today": float(hs.stats.rent_paid_today),
+        "rent_paid_total": float(hs.stats.rent_paid),
+        "evictions": float(hs.stats.evictions),
+        "house_sales": float(hs.stats.sales),
+        "gini_net_worth": round(gini(net_worth), 4),
     }
