@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, Trait } from "@/components/ui/meter";
 import { api } from "@/lib/api";
-import type { CitizenDetail, DecisionRecord, FamilyView, PersonRef } from "@/lib/types";
+import type { CitizenDetail, DecisionRecord, FamilyView, HousingView, PersonRef } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
 
 const RELATION_COLOURS: Record<string, string> = {
@@ -128,6 +128,105 @@ function Family({ f }: { f: FamilyView }) {
   );
 }
 
+const TENURE_LABELS: Record<string, string> = {
+  owner: "Owns their home",
+  tenant: "Rents",
+  household: "Lives with family or a partner",
+  homeless: "Sleeps rough",
+};
+
+function Factors({ factors }: { factors: Record<string, number> }) {
+  return (
+    <div className="mt-0.5 flex flex-wrap gap-1">
+      {Object.entries(factors)
+        .filter(([, v]) => Math.abs(v) >= 0.01)
+        .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+        .map(([k, v]) => (
+          <span key={k} className={`text-[10px] ${v >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+            {humanize(k)} {v >= 0 ? "+" : ""}
+            {v.toFixed(2)}
+          </span>
+        ))}
+    </div>
+  );
+}
+
+function Housing({ h }: { h: HousingView }) {
+  if (h.tenure === null) return null;
+  const plan = h.plan;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Housing</CardTitle>
+        <span className={`text-[10px] ${h.tenure === "homeless" ? "text-rose-300" : "text-stone-500"}`}>
+          {TENURE_LABELS[h.tenure]}
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        <div className="text-stone-400">
+          Home: <span className="text-stone-200">{h.home_name}</span>
+        </div>
+        {h.landlord && (
+          <div className="text-stone-400">
+            Rent: <span className="tabular-nums text-stone-200">{h.house_rent_per_day} cr / day</span> to{" "}
+            <Person p={h.landlord} />
+            <span className="text-stone-500"> · their share {h.rent_share_per_day} cr / day</span>
+            {h.next_rent_day !== null && <span className="text-stone-500"> · due day {h.next_rent_day + 1}</span>}
+          </div>
+        )}
+        {h.arrears > 0 && (
+          <div className="text-rose-300">
+            Owes {credits(h.arrears)} in rent ({h.missed_payments} short payment{h.missed_payments === 1 ? "" : "s"})
+          </div>
+        )}
+        {h.owned.length > 0 && (
+          <div className="space-y-0.5">
+            <div className="text-stone-400">Owns:</div>
+            {h.owned.map((p) => (
+              <div key={p.house_id} className="flex justify-between pl-2 text-stone-300">
+                <span>{p.name}</span>
+                <span className="text-stone-500">
+                  {p.owner_lives_here
+                    ? "lives here"
+                    : p.rented
+                      ? `let at ${p.rent_per_day} cr / day`
+                      : p.vacant
+                        ? `empty, asking ${p.asking_rent_per_day} cr / day`
+                        : "occupied, no lease"}
+                  {p.for_sale && ` · for sale at ${credits(p.asking_price)}`}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {plan && (plan.move_probability > 0 || plan.invest_probability > 0) && (
+          <div className="rounded border border-stone-800 p-1.5">
+            {plan.move_probability > 0 && (
+              <>
+                <div className="text-stone-300">
+                  Day {plan.day + 1}: {plan.wants_move ? "looked for a new place" : "stayed put"}{" "}
+                  <span className="text-stone-500">(p {plan.move_probability.toFixed(2)})</span>
+                  {plan.outcome && <span className="text-amber-100"> · {plan.outcome}</span>}
+                </div>
+                <Factors factors={plan.move_factors} />
+              </>
+            )}
+            {plan.invest_probability > 0 && (
+              <>
+                <div className="mt-1 text-stone-300">
+                  {plan.wants_investment ? "Decided to buy a house to let" : "Considered buying a house to let"}{" "}
+                  <span className="text-stone-500">(p {plan.invest_probability.toFixed(2)})</span>
+                </div>
+                <Factors factors={plan.invest_factors} />
+              </>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citizenId: string; tick: number }) {
   const [detail, setDetail] = useState<CitizenDetail | null>(null);
   const lastFetch = useRef(0);
@@ -184,6 +283,7 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
       </Card>
 
       <Family f={d.family} />
+      {d.housing && <Housing h={d.housing} />}
 
       <Card>
         <CardHeader>

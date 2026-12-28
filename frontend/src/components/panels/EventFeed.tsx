@@ -12,6 +12,7 @@ const CATEGORY_COLOURS: Record<string, string> = {
   needs: "text-rose-200",
   social: "text-emerald-200",
   life: "text-red-300",
+  housing: "text-orange-200",
   cognition: "text-violet-200",
   system: "text-stone-400",
   movement: "text-stone-400",
@@ -37,6 +38,11 @@ const TYPES = [
   "wages_unpaid",
   "stock_depleted",
   "cognition_decision",
+  "lease_signed",
+  "rent_missed",
+  "evicted",
+  "house_sold",
+  "became_homeless",
   "day_started",
 ];
 

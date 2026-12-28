@@ -42,6 +42,7 @@ export function Dashboard() {
   const world = state.world;
   const location = locationId ? world?.locations.find((l) => l.id === locationId) : undefined;
   const business = location ? state.businesses.find((b) => b.location_id === location.id) : undefined;
+  const property = location ? state.properties.find((p) => p.house_id === location.id) : undefined;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -98,6 +99,7 @@ export function Dashboard() {
               <LocationPanel
                 location={location}
                 business={business}
+                property={property}
                 citizens={state.citizens}
                 identities={state.identities}
                 onSelectCitizen={selectCitizen}
@@ -125,6 +127,7 @@ export function Dashboard() {
                 history={state.history}
                 citizens={state.citizens}
                 businesses={state.businesses}
+                properties={state.properties}
                 cognitionProvider={state.summary?.cognition_provider ?? "mock"}
               />
             )}

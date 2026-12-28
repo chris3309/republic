@@ -7,6 +7,7 @@ import type {
   CitizenIdentity,
   CitizenView,
   Metrics,
+  PropertyView,
   ServerMessage,
   SimEvent,
   SimulationSummary,
@@ -21,6 +22,7 @@ export interface LiveState {
   identities: Map<string, CitizenIdentity>;
   citizens: CitizenView[];
   businesses: BusinessView[];
+  properties: PropertyView[];
   metrics: Metrics;
   history: Metrics[];
   events: SimEvent[];
@@ -36,6 +38,7 @@ const empty: LiveState = {
   identities: new Map(),
   citizens: [],
   businesses: [],
+  properties: [],
   metrics: {},
   history: [],
   events: [],
@@ -104,6 +107,7 @@ export function useSimulation() {
             identities: new Map(data.world.identities.map((i) => [i.id, i])),
             citizens: data.world.citizens,
             businesses: data.world.businesses,
+            properties: data.world.properties ?? [],
             metrics: data.world.metrics,
             tickArrivedAt: performance.now(),
           }));
@@ -133,6 +137,7 @@ export function useSimulation() {
               summary: data.simulation,
               citizens: data.citizens,
               businesses: data.businesses,
+              properties: data.properties ?? [],
               metrics: data.metrics,
               history,
               events,
