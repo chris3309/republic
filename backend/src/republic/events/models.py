@@ -97,6 +97,12 @@ class EventType(StrEnum):
     PROPOSAL_REJECTED = "proposal_rejected"
     TAX_COLLECTED = "tax_collected"
     AID_PAID = "aid_paid"
+    AGREEMENT_MADE = "agreement_made"
+    DEAL_DECLINED = "deal_declined"
+    DEAL_FAILED = "deal_failed"
+    PROMISE_KEPT = "promise_kept"
+    PROMISE_BROKEN = "promise_broken"
+    PROMISE_LAPSED = "promise_lapsed"
 
 
 class Event(BaseModel):

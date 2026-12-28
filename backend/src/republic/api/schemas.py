@@ -202,6 +202,37 @@ class FamilyView(BaseModel):
     family_plan: FamilyPlan | None
 
 
+class TermView(BaseModel):
+    description: str  # written by the engine
+    kind: str
+    status: str
+    owed_by_citizen: bool  # True when the citizen in view owes it
+    # Whether the debtor meant it (only shown for the citizen's own terms).
+    sincere: bool | None
+    due: str | None  # simulated time of the deadline, for deferred terms
+    place: str | None
+
+
+class AgreementView(BaseModel):
+    id: str
+    kind: str
+    description: str
+    outcome: str  # open, kept, broken, lapsed, void
+    made_tick: int
+    proposer: PersonRef
+    parties: list[PersonRef]
+    terms: list[TermView]
+
+
+class PromiseRecord(BaseModel):
+    """How this citizen's promises have gone, as the people owed them saw it."""
+
+    kept: int
+    broken: int
+    trustworthiness: float  # mean trust others hold in them
+    reputation_immune: bool  # the Ring of Gyges experiment
+
+
 class BusinessRef(BaseModel):
     id: str
     name: str
@@ -258,6 +289,8 @@ class CitizenDetail(BaseModel):
     reputation: float
     died_tick: int | None
     family: FamilyView
+    agreements: list[AgreementView]
+    promises: PromiseRecord
     owns: list[BusinessRef] = []  # businesses this citizen owns or founded
     venture: VentureView | None = None
     housing: HousingView

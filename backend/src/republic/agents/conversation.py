@@ -18,6 +18,11 @@ The engine, not the text, decides what happens:
 - `opinion` moves shift listeners' views of the person discussed;
 - `offer_food` moves transfer one unit of food through the ledger, if the
   giver still has it;
+- `propose` moves put an engine-written deal on the table (agreements/); the
+  person addressed answers next with `accept` or `decline`, and only an
+  accepted deal becomes an agreement the engine then tracks;
+- `word` moves pass on how an absent person kept or broke their word, which
+  moves listeners' trust in them;
 - the tone of the turns between two people drives how each updates their
   (directional) view of the other.
 
@@ -37,6 +42,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Activity, Citizen, LifeStage
+from republic.agreements import keeping as agreements
+from republic.agreements.models import CREDITS
+from republic.agreements.offers import Offer, accept_probability, offers_for
 from republic.cognition.provider import ProviderResult
 from republic.cognition.speech import (
     EVERYONE,
@@ -108,6 +116,7 @@ class Conversation:
     model_turns: int = 0  # how many lines the model may write
     turns: list[Turn] = field(default_factory=list)
     calls: list[ModelCall] = field(default_factory=list)
+    offers: dict[str, Offer] = field(default_factory=dict)
 
 
 # -- opening and joining ----------------------------------------------------------
@@ -167,7 +176,7 @@ def _opinions(c: Citizen, present: list[str]) -> list[tuple[str, float]]:
     return found[:MAX_OPINION_MOVES]
 
 
-def _willingness(giver: Citizen, receiver: Citizen) -> float:
+def willingness(giver: Citizen, receiver: Citizen) -> float:
     rel = giver.relationships.get(receiver.id)
     p = giver.personality
     affinity = rel.affinity if rel else 0.0
@@ -186,9 +195,24 @@ class _Plan:
     asked_already: list[str] = field(default_factory=list)
     # Facts and people already brought up here: not worth repeating.
     mentioned: list[str] = field(default_factory=list)
+    money: dict[str, int] = field(default_factory=dict)
+    # Deals on the table: responder -> offer id, until they answer.
+    pending: dict[str, str] = field(default_factory=dict)
+    proposals: dict[str, int] = field(default_factory=dict)  # speaker -> how many made
+    dealt_pairs: list[str] = field(default_factory=list)  # "a|b": one offer per pair
 
 
-def available_moves(sim: Simulation, c: Citizen, plan: _Plan, turn: int) -> list[Move]:
+def _pair(a: str, b: str) -> str:
+    return f"{a}|{b}" if a < b else f"{b}|{a}"
+
+
+def available_moves(
+    sim: Simulation,
+    c: Citizen,
+    plan: _Plan,
+    turn: int,
+    convo: Conversation | None = None,
+) -> list[Move]:
     moves: list[Move] = []
 
     def add(
@@ -205,6 +229,23 @@ def available_moves(sim: Simulation, c: Citizen, plan: _Plan, turn: int) -> list
         )
 
     others = [o for o in plan.present if o != c.id]
+    pending = plan.pending.get(c.id)
+    if pending is not None and convo is not None:
+        offer = convo.offers[pending]
+        proposer = sim.name_of(offer.proposer_id)
+        add(MoveKind.ACCEPT, f"Accept {proposer}'s offer: {offer.summary}", ref=offer.id)
+        add(MoveKind.DECLINE, f"Turn down {proposer}'s offer", ref=offer.id)
+        wants_food = any(t.from_id == c.id and t.resource == FOOD for t in offer.terms)
+        if wants_food and plan.food[c.id] >= 1:
+            # Asked to sell or lend food, they can also simply give it.
+            add(
+                MoveKind.OFFER_FOOD,
+                f"Give {proposer} one portion of your food for nothing "
+                f"(you have {plan.food[c.id]})",
+                ref=offer.proposer_id,
+                target=proposer,
+            )
+        return moves
     if c.id not in plan.spoken:
         add(MoveKind.GREET, "Greet the others (introduce yourself to anyone new)")
     add(MoveKind.CHAT, "Chat: small talk, how you feel, your plans, or reply to what was said")
@@ -234,6 +275,34 @@ def available_moves(sim: Simulation, c: Citizen, plan: _Plan, turn: int) -> list
                 ref=o,
                 target=name,
             )
+    if convo is not None and sim.cfg.agreements.enabled:
+        for key, value in agreements.word_facts(sim, c, plan.present):
+            if key in plan.mentioned:
+                continue
+            subject = sim.name_of(key[len(agreements.WORD_PREFIX) :])
+            verb = "broke their word" if value == "broke" else "kept their word"
+            add(MoveKind.WORD, f"Tell them {subject} {verb}", ref=key)
+        if plan.proposals.get(c.id, 0) < sim.cfg.agreements.max_proposals_per_speaker:
+            excluded = [
+                o for o in others if _pair(c.id, o) in plan.dealt_pairs or o in plan.pending
+            ]
+            for offer in offers_for(
+                sim,
+                c,
+                plan.present,
+                plan.food,
+                plan.money,
+                plan.asked_by,
+                excluded,
+                len(convo.offers),
+            ):
+                convo.offers[offer.id] = offer
+                add(
+                    MoveKind.PROPOSE,
+                    offer.pitch,
+                    ref=offer.id,
+                    target=sim.name_of(offer.responder_id),
+                )
     if turn >= 1:
         add(MoveKind.LEAVE, "Say goodbye and leave the conversation")
     return moves
@@ -306,7 +375,22 @@ def _rule_turn(
             w = 4.0
         elif m.kind == MoveKind.OFFER_FOOD:
             receiver = sim.citizens[m.ref or ""]
-            w = 3.0 * max(0.0, _willingness(speaker, receiver))
+            w = 3.0 * max(0.0, willingness(speaker, receiver))
+            if speaker.id in plan.pending:
+                w *= 0.5  # asked to sell, giving it away is less expected
+        elif m.kind == MoveKind.PROPOSE:
+            w = convo.offers[m.ref or ""].weight
+        elif m.kind in (MoveKind.ACCEPT, MoveKind.DECLINE):
+            yes = accept_probability(sim, speaker, convo.offers[m.ref or ""], plan.food, plan.money)
+            w = yes if m.kind == MoveKind.ACCEPT else 1.0 - yes
+        elif m.kind == MoveKind.WORD:
+            belief = speaker.beliefs.get(m.ref or "")
+            broke = belief is not None and belief.value == "broke"
+            w = (
+                0.35 * (0.6 + 0.4 * (1.0 - p.agreeableness))
+                if broke
+                else 0.15 * (0.5 + p.extraversion)
+            )
         else:  # LEAVE
             w = max(0.0, 0.2 * turn * (1.3 - p.extraversion))
             if speaker.needs.social < 15:
@@ -316,6 +400,8 @@ def _rule_turn(
     tone = _rule_tone(speaker, others, rng)
     if move.kind == MoveKind.OFFER_FOOD:
         to: str | None = move.ref
+    elif move.kind in (MoveKind.PROPOSE, MoveKind.ACCEPT, MoveKind.DECLINE):
+        to = _deal_addressee(convo, move)
     elif move.kind == MoveKind.ASK_FOOD:
         to = max(
             others,
@@ -331,6 +417,11 @@ def _rule_turn(
     return move, to, tone
 
 
+def _deal_addressee(convo: Conversation, move: Move) -> str:
+    offer = convo.offers[move.ref or ""]
+    return offer.responder_id if move.kind == MoveKind.PROPOSE else offer.proposer_id
+
+
 def _rule_text(
     sim: Simulation,
     speaker: Citizen,
@@ -339,6 +430,7 @@ def _rule_text(
     tone: float,
     plan: _Plan,
     rng: random.Random,
+    convo: Conversation | None = None,
 ) -> str:
     to_name = sim.citizens[to].first_name if to else "everyone"
     word = _tone_word(tone)
@@ -361,6 +453,25 @@ def _rule_text(
         return f"{to_name}, I haven't eaten. Could you spare some food?"
     if move.kind == MoveKind.OFFER_FOOD:
         return f"Here, {to_name}, take some of my food."
+    if move.kind == MoveKind.PROPOSE and convo is not None:
+        return convo.offers[move.ref or ""].line
+    if move.kind == MoveKind.ACCEPT:
+        return rng.choice(["Deal.", "All right, it's a deal.", "Agreed."])
+    if move.kind == MoveKind.DECLINE:
+        if word in (Tone.COLD, Tone.HOSTILE):
+            return rng.choice(["No.", "Not a chance."])
+        return rng.choice(["No, thanks.", "I'd rather not.", "Sorry, I can't do that."])
+    if move.kind == MoveKind.WORD:
+        belief = speaker.beliefs.get(move.ref or "")
+        subject = sim.name_of((move.ref or "")[len(agreements.WORD_PREFIX) :])
+        heard = belief is not None and belief.source == KnowledgeSource.HEARSAY
+        if belief is not None and belief.value == "broke":
+            if heard:
+                return f"I heard {subject} doesn't keep their word."
+            return rng.choice([f"{subject} broke a promise to me.", f"Don't trust {subject}."])
+        if heard:
+            return f"I heard {subject} keeps their word."
+        return f"{subject} kept their word with me."
     if move.kind == MoveKind.LEAVE:
         return "I'm done here." if word == Tone.HOSTILE else "I should get going."
     # CHAT
@@ -446,6 +557,8 @@ def _model_turn(
     convo.calls.append(ModelCall(request=request, result=result, valid=True, error=None))
     if move.kind == MoveKind.OFFER_FOOD:
         to_id: str | None = move.ref
+    elif move.kind in (MoveKind.PROPOSE, MoveKind.ACCEPT, MoveKind.DECLINE):
+        to_id = _deal_addressee(convo, move)
     elif response.to == EVERYONE:
         to_id = others[0] if len(others) == 1 else None
     else:
@@ -466,13 +579,14 @@ def plan(sim: Simulation, convo: Conversation) -> None:
     state = _Plan(
         present=list(convo.participants),
         food={p: sim.citizens[p].food for p in convo.participants},
+        money={p: sim.citizens[p].balance for p in convo.participants},
     )
     model_left = convo.model_turns
     for _ in range(max_turns(sim, convo)):
         if len(state.present) < 2:
             break
         speaker = _next_speaker(sim, convo, state, rng)
-        moves = available_moves(sim, speaker, state, len(convo.turns))
+        moves = available_moves(sim, speaker, state, len(convo.turns), convo)
         voiced = None
         if model_left > 0:
             model_left -= 1
@@ -482,7 +596,7 @@ def plan(sim: Simulation, convo: Conversation) -> None:
             by_model = True
         else:
             move, to_id, tone = _rule_turn(sim, convo, state, speaker, moves, rng)
-            text = _rule_text(sim, speaker, move, to_id, tone, state, rng)
+            text = _rule_text(sim, speaker, move, to_id, tone, state, rng, convo)
             by_model = False
         # Everyone still in the conversation hears the line, even if it is
         # addressed to one person.
@@ -502,8 +616,17 @@ def plan(sim: Simulation, convo: Conversation) -> None:
         )
         if speaker.id not in state.spoken:
             state.spoken.append(speaker.id)
-        if move.kind in (MoveKind.SHARE, MoveKind.OPINION) and move.ref:
+        if move.kind in (MoveKind.SHARE, MoveKind.OPINION, MoveKind.WORD) and move.ref:
             state.mentioned.append(move.ref)
+        if move.kind == MoveKind.PROPOSE and move.ref:
+            offer = convo.offers[move.ref]
+            state.pending[offer.responder_id] = offer.id
+            state.proposals[speaker.id] = state.proposals.get(speaker.id, 0) + 1
+            state.dealt_pairs.append(_pair(offer.proposer_id, offer.responder_id))
+        elif move.kind in (MoveKind.ACCEPT, MoveKind.DECLINE) and move.ref:
+            state.pending.pop(speaker.id, None)
+            if move.kind == MoveKind.ACCEPT:
+                _plan_deal(state, convo.offers[move.ref])
         if move.kind == MoveKind.ASK_FOOD and to_id is not None:
             state.asked_by[speaker.id] = to_id
             state.asked_already.append(speaker.id)
@@ -511,8 +634,20 @@ def plan(sim: Simulation, convo: Conversation) -> None:
             state.food[speaker.id] -= 1
             state.food[move.ref] += 1
             state.asked_by.pop(move.ref, None)
+            state.pending.pop(speaker.id, None)  # a gift answers a request to sell
         elif move.kind == MoveKind.LEAVE:
             state.present.remove(speaker.id)
+
+
+def _plan_deal(state: _Plan, offer: Offer) -> None:
+    """What an accepted deal hands over at once, in the planning copies."""
+    for t in offer.terms:
+        if not t.immediate:
+            continue
+        held = state.money if t.resource == CREDITS else state.food
+        if held.get(t.from_id, 0) >= t.quantity:
+            held[t.from_id] -= t.quantity
+            held[t.to_id] = held.get(t.to_id, 0) + t.quantity
 
 
 # -- applying (changes the world, in a fixed order) --------------------------------
@@ -556,6 +691,13 @@ def apply(sim: Simulation, convo: Conversation) -> None:
                 share_opinion(sim, speaker, sim.citizens[listener], t.ref)
         elif t.move == MoveKind.OFFER_FOOD and t.ref:
             give_food(sim, speaker, sim.citizens[t.ref])
+        elif t.move == MoveKind.WORD and t.ref:
+            for listener in t.listeners:
+                agreements.share_word(sim, speaker, sim.citizens[listener], t.ref)
+        elif t.move == MoveKind.ACCEPT and t.ref:
+            form_offer(sim, convo, convo.offers[t.ref])
+        elif t.move == MoveKind.DECLINE and t.ref:
+            decline_offer(sim, convo, convo.offers[t.ref])
     _settle(sim, convo, tick)
 
 
@@ -694,7 +836,10 @@ def _settle(sim: Simulation, convo: Conversation, tick: int) -> None:
 def _notable_line(convo: Conversation, me: str) -> Turn | None:
     rank = {
         MoveKind.OFFER_FOOD: 5,
+        MoveKind.ACCEPT: 5,
+        MoveKind.PROPOSE: 4,
         MoveKind.ASK_FOOD: 4,
+        MoveKind.WORD: 3,
         MoveKind.SHARE: 3,
         MoveKind.OPINION: 3,
         MoveKind.CHAT: 1,
@@ -829,6 +974,36 @@ def give_food(sim: Simulation, giver: Citizen, receiver: Citizen) -> None:
         others=[receiver.id],
         tags=["food", "kindness", receiver.id],
         capacity=sim.cfg.memory.capacity,
+    )
+
+
+def form_offer(sim: Simulation, convo: Conversation, offer: Offer) -> None:
+    """An accepted offer becomes an agreement (or fails if a party cannot pay)."""
+    description = offer.summary
+    terms = [t.model_copy(deep=True) for t in offer.terms]
+    agreements.make_agreement(
+        sim,
+        offer.kind,
+        offer.proposer_id,
+        terms,
+        description,
+        conversation_id=convo.id,
+        location_id=convo.location_id,
+    )
+
+
+def decline_offer(sim: Simulation, convo: Conversation, offer: Offer) -> None:
+    sim.state.agreements.stats.declined += 1
+    proposer = sim.citizens[offer.proposer_id]
+    rel = proposer.relationship(offer.responder_id)
+    rel.affinity = max(-1.0, rel.affinity - 0.01)
+    sim.emit(
+        EventType.DEAL_DECLINED,
+        f"{sim.name_of(offer.responder_id)} turned down {proposer.name}'s offer: {offer.summary}.",
+        [offer.responder_id, offer.proposer_id],
+        convo.location_id,
+        data={"kind": offer.kind.value, "conversation": convo.id},
+        importance=0.2,
     )
 
 

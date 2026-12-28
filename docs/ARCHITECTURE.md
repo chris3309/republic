@@ -42,6 +42,8 @@ republic/
       demographics/  aging and life stages, old-age mortality, attachment and
                      partnerships, family planning, pregnancy and birth,
                      household care for children, estates
+      agreements/    promises, deals and meetings: terms, offers made in
+                     conversation, keeping and breaking, word of mouth
       housing/       property records and leases, rent and evictions, the
                      housing market (listings, renting, buying), sleeping rough
       institutions/  Organization base type (Business is the first kind),
@@ -113,7 +115,7 @@ eleven explicit phases:
 | 4 | Generate proposed actions (Tier 1/2/3) | `agents/routine.py`, `agents/utility.py`, `cognition/` |
 | 5 | Resolve competing actions | `simulation/resolution.py` |
 | 6 | Validate actions | `simulation/engine.py` (`_validate`) |
-| 7 | Apply state transitions | `simulation/engine.py`, `economy/market.py`, `agents/conversation.py` |
+| 7 | Apply state transitions | `simulation/engine.py`, `economy/market.py`, `agents/conversation.py`, `agreements/keeping.py` (handovers, attendance and deadlines, after the tick's conversations) |
 | 8 | Record events | `events/log.py` |
 | 9 | Update memories and relationships | `memory/store.py`, `agents/conversation.py` |
 | 10 | Calculate aggregate metrics | `analytics/metrics.py` |
@@ -138,7 +140,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -188,6 +190,19 @@ without touching their code:
 - `BusinessesConfig` holds the knobs experiments need (start-up capital,
   bankruptcy threshold, whether founding businesses can fail, draw shares,
   `enabled`).
+
+### Agreements
+
+`agreements/` holds promises and deals as data the engine checks: an
+`Agreement` is a list of `Term`s (deliver credits or food to someone, or be
+somewhere, in a window; optionally repeating). Conversations only propose
+offers built by `agreements/offers.py`; `keeping.make_agreement` forms them
+(immediate parts through the ledger, all or nothing) and `keeping.tick`
+resolves them. Other systems can create agreements directly with
+`make_agreement`: a repeating credits delivery is a private loan repayment
+or rent, a repeating wage delivery against attendance a job offer. (The
+housing market keeps its own leases in `housing/`.) Open agreements and the
+counters live in `WorldState.agreements`, so snapshots carry them.
 
 ## 8. Institutions
 

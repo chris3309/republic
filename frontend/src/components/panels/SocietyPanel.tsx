@@ -117,6 +117,31 @@ export function SocietyPanel({
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle>Promises and trust</CardTitle>
+          <span className="text-[10px] text-stone-500">
+            {history.at(-1)?.agreements_made ?? 0} deals · kept{" "}
+            {((history.at(-1)?.promise_keep_rate ?? 0) * 100).toFixed(0)}%
+          </span>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <LineChart
+            xs={xs}
+            min={0}
+            series={[
+              { label: "promises kept", colour: "#8bc57a", values: history.map((m) => m.promises_kept ?? 0) },
+              { label: "promises broken", colour: "#d9534f", values: history.map((m) => m.promises_broken ?? 0) },
+              { label: "open", colour: "#e0b84f", values: history.map((m) => m.agreements_open ?? 0) },
+            ]}
+          />
+          <LineChart
+            xs={xs}
+            format={(v) => v.toFixed(2)}
+            series={[{ label: "mean trust", colour: "#8fc3e0", values: history.map((m) => m.mean_trust ?? 0) }]}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
           <CardTitle>Friendships and mood</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">

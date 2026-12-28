@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from republic.api.manager import ManagedSimulation, SimulationManager
 from republic.api.schemas import (
+    AgreementView,
     CitizenDetail,
     CivicOverview,
     ControlRequest,
@@ -32,7 +33,13 @@ from republic.api.schemas import (
     WorldView,
 )
 from republic.api.settings import Settings
-from republic.api.views import citizen_detail, civic_overview, relationship_graph, world_view
+from republic.api.views import (
+    agreement_view,
+    citizen_detail,
+    civic_overview,
+    relationship_graph,
+    world_view,
+)
 from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
@@ -120,6 +127,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if c is None:
             raise HTTPException(status_code=404, detail="citizen not found")
         return citizen_detail(m.sim, c)
+
+    @app.get("/api/simulations/{sim_id}/agreements")
+    async def get_agreements(sim_id: str, open_only: bool = False) -> list[AgreementView]:
+        """Open agreements and those closed in the last few days, newest first."""
+        sim = managed(sim_id).sim
+        found = [a for a in sim.state.agreements.agreements if a.open or not open_only]
+        found.sort(key=lambda a: (-a.made_tick, a.id))
+        return [agreement_view(sim, a) for a in found[:200]]
 
     @app.get("/api/simulations/{sim_id}/civics")
     async def get_civics(sim_id: str) -> CivicOverview:

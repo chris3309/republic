@@ -63,7 +63,11 @@ class Outlook:
     shift_ticks: int
     works_retail: bool
     lacks_food: bool
-    seen_shortage: bool  # believes the grocery has run out of food
+    seen_shortage: bool  # believes a shop they know of has run out of food
+    # Share of the shops they know of that they believe are out of food
+    # (seen, heard in conversation or found empty in the last two days).
+    shortage_share: float
+    hunger: float  # their own hunger, 0..1
     sees_openings: bool  # believes some business is hiring
     believed_laws: dict[str, int]  # rule type -> main parameter, as believed
     treasury: int | None  # known only to members who attend meetings
@@ -83,7 +87,7 @@ class Outlook:
 
 def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Outlook:
     # Local import: agents.utility imports this package's civics module.
-    from republic.agents.utility import expected_daily_food_cost, money_need
+    from republic.agents.utility import expected_daily_food_cost, known_groceries, money_need
 
     grocery = sim.first_business(BusinessKind.GROCERY)
     price = max(1, belief_int(c, f"price:food:{grocery.id}", grocery.price))
@@ -92,7 +96,15 @@ def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Out
     shift = (employer or grocery).shift_ticks(sim.clock.tick_minutes)
     own_wage = belief_int(c, f"wage:{employer.id}", employer.wage_per_tick) if employer else 0
     known = [belief_int(c, f"wage:{b.id}", 0) for b in sim.state.businesses]
-    stock = c.beliefs.get(f"stock:food:{grocery.id}")
+    # Empty shelves the citizen knows of, at any shop they know: what they saw
+    # themselves, found when they tried to buy, or were told.
+    shops = known_groceries(sim, c) or [grocery]
+    recent = sim.clock.tick - 2 * sim.clock.ticks_per_day
+    empty = 0
+    for shop in shops:
+        stock = c.beliefs.get(f"stock:food:{shop.id}")
+        if stock is not None and stock.value in (0, False) and stock.learned_tick >= recent:
+            empty += 1
     laws: dict[str, int] = {}
     for key, b in c.beliefs.items():
         if key.startswith("law:") and isinstance(b.value, int) and not isinstance(b.value, bool):
@@ -113,7 +125,9 @@ def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Out
         shift_ticks=shift,
         works_retail=employer is not None and employer.business_kind == BusinessKind.GROCERY,
         lacks_food=c.food == 0 or c.needs.hunger >= 60,
-        seen_shortage=stock is not None and stock.value in (0, False),
+        seen_shortage=empty > 0,
+        shortage_share=empty / len(shops),
+        hunger=c.needs.hunger / 100.0,
         sees_openings=any(belief_int(c, f"opening:{b.id}", 0) > 0 for b in sim.state.businesses),
         believed_laws=laws,
         treasury=treasury,
@@ -354,13 +368,21 @@ class PriceCap(RuleType):
         saving = max(0, view.food_price - cap) * view.meals_day
         cut_share = max(0, view.food_price - cap) / view.food_price
         prudence = 0.3 + 0.4 * p.conscientiousness + 0.3 * (1 - p.risk_tolerance)
+        # Cheap food is worth less when the shops they know of are empty.
+        availability = 1.0 - 0.7 * view.shortage_share
         factors = {
-            "cheaper_food": view.personal(saving),
+            "cheaper_food": view.personal(saving) * availability,
             # Cautious citizens expect a cap to empty the shelves, all the more
             # once they have found the shop out of food.
             "shortage_risk": -0.8 * prudence * cut_share - (0.5 if view.seen_shortage else 0.0),
             "fairness": 0.1 * p.empathy - 0.05,
         }
+        if view.shortage_share > 0.0:
+            # Empty shelves under a cap, felt more by the hungry: they blame
+            # the cap (and back its repeal), whatever made the shelves empty.
+            factors["empty_shelves"] = (
+                -1.2 * view.shortage_share * (0.4 + view.hunger) * (0.5 + 0.5 * prudence)
+            )
         if view.works_retail:
             # A shop that must sell cheaper may not be able to pay its staff.
             cut = max(0, view.food_price - cap) / view.food_price

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from republic.agents.citizen import Citizen
+from republic.agreements.keeping import describe_term, is_immune
+from republic.agreements.models import Agreement
 from republic.api.schemas import (
+    AgreementView,
     BusinessRef,
     BusinessView,
     CitizenDetail,
@@ -17,11 +20,13 @@ from republic.api.schemas import (
     HousingView,
     InstitutionView,
     PersonRef,
+    PromiseRecord,
     PropertyView,
     RelationshipGraph,
     RelationshipView,
     SimulationSummary,
     TallyEntry,
+    TermView,
     VentureView,
     VoteView,
     WorldView,
@@ -242,6 +247,56 @@ def family_view(sim: Simulation, c: Citizen) -> FamilyView:
     )
 
 
+def agreement_view(sim: Simulation, ag: Agreement, viewer: str | None = None) -> AgreementView:
+    terms = []
+    for t in ag.terms:
+        mine = viewer is not None and t.from_id == viewer
+        terms.append(
+            TermView(
+                description=describe_term(sim, t),
+                kind=t.kind.value,
+                status=t.status.value,
+                owed_by_citizen=mine,
+                sincere=t.sincere if (mine or viewer is None) and not t.immediate else None,
+                due=None
+                if t.immediate
+                else sim.clock.time_at(t.window_end).isoformat(timespec="minutes"),
+                place=sim.name_of(t.location_id) if t.location_id else None,
+            )
+        )
+    return AgreementView(
+        id=ag.id,
+        kind=ag.kind.value,
+        description=ag.description,
+        outcome=ag.outcome,
+        made_tick=ag.made_tick,
+        proposer=person_ref(sim, ag.proposer_id),
+        parties=[person_ref(sim, pid) for pid in ag.parties],
+        terms=terms,
+    )
+
+
+def citizen_agreements(sim: Simulation, c: Citizen) -> list[AgreementView]:
+    mine = [a for a in sim.state.agreements.agreements if c.id in a.parties]
+    mine.sort(key=lambda a: (not a.open, -a.made_tick, a.id))
+    return [agreement_view(sim, a, c.id) for a in mine[:20]]
+
+
+def promise_record(sim: Simulation, c: Citizen) -> PromiseRecord:
+    kept = broken = 0
+    for other in sim.state.citizens:
+        rel = other.relationships.get(c.id)
+        if rel is not None:
+            kept += rel.promises_kept
+            broken += rel.promises_broken
+    return PromiseRecord(
+        kept=kept,
+        broken=broken,
+        trustworthiness=c.trustworthiness,
+        reputation_immune=is_immune(sim, c.id),
+    )
+
+
 def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
     rels = []
@@ -293,6 +348,8 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         reputation=c.reputation,
         died_tick=c.died_tick,
         family=family_view(sim, c),
+        agreements=citizen_agreements(sim, c),
+        promises=promise_record(sim, c),
         owns=[
             BusinessRef(id=b.id, name=b.name, open=b.is_open, owner=b.owner_id == c.id)
             for b in sim.state.businesses

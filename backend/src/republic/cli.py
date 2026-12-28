@@ -58,6 +58,12 @@ def _print_report(report: RunReport) -> None:
     print(f"  gini (wealth)    {m.get('gini', 0):.3f}")
     print(f"  friendships      {m.get('friendships', 0):.0f}")
     print(
+        f"  agreements       {m.get('agreements_made', 0):.0f} made, "
+        f"{m.get('promises_kept', 0):.0f} promises kept, "
+        f"{m.get('promises_broken', 0):.0f} broken "
+        f"({m.get('promise_keep_rate', 0):.0%} kept), mean trust {m.get('mean_trust', 0):.2f}"
+    )
+    print(
         f"  government       {m.get('councils', 0):.0f} council(s), "
         f"{m.get('council_members', 0):.0f} members, {m.get('laws_in_force', 0):.0f} laws "
         f"in force, {m.get('votes_held', 0):.0f} votes, treasury {m.get('treasury', 0):.0f}"

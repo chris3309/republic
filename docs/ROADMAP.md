@@ -89,23 +89,32 @@
 - [x] Owners and businesses in the UI (map, building inspector, citizen inspector, economy dashboard) and metrics
 - [x] Invariants for business records and premises
 
+## Milestone 6: Agreements
+
+- [x] Agreements as engine-tracked terms: deliver credits or food (at once or in a handover window at a place), attend a meeting; repeating terms for leases and jobs (`make_agreement`)
+- [x] Conversation moves to propose (buy food, food on credit, paid service, promise, meeting), accept and decline; terms always written by the engine, also when a model voices the line
+- [x] Immediate parts handed over through the ledger, all or nothing; deferred parts tracked tick by tick and resolved as kept, broken, lapsed or void
+- [x] Sincerity drawn when a promise is made, keeping decided at each encounter, both shaped by honesty, loyalty, greed, status desire and need
+- [x] Tier 2 appointments (go to the agreed place), and promised food or money weighing on foraging, buying and work
+- [x] Consequences for directional trust and affinity, grievance and promise memories with provenance, and word of kept or broken promises spreading through gossip
+- [x] The Ring of Gyges switch: per-citizen immunity from reputation consequences (`agreements.reputation_immune`)
+- [x] Agreement invariants, metrics (deals, kept, broken, keep rate, mean trust), promises card in the citizen inspector, promises and trust chart, `/agreements` API
+
 ## Next
 
-1. **Agreements in conversation**: promises, deals and plans as moves, stored
-   as memories with provenance and checked later (kept or broken).
-2. **More goods and needs**: safety, autonomy and self-esteem needs, so that
+1. **More goods and needs**: safety, autonomy and self-esteem needs, so that
    savings have more places to go than food and houses.
-3. **More kinds of business**: goods beyond food and raw materials, lending
+2. **More kinds of business**: goods beyond food and raw materials, lending
    between citizens to fund start-ups, business licences as a council law.
-4. **Banking and loans**; public budgets beyond the council's treasury.
-5. **More institutions**: parties, unions, charities and courts as
+3. **Banking and loans**; public budgets beyond the council's treasury.
+4. **More institutions**: parties, unions, charities and courts as
    `Institution` kinds with their own decision procedures (see Milestone 3).
-6. **Experiments**: a config-diff runner for batches of seeds, comparison
+5. **Experiments**: a config-diff runner for batches of seeds, comparison
    reports, dataset export (Parquet), interventions mid-run (shocks, new
    rules), and branching from the UI.
-7. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
+6. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
    free-text memories worth searching.
-8. **Scale**: profile and vectorise the hot paths (needs, perception) for
+7. **Scale**: profile and vectorise the hot paths (needs, perception) for
    1,000+ citizens; move persistence off the event loop.
 
 ## Known limitations
@@ -127,6 +136,9 @@
   (empty shelves, no openings): a council of the unemployed can keep
   tightening a price cap or raising a minimum wage. Meetings are only at the
   town square; there is one council per town.
+- Deals between citizens cover food and credits only, and deferred handovers
+  always happen at the square at 18:00; there is no lending at interest and
+  no way to renegotiate a deadline.
 - The UI shows the first simulation on the server; creating or switching
   simulations is API-only for now (`POST /api/simulations`).
 - Docker images are defined but were not built in the development

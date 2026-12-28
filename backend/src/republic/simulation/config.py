@@ -374,6 +374,47 @@ def government_preset(name: str) -> InstitutionsConfig:
     raise ValueError(f"unknown government preset {name!r}; choose from {', '.join(GOVERNMENTS)}")
 
 
+class AgreementsConfig(BaseModel):
+    """Promises, deals and appointments made in conversation (agreements/).
+    Documented in SIMULATION_RULES.md §12. `enabled = False` turns the whole
+    section off; runs are then identical to the engine without it."""
+
+    enabled: bool = True
+    # Deferred handovers and meetings happen in a one-hour window at this time
+    # of day: today if the deal is made before `same_day_cutoff_minute`,
+    # otherwise tomorrow.
+    handover_minute: int = Field(default=18 * 60, ge=0, lt=24 * 60)
+    window_minutes: int = Field(default=60, ge=15, le=6 * 60)
+    same_day_cutoff_minute: int = Field(default=15 * 60, ge=0, le=24 * 60)
+    # At most this many proposals per speaker in one conversation.
+    max_proposals_per_speaker: int = Field(default=1, ge=0, le=5)
+    # Price a citizen offers or asks for a portion of food, as a share of the
+    # grocery price they believe.
+    spot_price_factor: float = Field(default=0.9, gt=0.0)
+    credit_price_factor: float = Field(default=1.15, gt=0.0)
+    service_price_factor: float = Field(default=0.75, gt=0.0)
+    service_food_quantity: int = Field(default=2, ge=1, le=10)
+    # Consequences for the beneficiary's view of the other party.
+    kept_trust_gain: float = 0.06
+    kept_affinity_gain: float = 0.05
+    broken_trust_loss: float = 0.15
+    broken_affinity_loss: float = 0.12
+    # How far word of kept or broken promises moves a listener's trust.
+    word_broke_trust_shift: float = 0.1
+    word_kept_trust_shift: float = 0.04
+    # Word of a kept or broken promise is passed on for this many days.
+    word_days: int = Field(default=4, ge=0)
+    # Hearsay about someone's word is passed on at most this many hops from
+    # the person it happened to (1 = only first-hand accounts are retold).
+    word_max_hops: int = Field(default=2, ge=0)
+    # Closed agreements stay visible (citizen panel, API) for this many days.
+    history_days: int = Field(default=3, ge=0)
+    # The Ring of Gyges: citizens (ids or full names) whose broken promises
+    # have no consequences for how others see them. Their own choices to make
+    # and keep promises then leave out what it would do to their reputation.
+    reputation_immune: list[str] = []
+
+
 class WorldConfig(BaseModel):
     movement_points_per_tick: int = 10
     house_capacity: int = 3
@@ -396,6 +437,7 @@ class SimulationConfig(BaseModel):
     businesses: BusinessesConfig = BusinessesConfig()
     housing: HousingConfig = HousingConfig()
     institutions: InstitutionsConfig = InstitutionsConfig()
+    agreements: AgreementsConfig = AgreementsConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).

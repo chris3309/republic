@@ -16,6 +16,10 @@ class SimClock(BaseModel):
     def now(self) -> datetime:
         return self.start_time + timedelta(minutes=self.tick * self.tick_minutes)
 
+    def time_at(self, tick: int) -> datetime:
+        """The simulated time at the start of `tick`."""
+        return self.start_time + timedelta(minutes=tick * self.tick_minutes)
+
     @property
     def ticks_per_day(self) -> int:
         return (24 * 60) // self.tick_minutes

@@ -71,6 +71,13 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
     else:
         n_households = len(homes)
 
+    deals = state.agreements
+    open_agreements = sum(1 for a in deals.agreements if a.open)
+    resolved = deals.stats.terms_kept + deals.stats.terms_broken
+    trusts = [
+        rel.trust for c in alive for rel in c.relationships.values() if rel.familiarity > 0.05
+    ]
+
     return {
         "tick": float(sim.clock.tick),
         "day": float(sim.clock.day),
@@ -129,6 +136,13 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "avg_valence": round(mean([c.emotion.valence for c in alive]), 3),
         "starving": float(sum(1 for c in alive if c.needs.hunger >= 85)),
         "friendships": float(friendships),
+        "mean_trust": round(mean(trusts), 4),
+        "agreements_made": float(deals.stats.made),
+        "agreements_open": float(open_agreements),
+        "deals_declined": float(deals.stats.declined),
+        "promises_kept": float(deals.stats.terms_kept),
+        "promises_broken": float(deals.stats.terms_broken),
+        "promise_keep_rate": round(deals.stats.terms_kept / resolved, 4) if resolved else 0.0,
         # Civic life (institutions/).
         "councils": float(len(state.institutions)),
         "council_members": float(sum(len(i.member_ids) for i in state.institutions)),

@@ -358,3 +358,28 @@ def test_a_stressed_town_founds_its_own_council() -> None:
     assert inst.meetings_held >= 1 and inst.votes
     assert sim.invariant_violations == []
     assert sim.log.counts.get(EventType.INSTITUTION_FOUNDED.value, 0) == 1
+
+
+def test_empty_shelves_and_hunger_turn_members_against_a_price_cap() -> None:
+    sim = make_sim(population=20, seed=3)
+    leader = sim.state.citizens[0]
+    inst = _council(sim, [leader])
+    civics.enact_law(sim, inst, "price_cap", {"max_price": 30}, leader)
+    member = sim.state.citizens[1]
+    shop = sim.first_business(BusinessKind.GROCERY)
+    tick = sim.clock.tick
+    option = civics.Option("repeal", "price_cap", {"max_price": 30}, inst.law_of("price_cap"))
+    believe(member, f"stock:food:{shop.id}", 20, KnowledgeSource.OBSERVATION, tick)
+    member.needs.hunger = 20.0
+    stocked, _ = civics.support(sim, member, outlook(sim, member, inst), option)
+    # Later they find the shop empty, and they are hungry.
+    believe(member, f"stock:food:{shop.id}", 0, KnowledgeSource.OBSERVATION, tick + 1)
+    member.needs.hunger = 85.0
+    view = outlook(sim, member, inst)
+    assert view.seen_shortage and view.shortage_share > 0 and view.hunger == 0.85
+    empty, factors = civics.support(sim, member, view, option)
+    assert empty > stocked + 0.5
+    assert factors["empty_shelves"] > 0  # repealing the cap answers the empty shelves
+    # Old news does not count: an empty shelf seen three days ago is forgotten here.
+    member.beliefs[f"stock:food:{shop.id}"].learned_tick = tick - 3 * sim.clock.ticks_per_day
+    assert not outlook(sim, member, inst).seen_shortage

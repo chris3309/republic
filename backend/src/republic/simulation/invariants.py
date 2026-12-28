@@ -66,6 +66,7 @@ def check_invariants(sim: Simulation) -> list[str]:
             problems.append(f"{b.name} lists an employee twice")
     problems.extend(_business_problems(sim))
     problems.extend(_family_problems(sim))
+    problems.extend(_agreement_problems(sim))
     if housing_on(sim):
         problems.extend(_housing_problems(sim))
     problems.extend(_civic_problems(sim))
@@ -191,4 +192,40 @@ def _civic_problems(sim: Simulation) -> list[str]:
             c = sim.citizens.get(cid)
             if c is None or not c.alive:
                 problems.append(f"drive {drive.id} lists {cid} who is not alive")
+    return problems
+
+
+def _agreement_problems(sim: Simulation) -> list[str]:
+    """Agreements are consistent: known parties, sane terms, and every delivery
+    the engine counts as kept was carried out through the ledger."""
+    from republic.agreements.models import TermKind, TermStatus
+
+    problems: list[str] = []
+    ids: list[str] = []
+    for ag in sim.state.agreements.agreements:
+        if ag.id in ids:
+            problems.append(f"agreement {ag.id} appears twice")
+        ids.append(ag.id)
+        for t in ag.terms:
+            for pid in (t.from_id, t.to_id):
+                if pid not in sim.citizens:
+                    problems.append(f"term {t.id} names unknown citizen {pid}")
+            if t.from_id == t.to_id:
+                problems.append(f"term {t.id} is owed to the debtor themselves")
+            if t.from_id not in ag.parties or t.to_id not in ag.parties:
+                problems.append(f"term {t.id} involves someone outside agreement {ag.id}")
+            if t.quantity < 0 or not 0 <= t.periods_done <= t.periods:
+                problems.append(f"term {t.id} has impossible amounts")
+            handovers = t.periods_done + (1 if t.immediate else 0)
+            if (
+                t.kind == TermKind.DELIVER
+                and t.status == TermStatus.KEPT
+                and len(t.transaction_seqs) != handovers
+            ):
+                problems.append(f"term {t.id} was kept without a matching handover")
+            if t.status == TermStatus.OPEN:
+                if t.window_end < sim.clock.tick:
+                    problems.append(f"term {t.id} is open past its deadline")
+                if not (sim.citizens[t.from_id].alive and sim.citizens[t.to_id].alive):
+                    problems.append(f"term {t.id} is open with a dead party")
     return problems

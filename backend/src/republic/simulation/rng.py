@@ -30,6 +30,7 @@ STREAM_NAMES: tuple[str, ...] = (
     "business",
     "housing",
     "civics",
+    "agreements",
 )
 
 
@@ -94,6 +95,10 @@ class RngStreams:
     @property
     def civics(self) -> random.Random:
         return self._streams["civics"]
+
+    @property
+    def agreements(self) -> random.Random:
+        return self._streams["agreements"]
 
     # -- serialisation -------------------------------------------------
     def to_state(self) -> RngState:
