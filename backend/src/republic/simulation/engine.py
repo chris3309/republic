@@ -73,6 +73,7 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.SIMULATION_STARTED: EventCategory.SYSTEM,
     EventType.DAY_STARTED: EventCategory.SYSTEM,
     EventType.NOTICE_POSTED: EventCategory.SYSTEM,
+    EventType.INTERVENTION: EventCategory.SYSTEM,
     EventType.FOOD_PURCHASED: EventCategory.ECONOMY,
     EventType.PURCHASE_FAILED: EventCategory.ECONOMY,
     EventType.WAGE_CHANGED: EventCategory.ECONOMY,
@@ -614,6 +615,8 @@ class Simulation:
         return list(found.values())
 
     def can_talk(self, a: Citizen, b: Citizen) -> bool:
+        if a.language != b.language:
+            return False
         if a.location_id is not None and a.location_id == b.location_id:
             return True
         if self._inside(a) or self._inside(b):
@@ -1402,7 +1405,11 @@ class Simulation:
                     continue
                 if self.rng.social.random() >= 0.04 * (0.5 + c.personality.extraversion):
                     continue
-                others = [o for o in people if o.id != c.id and o.talked_tick != tick]
+                others = [
+                    o
+                    for o in people
+                    if o.id != c.id and o.talked_tick != tick and o.language == c.language
+                ]
                 if not others:
                     continue
                 other = others[self.rng.social.randrange(len(others))]
@@ -1443,7 +1450,11 @@ class Simulation:
                     continue
                 if self.rng.social.random() >= chance * (0.5 + c.personality.extraversion):
                     continue
-                others = [o for o in people if o.id != c.id and o.talked_tick != tick]
+                others = [
+                    o
+                    for o in people
+                    if o.id != c.id and o.talked_tick != tick and o.language == c.language
+                ]
                 if not others:
                     continue
                 other = others[self.rng.social.randrange(len(others))]

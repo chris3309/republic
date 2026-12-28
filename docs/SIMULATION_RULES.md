@@ -180,6 +180,11 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
 
 - Two citizens can talk when they are in the same place or within 2 tiles in
   the open, both awake, and neither has talked this tick.
+- **Languages.** Everyone speaks language 0 unless an experiment splits the
+  town (Tower of Babel, §16). Citizens with different languages never hold a
+  conversation: no chats in the open, at work or at home, no group joins,
+  so no news, deals or new attachment pass between them. Children speak
+  their first parent's language.
 - The target accepts with probability
   `0.35 + 0.4 × extraversion + 0.3 × affinity_to_initiator + 0.1 × mood − 0.2 if working`
   (clamped 0.05–0.95).
@@ -1338,3 +1343,31 @@ and 11).
 or stopped being clear; running totals) and `insights_held`. Every insight ever
 formed is held or has faded; a citizen who dies keeps theirs. A general insight
 always rests on at least two others.
+
+## 16. Experiments: mid-run interventions
+
+An experiment (`experiments/`, [EXPERIMENTS.md](EXPERIMENTS.md)) may change
+the world between ticks, at 06:00 on a given day, before the day's planning.
+Each change is recorded as an `intervention` event (category `system`).
+None of them is a rule of the world: citizens do not expect them, and only
+notice their effects.
+
+- `set`: one config value (or the current value times a factor). Validated
+  against the field's limits. Only values the engine reads during the run
+  change anything; the provider, model, population, seed and tick length
+  cannot change mid-run.
+- `deposit`: wild food or timber capacity and daily regrowth, per founding
+  citizen; optionally topped up to the new capacity.
+- `redistribute`: each living citizen's balance moves `share` of the way to
+  the average. Whole-credit targets add up to the same total (remainders go
+  to the largest fractions); citizens above their target pay those below
+  it, in the town's order, through the ledger with reason `redistribution`.
+  Houses, businesses and food are untouched.
+- `nudge_trait`: one founding citizen's trait changes by `delta`, clamped
+  to 0..1.
+- `languages`: living citizens' households (by current home, in the order
+  the town lists citizens) are dealt into `count` languages in turn (§5).
+- `reputation_immune`: founding citizens (or everyone alive) are added to
+  `agreements.reputation_immune` (the Ring of Gyges, §12).
+- `rent_cap`, `evictions`: the runtime housing rules (§10).
+

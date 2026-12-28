@@ -245,6 +245,7 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
         life_stage=LifeStage.INFANT,
         generation=max(p.generation for p in all_parents) + 1,
         parent_ids=[p.id for p in all_parents],
+        language=pa.language,  # children learn their household's language
         skills={"farming": 0.0, "crafting": 0.0, "retail": 0.0},
     )
     child.needs.hunger = 15.0

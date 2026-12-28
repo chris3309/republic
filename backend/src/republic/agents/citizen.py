@@ -468,6 +468,10 @@ class Citizen(BaseModel):
     forage_progress: float = 0.0
     last_board_tick: int | None = None  # when they last read the notice board
     talked_tick: int = -1
+    # Which language the citizen speaks (Tower of Babel experiment). Everyone
+    # starts with language 0; only an experiment's intervention splits them.
+    # Citizens with different languages cannot hold a conversation.
+    language: int = 0
     last_trigger_day: dict[str, int] = {}
     collapsed: bool = False
 
