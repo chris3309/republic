@@ -66,6 +66,12 @@ class EventType(StrEnum):
     LIFE_STAGE_CHANGED = "life_stage_changed"
     CAME_OF_AGE = "came_of_age"
     INHERITED = "inherited"
+    VENTURE_PLANNED = "venture_planned"
+    BUSINESS_FOUNDED = "business_founded"
+    VENTURE_FAILED = "venture_failed"
+    OWNER_INVESTED = "owner_invested"
+    BUSINESS_INHERITED = "business_inherited"
+    BUSINESS_CLOSED = "business_closed"
 
 
 class Event(BaseModel):

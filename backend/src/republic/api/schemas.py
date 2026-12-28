@@ -15,7 +15,10 @@ from republic.agents.citizen import (
     Goal,
     Needs,
     Personality,
+    VentureDecision,
+    VenturePlan,
 )
+from republic.economy.business import PricingChoice
 from republic.events.models import Event
 from republic.memory.models import Belief, Memory
 from republic.world.grid import Location, Tile
@@ -111,6 +114,20 @@ class BusinessView(BaseModel):
     shift_start_minute: int
     shift_end_minute: int
     staffed: bool
+    # Ownership (citizen-founded businesses; the town's founding ones have none).
+    status: str = "open"
+    owner_id: str | None = None
+    owner_name: str | None = None
+    founder_name: str | None = None
+    founded_day: int | None = None
+    closed_day: int | None = None
+    closure_reason: str | None = None
+    capital_invested: int = 0
+    owner_drawn: int = 0
+    arrears: int = 0
+    insolvent_days: int = 0
+    profit_yesterday: int = 0
+    pricing: PricingChoice | None = None
 
 
 class WorldView(BaseModel):
@@ -155,6 +172,21 @@ class FamilyView(BaseModel):
     family_plan: FamilyPlan | None
 
 
+class BusinessRef(BaseModel):
+    id: str
+    name: str
+    open: bool
+    owner: bool  # False: founded it, but it passed to someone else or closed
+
+
+class VentureView(BaseModel):
+    """The citizen's latest daily decision about starting a business."""
+
+    decision: VentureDecision | None
+    plan: VenturePlan | None
+    ventures_failed: int
+
+
 class CitizenDetail(BaseModel):
     identity: CitizenIdentity
     biography: str
@@ -182,6 +214,8 @@ class CitizenDetail(BaseModel):
     reputation: float
     died_tick: int | None
     family: FamilyView
+    owns: list[BusinessRef] = []  # businesses this citizen owns or founded
+    venture: VentureView | None = None
 
 
 class TickMessage(BaseModel):
@@ -193,6 +227,9 @@ class TickMessage(BaseModel):
     metrics: dict[str, float]
     # Identities of citizens born this tick or whose age, stage or home changed.
     identities: list[CitizenIdentity] = []
+    # Sent when the map changed (a business was built or closed).
+    rows: list[str] | None = None
+    locations: list[Location] | None = None
 
 
 class StatusMessage(BaseModel):

@@ -88,6 +88,8 @@ class ManagedSimulation:
             events=result.events,
             metrics=sim.metrics,
             identities=[identity(sim.citizens[cid]) for cid in result.identity_changes],
+            rows=sim.state.town.grid.rows if result.map_changed else None,
+            locations=sim.state.town.locations if result.map_changed else None,
         ).model_dump_json()
         self.broadcast(message)
 

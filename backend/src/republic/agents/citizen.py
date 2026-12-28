@@ -91,6 +91,7 @@ class IntentionKind(StrEnum):
     FORAGE = "forage"
     QUIT_JOB = "quit_job"
     WANDER = "wander"
+    FOUND_BUSINESS = "found_business"  # go to a site and set up a business
 
 
 class IntentionSource(StrEnum):
@@ -183,6 +184,26 @@ class FamilyPlan(BaseModel):
     factors: dict[str, float] = {}
 
 
+class VenturePlan(BaseModel):
+    """A citizen's decision, made today, to found a business at a site."""
+
+    day: int
+    business_kind: str  # "grocery" | "farm" | "workshop"
+    site_id: str
+
+
+class VentureDecision(BaseModel):
+    """An adult's latest daily decision about founding a business."""
+
+    day: int
+    wants_venture: bool
+    probability: float
+    business_kind: str
+    site_id: str
+    funds_needed: int
+    factors: dict[str, float] = {}
+
+
 class ActionRecord(BaseModel):
     tick: int
     action: str
@@ -225,6 +246,10 @@ class Citizen(BaseModel):
     spent_today: int = 0
     days_employed: int = 0
     days_unemployed: int = 0
+    # Enterprise (see economy/enterprise.py).
+    venture: VenturePlan | None = None
+    venture_decision: VentureDecision | None = None
+    ventures_failed: int = 0
 
     # Physical state.
     position: Tile

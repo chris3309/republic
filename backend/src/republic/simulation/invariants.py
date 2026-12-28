@@ -56,10 +56,43 @@ def check_invariants(sim: Simulation) -> list[str]:
                 problems.append(f"{b.name} lists {cid} who works elsewhere")
         if len(b.member_ids) != len(dict.fromkeys(b.member_ids)):
             problems.append(f"{b.name} lists an employee twice")
+    problems.extend(_business_problems(sim))
     problems.extend(_family_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
+    return problems
+
+
+def _business_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    seen_sites: dict[str, str] = {}
+    for b in sim.state.businesses:
+        loc = sim.locations.get(b.location_id)
+        if b.is_open:
+            if loc is None or loc.business_id != b.id:
+                problems.append(f"{b.name} is not recorded at its premises")
+            if b.location_id in seen_sites:
+                problems.append(f"{b.name} shares premises with {seen_sites[b.location_id]}")
+            seen_sites[b.location_id] = b.name
+            if b.owner_id is not None and b.owner_id not in sim.citizens:
+                problems.append(f"{b.name} has an unknown owner")
+            if any(v <= 0 for v in b.arrears.values()):
+                problems.append(f"{b.name} records non-positive arrears")
+        else:
+            if b.member_ids:
+                problems.append(f"closed {b.name} still has staff")
+            if b.owner_id is not None and (b.balance != 0 or any(b.inventory.values())):
+                problems.append(f"closed {b.name} still holds money or stock")
+            if loc is not None and loc.business_id == b.id:
+                problems.append(f"closed {b.name} still occupies its premises")
+            if b in sim.open_businesses:
+                problems.append(f"closed {b.name} is listed as open")
+    for loc in sim.state.town.locations:
+        if loc.business_id is not None:
+            biz = sim.businesses.get(loc.business_id)
+            if biz is None or not biz.is_open or biz.location_id != loc.id:
+                problems.append(f"{loc.name} points to a business that is not there")
     return problems
 
 

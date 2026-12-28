@@ -40,8 +40,10 @@ export function Dashboard() {
   );
 
   const world = state.world;
-  const location = locationId ? world?.locations.find((l) => l.id === locationId) : undefined;
-  const business = location ? state.businesses.find((b) => b.location_id === location.id) : undefined;
+  const location = locationId ? state.locations.find((l) => l.id === locationId) : undefined;
+  // The business trading here, or else the last one that did (closed premises).
+  const here = location ? state.businesses.filter((b) => b.location_id === location.id) : [];
+  const business = here.find((b) => b.status === "open") ?? here.at(-1);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -59,6 +61,9 @@ export function Dashboard() {
           {world ? (
             <TownCanvas
               world={world}
+              rows={state.rows}
+              locations={state.locations}
+              mapVersion={state.mapVersion}
               citizens={state.citizens}
               identities={state.identities}
               summary={state.summary}

@@ -66,6 +66,12 @@ def observe(sim: Simulation, c: Citizen) -> None:
                         tags=["food", "price", biz.id],
                         capacity=sim.cfg.memory.capacity,
                     )
+        if loc.kind == LocationKind.VACANT:
+            # Premises of a business that has closed: anyone here can see it.
+            for gone in sim.state.businesses:
+                if gone.location_id == loc_id and not gone.is_open:
+                    believe(c, f"closed:{gone.id}", True, OBS, tick)
+                    believe(c, f"opening:{gone.id}", 0, OBS, tick)
         if loc.kind == LocationKind.WILDS:
             deposit = sim.deposit("wild_food")
             believe(c, f"wild_food:{loc.id}", int(deposit.amount), OBS, tick)
@@ -86,6 +92,7 @@ def read_notice_board(sim: Simulation, c: Citizen) -> int:
             "opening": f"opening:{notice.business_id}",
             "price": f"price:food:{notice.business_id}",
             "wage": f"wage:{notice.business_id}",
+            "closed": f"closed:{notice.business_id}",
         }[notice.kind]
         if believe(
             c,

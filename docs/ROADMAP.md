@@ -48,15 +48,28 @@
 - [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
 - [x] Family card in the citizen inspector, families chart, children drawn smaller
 
+## Milestone 3: Citizen-run businesses
+
+- [x] Empty lots in the town and vacant premises left by closed businesses
+- [x] Daily venture decision per adult with recorded factors (ambition, risk, savings, unemployment, opportunity from beliefs, past failures)
+- [x] Founding as a validated, contested action: start-up capital from savings, building materials bought and used up, the map rebuilt
+- [x] Several businesses of each kind: wholesale buyers pick the cheapest seller, shoppers compare the shops they know of
+- [x] Owners work in their business, choose prices daily (hold, raise, cut, undercut), take draws, put savings in when it runs short
+- [x] Wage arrears owed by owned businesses, paid back first
+- [x] Bankruptcy after consecutive insolvent days, with a recorded wind-down (layoffs, stock sold off, arrears paid pro rata, the rest to the owner, premises vacant)
+- [x] Succession to heirs when an owner dies
+- [x] Hooks for institutions: price caps and a minimum wage in `market_rules`, daily profit per business
+- [x] Owners and businesses in the UI (map, building inspector, citizen inspector, economy dashboard) and metrics
+- [x] Invariants for business records and premises
+
 ## Next
 
 1. **Agreements in conversation**: promises, deals and plans as moves, stored
    as memories with provenance and checked later (kept or broken).
 2. **More goods and needs**: housing (rent, ownership), safety, autonomy and
    self-esteem needs, so that savings have somewhere to go.
-3. **Private businesses**: citizens found businesses (Tier 3), own them, set
-   prices and hire. Bankruptcy. (Estates already pass to families; see
-   SIMULATION_RULES.md §8.)
+3. **More kinds of business**: goods beyond food and raw materials, and
+   lending between citizens to fund start-ups.
 4. **Banking and loans**, then taxation and public budgets.
 5. **Institutions**: councils, parties, unions, charities and courts as
    `Organization` subclasses with members, rules and decision procedures,
@@ -77,7 +90,10 @@
   life-course compression the town ages quickly and few founders are fertile.
 - Food is the only consumer good, so money accumulates with workers and
   unemployment settles high (see SIMULATION_RULES.md §7).
-- One business of each kind; no competition yet.
+- Businesses sell only food and raw materials, so competition is mostly
+  between groceries and market gardens; there is no borrowing to start one.
+- Owners cannot close voluntarily or sell their business; it ends only by
+  bankruptcy or an owner dying without an heir.
 - The UI shows the first simulation on the server; creating or switching
   simulations is API-only for now (`POST /api/simulations`).
 - Docker images are defined but were not built in the development

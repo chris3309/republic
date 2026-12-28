@@ -81,7 +81,13 @@ def work_tick(sim: Simulation, c: Citizen, biz: Business) -> None:
         c.unpaid_wage_ticks = max(0, c.unpaid_wage_ticks - 1)
     else:
         biz.today.unpaid_worker_ticks += 1
+        if c.id == biz.owner_id:
+            return  # an owner going without their own wage owes it to nobody
         c.unpaid_wage_ticks += 1
+        if biz.is_owned and wage > 0:
+            # Owned businesses owe unpaid wages (paid back before the owner
+            # draws, and first in a wind-down). See economy/enterprise.py.
+            biz.arrears[c.id] = biz.arrears.get(c.id, 0) + wage
         day = sim.clock.day
         if biz.unpaid_reported_day != day:
             biz.unpaid_reported_day = day
@@ -280,19 +286,77 @@ def process_applications(sim: Simulation, biz: Business, applicants: list[Citize
 
 
 def daily_planning(sim: Simulation) -> None:
-    """Run every business's daily rules at the start of each simulated day."""
-    for biz in sim.state.businesses:
+    """Run every business's daily rules at the start of each simulated day.
+
+    Owned businesses (economy/enterprise.py) add steps: settling arrears and
+    owner investment, the bankruptcy check, the owner's own pricing decision
+    and owner draws.
+    """
+    # Imported here: enterprise imports this module.
+    from republic.economy import enterprise
+
+    owned = sim.cfg.businesses.enabled
+    for biz in sim.open_businesses:
         _roll_stats(sim, biz)
         _spoil(sim, biz)
-    for biz in sim.state.businesses:
+    for biz in sim.open_businesses:
         _attendance(sim, biz)
-    for biz in sim.state.businesses:
-        _adjust_price(sim, biz)
+    if owned:
+        enterprise.settle_accounts(sim)
+        enterprise.check_insolvency(sim)
+    for biz in sim.open_businesses:
+        if owned and biz.owner_id is not None:
+            enterprise.owner_price(sim, biz)
+        else:
+            _adjust_price(sim, biz)
     _restock(sim)
-    for biz in sim.state.businesses:
+    if owned:
+        enterprise.owner_draws(sim)
+    for biz in sim.open_businesses:
         _adjust_wage(sim, biz)
         _staffing(sim, biz)
     _post_notices(sim)
+
+
+def clamp_price(sim: Simulation, biz: Business, price: int) -> int:
+    """Apply any price cap in force for this kind of business (MarketRules)."""
+    cap = sim.state.market_rules.price_caps.get(biz.business_kind.value)
+    if cap is not None and price > cap:
+        return max(1, cap)
+    return price
+
+
+def wage_floor(sim: Simulation) -> int:
+    """The lowest wage a business may pay (config, raised by MarketRules)."""
+    floor = sim.cfg.economy.min_wage_per_tick
+    rule = sim.state.market_rules.min_wage_per_tick
+    return max(floor, rule) if rule is not None else floor
+
+
+def cheapest(sim: Simulation, kind: BusinessKind, with_stock: bool = False) -> Business | None:
+    """The open business of this kind with the lowest price (ties: oldest)."""
+    best: Business | None = None
+    for b in sim.open_businesses:
+        if b.business_kind != kind:
+            continue
+        if with_stock and b.inventory.get(b.product, 0) <= 0:
+            continue
+        if best is None or b.price < best.price:
+            best = b
+    return best
+
+
+def reference_price(sim: Simulation, kind: BusinessKind) -> int:
+    """The going price of what businesses of this kind sell."""
+    best = cheapest(sim, kind)
+    if best is not None:
+        return best.price
+    eco = sim.cfg.economy
+    return {
+        BusinessKind.FARM: eco.initial_wholesale_food_price,
+        BusinessKind.WORKSHOP: eco.initial_raw_material_price,
+        BusinessKind.GROCERY: eco.initial_retail_food_price,
+    }[kind]
 
 
 def _roll_stats(sim: Simulation, biz: Business) -> None:
@@ -339,6 +403,9 @@ def _attendance(sim: Simulation, biz: Business) -> None:
         if not c.alive:
             separate(sim, c, biz, EventType.LAID_OFF, "deceased")
             continue
+        if cid == biz.owner_id:
+            c.worked_this_shift = False  # owners keep their own hours
+            continue
         if c.worked_this_shift:
             c.missed_shifts = 0
         else:
@@ -365,6 +432,16 @@ def _target_stock(sim: Simulation, biz: Business) -> float:
     return max(5.0, biz.demand_ema * 2.0)
 
 
+def target_stock(sim: Simulation, biz: Business) -> float:
+    """Stock the business aims to hold (see SIMULATION_RULES.md §4)."""
+    return _target_stock(sim, biz)
+
+
+def adjust_price(sim: Simulation, biz: Business) -> None:
+    """The rule-based price step used by businesses without an owner."""
+    _adjust_price(sim, biz)
+
+
 def unit_cost(sim: Simulation, biz: Business) -> float:
     """Labour (and input) cost of one unit at today's wage and staff skills.
 
@@ -375,8 +452,8 @@ def unit_cost(sim: Simulation, biz: Business) -> float:
     skill = sum(skill_factor(c, biz) for c in staff) / len(staff) if staff else 1.0
     if biz.business_kind == BusinessKind.FARM:
         per_tick = sim.cfg.scale(cfg.farm_food_per_worker_tick) * skill
-        workshop = sim.first_business(BusinessKind.WORKSHOP)
-        return biz.wage_per_tick / per_tick + cfg.farm_raw_per_food * workshop.price
+        raw_price = reference_price(sim, BusinessKind.WORKSHOP)
+        return biz.wage_per_tick / per_tick + cfg.farm_raw_per_food * raw_price
     if biz.business_kind == BusinessKind.WORKSHOP:
         per_tick = sim.cfg.scale(cfg.workshop_raw_per_worker_tick) * skill
         return biz.wage_per_tick / per_tick
@@ -398,18 +475,18 @@ def _adjust_price(sim: Simulation, biz: Business) -> None:
     if biz.business_kind == BusinessKind.GROCERY:
         # Cost-plus pricing: aim for a markup over the wholesale price that
         # widens when shelves run short and narrows when they overflow.
-        farm = sim.first_business(BusinessKind.FARM)
+        wholesale = reference_price(sim, BusinessKind.FARM)
         markup = sim.cfg.economy.retail_markup
         if stock < 0.5 * target:
             markup += 0.3
         elif stock > 1.5 * target:
             markup -= 0.25
-        aim = max(1, round(farm.price * (1 + markup)))
+        aim = max(1, round(wholesale * (1 + markup)))
         new = old + step if aim > old else old - step if aim < old else old
         if abs(aim - old) < step:
             new = aim
-        floor = max(1, math.ceil(farm.price * 1.1))
-    new = max(floor, new)
+        floor = max(1, math.ceil(wholesale * 1.1))
+    new = clamp_price(sim, biz, max(floor, new))
     if new != old:
         biz.price = new
         sim.emit(
@@ -422,12 +499,12 @@ def _adjust_price(sim: Simulation, biz: Business) -> None:
         )
 
 
-def _buy_wholesale(sim: Simulation, buyer: Business, seller: Business, want: int) -> None:
+def _buy_wholesale(sim: Simulation, buyer: Business, seller: Business, want: int) -> int:
     reserve = buyer.daily_payroll(sim.clock.tick_minutes)
     affordable = max(0, (buyer.balance - reserve) // max(1, seller.price))
     qty = min(want, seller.inventory.get(seller.product, 0), affordable)
     if qty <= 0:
-        return
+        return 0
     cost = sim.ledger.trade(buyer.id, seller.id, seller.product, qty, seller.price, "wholesale")
     seller.today.revenue += cost
     seller.today.units_sold += qty
@@ -441,22 +518,50 @@ def _buy_wholesale(sim: Simulation, buyer: Business, seller: Business, want: int
         data={"buyer": buyer.id, "seller": seller.id, "quantity": qty, "cost": cost},
         importance=0.35,
     )
+    return qty
+
+
+def _sellers(sim: Simulation, kind: BusinessKind) -> list[Business]:
+    """Open sellers of one kind, cheapest first (ties: oldest first)."""
+    found = [b for b in sim.open_businesses if b.business_kind == kind]
+    return sorted(found, key=lambda b: b.price)  # sorted() is stable
+
+
+def _buy_from_cheapest(sim: Simulation, buyer: Business, kind: BusinessKind, want: int) -> None:
+    for seller in _sellers(sim, kind):
+        if want <= 0:
+            return
+        if seller.inventory.get(seller.product, 0) <= 0:
+            continue
+        want -= _buy_wholesale(sim, buyer, seller, want)
+
+
+def raw_need(sim: Simulation, farm: Business) -> int:
+    """Raw materials a farm wants to hold for two days of production."""
+    cfg = sim.cfg.economy
+    shift = farm.shift_ticks(sim.clock.tick_minutes)
+    expected_food = len(farm.member_ids) * shift * cfg.farm_food_per_worker_tick
+    return math.ceil(expected_food * cfg.farm_raw_per_food * 2) - farm.inventory.get(RAW, 0)
+
+
+def food_need(sim: Simulation, grocery: Business) -> int:
+    """Food a grocery wants to buy to reach 1.25 x its target stock."""
+    return math.ceil(_target_stock(sim, grocery) * 1.25) - grocery.inventory.get(FOOD, 0)
 
 
 def _restock(sim: Simulation) -> None:
-    cfg = sim.cfg.economy
-    farm = sim.first_business(BusinessKind.FARM)
-    workshop = sim.first_business(BusinessKind.WORKSHOP)
-    grocery = sim.first_business(BusinessKind.GROCERY)
-    shift = farm.shift_ticks(sim.clock.tick_minutes)
-    expected_food = len(farm.member_ids) * shift * cfg.farm_food_per_worker_tick
-    raw_need = math.ceil(expected_food * cfg.farm_raw_per_food * 2) - farm.inventory.get(RAW, 0)
-    if raw_need > 0:
-        _buy_wholesale(sim, farm, workshop, raw_need)
-    target = _target_stock(sim, grocery)
-    food_need = math.ceil(target * 1.25) - grocery.inventory.get(FOOD, 0)
-    if food_need > 0:
-        _buy_wholesale(sim, grocery, farm, food_need)
+    """Wholesale buying between businesses: farms buy raw materials, then
+    groceries buy food, each from the cheapest seller that has stock."""
+    for farm in sim.open_businesses:
+        if farm.business_kind == BusinessKind.FARM:
+            need = raw_need(sim, farm)
+            if need > 0:
+                _buy_from_cheapest(sim, farm, BusinessKind.WORKSHOP, need)
+    for grocery in sim.open_businesses:
+        if grocery.business_kind == BusinessKind.GROCERY:
+            need = food_need(sim, grocery)
+            if need > 0:
+                _buy_from_cheapest(sim, grocery, BusinessKind.FARM, need)
 
 
 def _adjust_wage(sim: Simulation, biz: Business) -> None:
@@ -469,9 +574,10 @@ def _adjust_wage(sim: Simulation, biz: Business) -> None:
     new = old
     y = biz.yesterday
     if runway < 2:
-        new = max(cfg.min_wage_per_tick, old - step)
+        new = max(wage_floor(sim), old - step)
     elif runway > 10 and y.revenue > y.wages_paid + y.purchases:
         new = old + step
+    new = max(new, wage_floor(sim))
     if new != old:
         biz.wage_per_tick = new
         sim.emit(
@@ -502,8 +608,8 @@ def _staffing(sim: Simulation, biz: Business) -> None:
     tm = sim.clock.tick_minutes
     employees = len(biz.member_ids)
     y = biz.yesterday
-    if employees > 0 and biz.runway_days(tm) < 1 and y.unpaid_worker_ticks > 0:
-        newest = sim.citizens[biz.member_ids[-1]]
+    if biz.staff_ids and biz.runway_days(tm) < 1 and y.unpaid_worker_ticks > 0:
+        newest = sim.citizens[biz.staff_ids[-1]]  # an owner never lays themself off
         separate(sim, newest, biz, EventType.LAID_OFF, "cash_shortfall")
         employees -= 1
 
@@ -518,7 +624,9 @@ def _staffing(sim: Simulation, biz: Business) -> None:
         stocked_up = stock > 2 * target
         if stock > 3 * target and output > biz.demand_ema and employees > 1:
             for _ in range(max(1, employees // 4)):
-                newest = sim.citizens[biz.member_ids[-1]]
+                if not biz.staff_ids:
+                    break
+                newest = sim.citizens[biz.staff_ids[-1]]
                 separate(sim, newest, biz, EventType.LAID_OFF, "overstocked")
                 employees -= 1
 
@@ -544,7 +652,15 @@ def _staffing(sim: Simulation, biz: Business) -> None:
 def _post_notices(sim: Simulation) -> None:
     tick = sim.clock.tick
     notices: list[Notice] = []
+    recent = 3 * sim.clock.ticks_per_day
     for biz in sim.state.businesses:
+        if not biz.is_open:
+            # Closures stay on the board for three days.
+            if biz.closed_tick is not None and tick - biz.closed_tick <= recent:
+                notices.append(
+                    Notice(business_id=biz.id, kind="closed", value=1, posted_tick=biz.closed_tick)
+                )
+            continue
         notices.append(
             Notice(business_id=biz.id, kind="opening", value=biz.open_positions, posted_tick=tick)
         )
@@ -556,7 +672,7 @@ def _post_notices(sim: Simulation) -> None:
                 Notice(business_id=biz.id, kind="price", value=biz.price, posted_tick=tick)
             )
     sim.state.notices = notices
-    openings = sum(b.open_positions for b in sim.state.businesses)
+    openings = sum(b.open_positions for b in sim.open_businesses)
     sim.emit(
         EventType.NOTICE_POSTED,
         f"The town notice board lists {openings} job opening{'s' if openings != 1 else ''}.",

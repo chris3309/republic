@@ -36,7 +36,8 @@ republic/
                      social interaction, multi-turn and group conversations
       cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
-      economy/       ledger (money + resources), businesses, market rules
+      economy/       ledger (money + resources), businesses, market rules,
+                     citizen-run businesses (founding, ownership, closure)
       memory/        memories and beliefs (subjective agent knowledge)
       demographics/  aging and life stages, old-age mortality, attachment and
                      partnerships, family planning, pregnancy and birth,
@@ -131,7 +132,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `business`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -157,6 +158,29 @@ Businesses (`economy/business.py`) are organizations with a balance, an
 inventory, employees, a wage and prices. They follow transparent rules (price
 moves with stock, wages move with cash runway, hiring and layoffs follow cash),
 documented in `SIMULATION_RULES.md`. Nothing guarantees they stay solvent.
+
+Citizens can found their own (`economy/founding.py`): a daily decision, then
+an action the engine validates at the site. Start-up capital moves from the
+founder's savings into the business's account; building on an empty lot buys
+raw materials from a workshop and uses them up, and the engine rewrites those
+map tiles (`Simulation.build_premises`; the API sends the new map with the
+next tick). Owners (`economy/ownership.py`) price, invest, draw and owe
+arrears; `economy/closure.py` winds a business down and hands it to an heir.
+Closed businesses stay in `WorldState.businesses` for history;
+`Simulation.open_businesses` lists the trading ones.
+
+**Hooks for institutions.** A town council or similar can act on businesses
+without touching their code:
+
+- `WorldState.market_rules`: `price_caps` by business kind and a
+  `min_wage_per_tick`. `market.clamp_price` and `market.wage_floor` apply
+  them to every pricing and wage rule, owners' included.
+- `DailyStats.profit` (revenue − wages − purchases) on `biz.yesterday`, and
+  `biz.owner_id`, `capital_invested`, `owner_drawn`, for a profit tax or
+  dividends tax. A tax is a `ledger.transfer` to the institution's account.
+- `BusinessesConfig` holds the knobs experiments need (start-up capital,
+  bankruptcy threshold, whether founding businesses can fail, draw shares,
+  `enabled`).
 
 ## 8. Institutions
 

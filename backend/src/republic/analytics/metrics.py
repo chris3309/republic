@@ -44,6 +44,14 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
             if rel.label == "friend":
                 friendships += 1
 
+    open_biz = sim.open_businesses
+    owned = [b for b in open_biz if b.owner_id is not None]
+    owner_ids = {b.owner_id for b in owned}  # only used for membership tests
+    owners = [c for c in alive if c.id in owner_ids]
+    others = [c for c in alive if c.is_adult and c.id not in owner_ids]
+    shop_prices = [b.price for b in open_biz if b.business_kind.value == "grocery"]
+    ent = state.enterprise
+
     demo = state.demography
     adults = [c for c in alive if c.is_adult]
     minors = pop - len(adults)
@@ -79,6 +87,17 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "average_wage_per_tick": round(mean([float(w) for w in wages]), 3),
         "average_daily_wage": round(mean([float(w) for w in wages]) * shift_ticks, 2),
         "food_price": float(sim.first_business_kind("grocery").price),
+        "food_price_min": float(min(shop_prices)) if shop_prices else 0.0,
+        "businesses": float(len(open_biz)),
+        "owned_businesses": float(len(owned)),
+        "groceries": float(len(shop_prices)),
+        "businesses_founded": float(ent.founded),
+        "bankruptcies": float(ent.closed_by_reason.get("bankruptcy", 0)),
+        "business_closures": float(sum(ent.closed_by_reason.values())),
+        "owners": float(len(owners)),
+        "owner_mean_balance": round(mean([float(c.balance) for c in owners]), 1),
+        "nonowner_mean_balance": round(mean([float(c.balance) for c in others]), 1),
+        "owned_business_money": float(sum(b.balance for b in owned)),
         "food_citizens": float(citizen_food),
         "food_businesses": float(business_food),
         "food_per_capita": round((citizen_food + business_food) / pop, 3) if pop else 0.0,

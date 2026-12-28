@@ -64,6 +64,27 @@ class DemographyStats(BaseModel):
     pregnancies_lost: int = 0
 
 
+class MarketRules(BaseModel):
+    """Rules on trade that can change during a run.
+
+    Nothing sets these yet except config, tests or a future institution (a
+    town council passing a price cap or minimum wage). The engine applies each
+    in one place: `market.clamp_price` and `market.wage_floor`.
+    """
+
+    # Maximum unit price by business kind ("grocery" = retail food,
+    # "farm" = wholesale food, "workshop" = raw materials).
+    price_caps: dict[str, int] = {}
+    min_wage_per_tick: int | None = None
+
+
+class EnterpriseStats(BaseModel):
+    founded: int = 0
+    closed_by_reason: dict[str, int] = {}
+    successions: int = 0
+    arrears_written_off: int = 0
+
+
 class WorldState(BaseModel):
     version: int = SNAPSHOT_VERSION
     simulation_id: str
@@ -83,3 +104,6 @@ class WorldState(BaseModel):
     pregnancies: list[Pregnancy] = []
     demography: DemographyStats = Field(default_factory=DemographyStats)
     last_planning_day: int = -1
+    market_rules: MarketRules = Field(default_factory=MarketRules)
+    enterprise: EnterpriseStats = Field(default_factory=EnterpriseStats)
+    next_business_no: int = 0

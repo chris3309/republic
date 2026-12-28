@@ -18,7 +18,16 @@ export interface SimulationSummary {
   cognition_provider: string;
 }
 
-export type LocationKind = "house" | "grocery" | "farm" | "workshop" | "park" | "square" | "wilds";
+export type LocationKind =
+  | "house"
+  | "grocery"
+  | "farm"
+  | "workshop"
+  | "park"
+  | "square"
+  | "wilds"
+  | "lot"
+  | "vacant";
 
 export interface Location {
   id: string;
@@ -32,6 +41,8 @@ export interface Location {
   is_building: boolean;
   capacity: number;
   business_id: string | null;
+  /** Street address of a building plot (lots and premises built on them). */
+  address: string | null;
 }
 
 export interface Appearance {
@@ -87,6 +98,28 @@ export interface BusinessView {
   shift_start_minute: number;
   shift_end_minute: number;
   staffed: boolean;
+  status: "open" | "closed";
+  owner_id: string | null;
+  owner_name: string | null;
+  founder_name: string | null;
+  founded_day: number | null;
+  closed_day: number | null;
+  closure_reason: string | null;
+  capital_invested: number;
+  owner_drawn: number;
+  arrears: number;
+  insolvent_days: number;
+  profit_yesterday: number;
+  pricing: PricingChoice | null;
+}
+
+export interface PricingChoice {
+  day: number;
+  choice: "hold" | "raise" | "cut" | "undercut";
+  old_price: number;
+  new_price: number;
+  options: Record<string, number>;
+  factors: Record<string, number>;
 }
 
 export type Metrics = Record<string, number>;
@@ -236,6 +269,30 @@ export interface FamilyView {
   family_plan: FamilyPlan | null;
 }
 
+export interface BusinessRef {
+  id: string;
+  name: string;
+  open: boolean;
+  /** False when they founded it but it passed to someone else or closed. */
+  owner: boolean;
+}
+
+export interface VentureDecision {
+  day: number;
+  wants_venture: boolean;
+  probability: number;
+  business_kind: string;
+  site_id: string;
+  funds_needed: number;
+  factors: Record<string, number>;
+}
+
+export interface VentureView {
+  decision: VentureDecision | null;
+  plan: { day: number; business_kind: string; site_id: string } | null;
+  ventures_failed: number;
+}
+
 export interface CitizenDetail {
   identity: CitizenIdentity;
   biography: string;
@@ -263,6 +320,8 @@ export interface CitizenDetail {
   reputation: number;
   died_tick: number | null;
   family: FamilyView;
+  owns: BusinessRef[];
+  venture: VentureView | null;
 }
 
 export interface RelationshipGraph {
@@ -287,5 +346,8 @@ export type ServerMessage =
       metrics: Metrics;
       /** Citizens born this tick or whose age, stage or home changed. */
       identities: CitizenIdentity[];
+      /** Sent when the map changed (a business was built or closed). */
+      rows: string[] | null;
+      locations: Location[] | null;
     }
   | { type: "status"; simulation: SimulationSummary };

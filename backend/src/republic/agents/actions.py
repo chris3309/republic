@@ -20,6 +20,7 @@ class ActionKind(StrEnum):
     FORAGE = "forage"
     READ_BOARD = "read_board"
     IDLE = "idle"
+    FOUND = "found"  # found a business at the site the citizen stands on
 
 
 class Action(BaseModel):

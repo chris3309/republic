@@ -46,7 +46,7 @@ from republic.demographics.care import feed_children, pass_on_estate
 from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
 from republic.demographics.partnership import after_conversations, end_partnership
-from republic.economy import market
+from republic.economy import enterprise, market
 from republic.economy.business import Business, BusinessKind
 from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals
 from republic.events.log import EventLog
@@ -59,7 +59,7 @@ from republic.simulation.invariants import check_invariants
 from republic.simulation.rng import RngStreams, seeded_uuid, weighted_choice
 from republic.simulation.state import Deposit, EventLogState, WorldState
 from republic.world.generation import generate_town
-from republic.world.grid import Location, LocationKind, Tile
+from republic.world.grid import Location, LocationKind, Tile, TileType
 from republic.world.pathfinding import Pathfinder
 
 CATEGORY: dict[EventType, EventCategory] = {
@@ -110,6 +110,12 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.LIFE_STAGE_CHANGED: EventCategory.LIFE,
     EventType.CAME_OF_AGE: EventCategory.LIFE,
     EventType.INHERITED: EventCategory.ECONOMY,
+    EventType.VENTURE_PLANNED: EventCategory.ECONOMY,
+    EventType.BUSINESS_FOUNDED: EventCategory.ECONOMY,
+    EventType.VENTURE_FAILED: EventCategory.ECONOMY,
+    EventType.OWNER_INVESTED: EventCategory.ECONOMY,
+    EventType.BUSINESS_INHERITED: EventCategory.ECONOMY,
+    EventType.BUSINESS_CLOSED: EventCategory.ECONOMY,
 }
 
 EventValue = int | float | str | bool | None
@@ -123,6 +129,8 @@ class TickResult(BaseModel):
     metrics: dict[str, float]
     # Citizens born this tick or whose identity (age, stage, home) changed.
     identity_changes: list[str] = []
+    # True when the map changed this tick (a business built or closed).
+    map_changed: bool = False
 
 
 TickListener = Callable[[TickResult], None]
@@ -156,7 +164,8 @@ class Simulation:
         self.citizens: dict[str, Citizen] = {c.id: c for c in state.citizens}
         self.businesses: dict[str, Business] = {b.id: b for b in state.businesses}
         self.locations: dict[str, Location] = {loc.id: loc for loc in state.town.locations}
-        self.business_at: dict[str, Business] = {b.location_id: b for b in state.businesses}
+        self._open: list[Business] = [b for b in state.businesses if b.is_open]
+        self.business_at: dict[str, Business] = {b.location_id: b for b in self._open}
         self.pathfinder = Pathfinder(state.town.grid)
         self.ledger = Ledger(self._holder, totals=state.ledger)
         self.ledger.recent.extend(state.recent_transactions)
@@ -181,6 +190,7 @@ class Simulation:
         )
         self.invariant_violations: list[str] = []
         self._identity_changes: list[str] = []
+        self._map_changed = False
         legacy_birth_ticks(state.citizens, state.clock.tick, self.cfg.ticks_per_year)
 
     @classmethod
@@ -406,11 +416,63 @@ class Simulation:
             return f"that there is wild food ({value}) in {self.name_of(ref)}"
         return f"about {key}"
 
+    @property
+    def open_businesses(self) -> list[Business]:
+        """Businesses still trading, in the order they were created."""
+        return self._open
+
     def first_business(self, kind: BusinessKind) -> Business:
+        """The oldest open business of a kind (the town's founding one while
+        it trades)."""
+        for b in self._open:
+            if b.business_kind == kind:
+                return b
         for b in self.state.businesses:
             if b.business_kind == kind:
                 return b
         raise KeyError(kind)
+
+    def register_business(self, biz: Business) -> None:
+        """Add a newly founded business (its account starts empty)."""
+        if biz.balance != 0 or any(q != 0 for q in biz.inventory.values()):
+            raise ValueError("new businesses must start with nothing")
+        self.state.businesses.append(biz)
+        self.businesses[biz.id] = biz
+        self._open.append(biz)
+        self.business_at[biz.location_id] = biz
+
+    def business_closed(self, biz: Business) -> None:
+        if biz in self._open:
+            self._open.remove(biz)
+        if self.business_at.get(biz.location_id) is biz:
+            del self.business_at[biz.location_id]
+        self._staffed[biz.id] = False
+        self.map_changed()
+
+    def map_changed(self) -> None:
+        self._map_changed = True
+
+    def build_premises(self, site: Location) -> None:
+        """Put up a building on an empty lot: its tiles become walls with a
+        door at the lot's entrance. Anyone standing on the new walls steps out
+        to the door, and walks that crossed the plot are re-planned."""
+        grid = self.state.town.grid
+        rows = [list(r) for r in grid.rows]
+        for y in range(site.y, site.y + site.height):
+            for x in range(site.x, site.x + site.width):
+                rows[y][x] = TileType.BUILDING.value
+        ex, ey = site.entrance
+        rows[ey][ex] = TileType.ENTRANCE.value
+        grid.rows = ["".join(r) for r in rows]
+        self.pathfinder = Pathfinder(grid)
+        for c in self.alive:
+            if site.contains(c.position) and c.position != site.entrance:
+                c.position = site.entrance
+            if c.travel is not None and any(
+                site.contains(t) and t != site.entrance for t in c.travel.path
+            ):
+                c.travel = None  # re-planned on the next move
+        self.map_changed()
 
     def first_business_kind(self, kind: str) -> Business:
         return self.first_business(BusinessKind(kind))
@@ -508,6 +570,7 @@ class Simulation:
         tick = self.clock.tick
         self.ledger.tick = tick
         self._identity_changes = []
+        self._map_changed = False
 
         # 1. Environment.
         if self.clock.is_minute(6 * 60) and self.state.last_planning_day != self.clock.day:
@@ -563,6 +626,7 @@ class Simulation:
             events=self.log.take_pending(),
             metrics=self.metrics,
             identity_changes=list(self._identity_changes),
+            map_changed=self._map_changed,
         )
         self.clock.tick += 1
         for listener in self._listeners:
@@ -595,6 +659,7 @@ class Simulation:
             daily_forgetting(c, tick, self.cfg.memory)
         market.daily_planning(self)
         daily_demographics(self)
+        enterprise.daily_ventures(self)
         self._update_reputation()
         for c in self.alive:
             self._refresh_goals(c)
@@ -738,6 +803,7 @@ class Simulation:
         if c.employer_id is not None:
             biz = self.businesses[c.employer_id]
             market.separate(self, c, biz, EventType.LAID_OFF, "deceased")
+        c.venture = None
         self.emit(
             EventType.DIED,
             f"{c.name} died of {cause}.",
@@ -746,6 +812,9 @@ class Simulation:
             data={"cause": cause, "age": c.age, "balance": c.balance, "food": c.food},
             importance=1.0,
         )
+        if self.cfg.businesses.enabled:
+            # Before the estate passes, so a wind-down's proceeds go with it.
+            enterprise.owner_died(self, c)
         stats = self.state.demography
         stats.deaths_by_cause[cause] = stats.deaths_by_cause.get(cause, 0) + 1
         if self.cfg.demographics.enabled:
@@ -797,7 +866,7 @@ class Simulation:
         # and awake during shift hours.
         self._staffed = {}
         minute = self.clock.minute_of_day
-        for b in self.state.businesses:
+        for b in self._open:
             in_hours = b.shift_start_minute <= minute < b.shift_end_minute
             self._staffed[b.id] = in_hours and any(
                 self.citizens[cid].location_id == b.location_id
@@ -901,6 +970,7 @@ class Simulation:
             IntentionKind.FORAGE: ActionKind.FORAGE,
             IntentionKind.QUIT_JOB: ActionKind.QUIT,
             IntentionKind.WANDER: ActionKind.IDLE,
+            IntentionKind.FOUND_BUSINESS: ActionKind.FOUND,
         }
         minute = self.clock.minute_of_day
         if it.kind in (IntentionKind.WORK, IntentionKind.BUY_FOOD) and it.business_id:
@@ -968,6 +1038,7 @@ class Simulation:
             ActionKind.APPLY,
             ActionKind.BUY,
             ActionKind.QUIT,
+            ActionKind.FOUND,
         ):
             return "too young"
         if k == ActionKind.MOVE:
@@ -995,6 +1066,8 @@ class Simulation:
             biz = self.businesses.get(a.business_id or "")
             if biz is None or biz.business_kind != BusinessKind.GROCERY:
                 return "no such shop"
+            if not biz.is_open:
+                return "the shop has closed down"
             if c.location_id != biz.location_id:
                 return "not at the shop"
             if a.quantity <= 0:
@@ -1004,6 +1077,8 @@ class Simulation:
             biz = self.businesses.get(a.business_id or "")
             if biz is None:
                 return "no such business"
+            if not biz.is_open:
+                return "the business has closed down"
             if c.employer_id is not None:
                 return "already employed"
             if c.location_id != biz.location_id:
@@ -1026,6 +1101,8 @@ class Simulation:
         if k == ActionKind.READ_BOARD:
             square = self.first_location(LocationKind.SQUARE)
             return None if c.location_id == square.id else "not at the square"
+        if k == ActionKind.FOUND:
+            return enterprise.validate_founding(self, c, a.location_id)
         if k == ActionKind.IDLE:
             return None
         return "unknown action"
@@ -1067,6 +1144,12 @@ class Simulation:
             c.intention = None
             c.activity = Activity.IDLE
             self._history(c, "quit", "ok")
+        # Founding claims a site: contested, so in this tick's priority order.
+        for a in by_kind.get(ActionKind.FOUND, []):
+            c = self.citizens[a.citizen_id]
+            biz = enterprise.found(self, c, a.location_id or "")
+            c.intention = None
+            self._history(c, "found", "ok" if biz else "site taken", biz.name if biz else None)
         for a in by_kind.get(ActionKind.READ_BOARD, []):
             c = self.citizens[a.citizen_id]
             changed = read_notice_board(self, c)
@@ -1293,7 +1376,7 @@ class Simulation:
             c.activity = Activity.IDLE
 
     def _destination_tile(self, loc: Location) -> Tile:
-        if loc.is_building:
+        if loc.is_building or loc.kind in (LocationKind.LOT, LocationKind.VACANT):
             return loc.entrance
         grid = self.state.town.grid
         rng = self.rng.decisions
