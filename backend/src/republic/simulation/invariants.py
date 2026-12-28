@@ -5,6 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.economy.ledger import RESOURCES, AccountHolder
+from republic.housing.registry import (
+    adult_residents,
+    housing_on,
+    is_house,
+    owner_lives_in,
+    shelter_id,
+)
+from republic.world.grid import LocationKind
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -57,6 +65,8 @@ def check_invariants(sim: Simulation) -> list[str]:
         if len(b.member_ids) != len(dict.fromkeys(b.member_ids)):
             problems.append(f"{b.name} lists an employee twice")
     problems.extend(_family_problems(sim))
+    if housing_on(sim):
+        problems.extend(_housing_problems(sim))
     problems.extend(_civic_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
@@ -96,6 +106,35 @@ def _family_problems(sim: Simulation) -> list[str]:
             problems.append(f"pregnancy {preg.id} does not have two parents")
         if preg.due_tick <= preg.conceived_tick:
             problems.append(f"pregnancy {preg.id} is due before it began")
+    return problems
+
+
+def _housing_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    houses = [loc.id for loc in sim.state.town.by_kind(LocationKind.HOUSE)]
+    props = sim.state.housing.properties
+    if sorted(houses) != sorted(p.house_id for p in props):
+        problems.append("houses and property records do not match one to one")
+    shelter = shelter_id(sim)
+    for c in sim.alive:
+        if not is_house(sim, c.home_id) and c.home_id != shelter:
+            problems.append(f"{c.name} lives somewhere that is not a house: {c.home_id}")
+    for p in props:
+        if p.owner_id not in sim.citizens:
+            problems.append(f"{p.house_id} is owned by someone who does not exist")
+        if not p.history or p.history[-1].to_id != p.owner_id:
+            problems.append(f"{p.house_id} title history does not end with its owner")
+        tenants = adult_residents(sim, p.house_id)
+        should_rent = bool(tenants) and not owner_lives_in(sim, p)
+        if should_rent != (p.lease is not None):
+            problems.append(f"{p.house_id} lease does not match who lives there")
+        if p.lease is not None and (p.lease.arrears < 0 or p.lease.rent_per_day < 0):
+            problems.append(f"{p.house_id} has a negative rent or arrears")
+        cap = sim.state.housing.rules.rent_cap_per_day
+        if cap is not None and p.rent_per_day > cap:
+            problems.append(f"{p.house_id} asks more than the rent cap")
+        if p.for_sale and p.asking_price <= 0:
+            problems.append(f"{p.house_id} is for sale without a price")
     return problems
 
 

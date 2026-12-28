@@ -25,10 +25,11 @@ Generated from the seed (`world/generation.py`):
   stay **empty land**.
 - West of town: **the Old Wood** (woodland, trees, a pond): wild food and
   timber. East of town: **farm fields** with the **barn** on the east road.
-- Houses: `ceil(population / 3)`; each holds up to 3 residents. Housemates who
-  share a surname are family. House capacity counts adults only: children born
-  into a house live there even when it is full (there is no housing market
-  yet), which makes the house count as crowded (§8).
+- Houses: `ceil(population / 3)` for the founders, plus
+  `ceil(that × 0.25)` empty houses when the housing market is on (§10).
+  Each holds up to 3 adults. Housemates who share a surname are family.
+  House capacity counts adults only: children born into a house live there
+  even when it is full, which makes the house count as crowded (§8).
 
 Movement:
 
@@ -259,7 +260,16 @@ knowing before reading results:
   citizens for 270 days with 9 births and 6 children coming of age, until the
   businesses lost their last workers and starvation returned.
 
-Future systems (taxation, more goods, housing costs, charity institutions,
+- With the housing market on (§10), the 360-day run of 40 citizens (seed 7)
+  follows the same starvation-driven decline (20 starved, 7 alive at the end,
+  against 19 and 11 without it). Along the way 23 households were evicted,
+  17 people slept rough for a while, 33 houses changed hands and 77 leases
+  were signed; by day 210 nobody was renting any more, because the surviving
+  citizens owned, inherited or claimed the houses they lived in. In the
+  100-citizen benchmark rents moved little (30 to 32 a day) and the market
+  had no empty house left by day 30.
+
+Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
 
 ## 8. Life course and families
@@ -307,11 +317,14 @@ engine without it. Draws use the `demographics` RNG stream.
   proposer passes the same thresholds; otherwise they decline, and the
   proposer's attachment drops by 0.15 and affinity by 0.05.
 - **Moving in**: a new couple moves into whichever of their two houses has
-  more room for another adult (the mover's own minor children come along).
+  more room for another adult (the mover's own minor children come along);
+  with the housing market on, a house one of them owns comes first, and
+  nobody moves in with a partner who sleeps rough.
   If neither has room they live apart and try again each day.
 - **Separation**: a partnership ends when either side's attachment falls below
-  0.1 or their affinity below −0.1. Former partners keep their homes (there is
-  no housing market to move out into). A partner's death ends it too.
+  0.1 or their affinity below −0.1. Former partners keep their homes; with
+  the housing market on (§10), a former partner living in the same house wants
+  to move out. A partner's death ends it too.
 - Housemates at home and awake (idle, resting or eating) talk with chance
   `0.05 × (0.5 + extraversion)` per tick, using the usual conversation rules.
 
@@ -514,3 +527,126 @@ government) but left fewer people in work when the wild food ran out (5 and
 1 employed against 20). The README has the table. Nothing here is a target:
 these are results of the rules above and are worth reading before using
 councils in experiments.
+
+## 10. Housing
+
+All numbers are fields of `HousingConfig` (`config.housing`).
+`enabled = False` turns the market off; runs are then identical to the engine
+without it. Draws use the `housing` RNG stream. Code: `housing/`.
+
+### Ownership
+
+- Every house has one owner, recorded with its full title history
+  (founding, sale, inheritance). Houses are never created or destroyed, so
+  they are not ledger resources; every credit paid for a house still moves
+  through the ledger.
+- At the start, each occupied house is owned by its wealthiest adult
+  resident with chance `owner_occupier_share` = 0.5, otherwise by a landlord
+  among the other founders drawn in proportion to wealth. The empty houses go
+  to founders drawn the same way. Every house starts valued at
+  `initial_house_price` = 2,400 and asking `initial_rent_per_day` = 30.
+- **Tenure** follows from who lives where: an *owner* lives in a house they
+  own; *household* members live rent-free with an owner (or are minors);
+  *tenants* are the adults of a house whose owner lives elsewhere; people
+  with no house are *homeless* and sleep rough in the park.
+
+### Leases and rent
+
+- A house whose owner does not live there and that has adult residents has
+  one lease. The tenants are all its adults; the landlord is the owner, so a
+  lease passes with the house when it is sold or inherited. When the owner
+  moves out, the adults who stay become tenants; when the owner moves back
+  in, or the last adult leaves, the lease ends.
+- Rent falls due every `rent_period_days` = 7 (the founding leases' rent days
+  are spread over the first week). The tenants pay together: each pays an
+  equal share from money above `rent_food_reserve_days` = 2 days of their own
+  food costs, then whoever has money left covers the rest. Rent goes to the
+  owner (ledger reason `rent`), or to their estate if they have died.
+- What cannot be paid becomes **arrears** and a missed payment. Paying in
+  full clears both. After `missed_payments_before_eviction` = 2 short
+  payments in a row the landlord decides whether to evict, with chance
+  `0.35 + 0.5 × (1 − empathy) + 0.3 × greed − 0.4 × max(0, mean affinity to
+  the tenants)` (clamped 0.05–0.95; an estate always evicts). Evicted
+  households leave that day and their arrears are written off (debt is not
+  modelled yet). Each household first asks family: a relative whose house has
+  room takes them in with chance `0.35 + 0.45 × empathy + 0.35 × affinity −
+  0.25 × greed`; otherwise they sleep rough.
+- **Sleeping rough**: sleep recovers energy at `rough_sleep_energy_factor` =
+  0.7 of the normal rate and costs `rough_sleep_health_loss` = 0.03 health per
+  tick asleep.
+
+### The market, each day at 06:00
+
+After the economy's daily rules and the demographic ones, in this order:
+
+1. Rent that is due is paid or missed; evictions (above).
+2. **Landlords' rules.** An empty house's asking rent rises 5% when more
+   households looked for a place yesterday than there were empty houses, and
+   falls 5% a day once it has stood empty two days (never below
+   `min_rent_per_day` = 5). A house for sale loses 3% of its asking price each
+   day unsold (never below `min_house_price` = 600). An owner lists an empty
+   house for sale after `vacant_days_before_sale` = 14 days empty if short of
+   money (money need > 0.3), or after twice that anyway. An owner with money
+   need ≥ 0.8 sells a house they do not live in; one with money need ≥ 0.95,
+   no food and only their home sells their home and stays on as a tenant of
+   the buyer. An estate with no heirs sells its houses.
+3. **Households decide** whether to look for another place, and those who
+   look try to rent, buy or claim (DECISION_ENGINE.md §3, housing decisions).
+   Moving needs no travel. Renting needs the first period's rent upfront from
+   money above the food reserve, unless the house has stood empty for
+   `upfront_waived_after_days` = 7 days (the rent is then first due a period
+   after moving in); buying needs the price from money above
+   `purchase_reserve_days` = 5 days of food costs; claiming an abandoned house
+   (below) costs nothing. The whole household moves:
+   a cohabiting partner and their minor children, and any other minors who
+   would be left with no adult.
+4. Wealthy adults may buy a house to let (sitting tenants stay and rent from
+   the new owner).
+5. Every empty house (to let) and every house for sale is posted on the
+   notice board.
+
+### Information
+
+Listings are known only from the notice board (beliefs `rent:<house>`,
+`sale:<house>` and `free:<house>`), from conversation (listings are shareable facts, §5) and
+from trying a house. A citizen can set out to rent a house that was let
+yesterday; they learn it is taken and try their next option. People looking
+for a place who know of nothing they can take are drawn to the notice board.
+
+### Death and estates
+
+A dead owner's houses pass to their heirs (the same heirs as their money,
+§8), one house each in turn, recorded as inheritance. With no heirs (or
+inheritance off), a house that adults live in passes to its first adult
+resident (recorded as possession); an empty one stays with the estate, which
+puts it up for sale, and it is posted on the board as **abandoned**
+(belief `free:<house>`): anyone who knows of it may move in and claim it
+(recorded as claimed). People sleeping rough are not each other's housemates
+for inheritance.
+
+### Runtime rules and hooks
+
+`HousingRules` in the world state holds a rent cap (`rent_cap_per_day`,
+none by default) and whether evictions are allowed. They start from the
+config and can be changed during a run with `housing.rules.set_rent_cap` and
+`set_evictions` (for a council, or an experiment's intervention). A cap
+lowers asking rents at once and agreed rents on their next rent day.
+
+### Metrics
+
+`houses`, `vacant_houses`, `rented_houses`, `houses_for_sale`,
+`homeowners`, `tenants`, `household_members`, `homeless`,
+`home_ownership_rate`, `landlords`, `mean_rent`, `mean_asking_rent`,
+`mean_house_value`, `rent_arrears`, `rent_paid_today`, `rent_paid_total`,
+`evictions`, `house_sales` and `gini_net_worth` (money plus the value of
+houses owned). `households` counts each person sleeping rough as their own
+household.
+
+### Invariants
+
+Every house has exactly one property record and an owner who exists; the
+title history ends with the current owner; a house has a lease exactly when
+adults live there and its owner does not; no negative rents or arrears; no
+asking rent above the cap; every citizen lives in a house or sleeps rough in
+the park.
+

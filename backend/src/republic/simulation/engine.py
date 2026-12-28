@@ -42,7 +42,7 @@ from republic.cognition.factory import ProviderConfigError, UnavailableProvider,
 from republic.cognition.provider import CognitionProvider, CognitionRequest
 from republic.cognition.service import CognitionService
 from republic.cognition.triggers import build_request, check_trigger, describe, sanitize
-from republic.demographics.care import feed_children, pass_on_estate
+from republic.demographics.care import estate_heirs, feed_children, pass_on_estate
 from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
 from republic.demographics.partnership import after_conversations, end_partnership
@@ -51,6 +51,10 @@ from republic.economy.business import Business, BusinessKind
 from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals
 from republic.events.log import EventLog
 from republic.events.models import Event, EventCategory, EventType
+from republic.housing.daily import daily_housing
+from republic.housing.market import describe_listing, setup_housing
+from republic.housing.models import Property
+from republic.housing.registry import housing_on, on_death, sleeps_rough
 from republic.institutions import civics
 from republic.institutions.models import CivicStats, Institution
 from republic.memory.models import KnowledgeSource, MemoryKind
@@ -112,6 +116,15 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.LIFE_STAGE_CHANGED: EventCategory.LIFE,
     EventType.CAME_OF_AGE: EventCategory.LIFE,
     EventType.INHERITED: EventCategory.ECONOMY,
+    EventType.LEASE_SIGNED: EventCategory.HOUSING,
+    EventType.LEASE_ENDED: EventCategory.HOUSING,
+    EventType.RENT_PAID: EventCategory.HOUSING,
+    EventType.RENT_MISSED: EventCategory.HOUSING,
+    EventType.RENT_CHANGED: EventCategory.HOUSING,
+    EventType.EVICTED: EventCategory.HOUSING,
+    EventType.HOUSE_LISTED: EventCategory.HOUSING,
+    EventType.HOUSE_SOLD: EventCategory.HOUSING,
+    EventType.BECAME_HOMELESS: EventCategory.HOUSING,
     EventType.DRIVE_STARTED: EventCategory.POLITICS,
     EventType.DRIVE_SIGNED: EventCategory.POLITICS,
     EventType.DRIVE_LAPSED: EventCategory.POLITICS,
@@ -173,6 +186,7 @@ class Simulation:
         self.businesses: dict[str, Business] = {b.id: b for b in state.businesses}
         self.locations: dict[str, Location] = {loc.id: loc for loc in state.town.locations}
         self.business_at: dict[str, Business] = {b.location_id: b for b in state.businesses}
+        self.properties: dict[str, Property] = {p.house_id: p for p in state.housing.properties}
         self.institutions: dict[str, Institution] = {i.id: i for i in state.institutions}
         self.pathfinder = Pathfinder(state.town.grid)
         self.ledger = Ledger(self._holder, totals=state.ledger)
@@ -208,11 +222,16 @@ class Simulation:
         simulation_id: str | None = None,
     ) -> Simulation:
         rngs = RngStreams(config.seed)
-        town = generate_town(config.population, config.world.house_capacity, rngs.world)
-        houses = town.by_kind(LocationKind.HOUSE)
-        citizens = generate_citizens(
-            config.population, houses, config.world.house_capacity, rngs.init
+        cap = config.world.house_capacity
+        founder_houses = math.ceil(config.population / cap)
+        extra = (
+            math.ceil(founder_houses * config.housing.vacant_house_share)
+            if config.housing.enabled
+            else 0
         )
+        town = generate_town(config.population, cap, rngs.world, extra_houses=extra)
+        houses = town.by_kind(LocationKind.HOUSE)[:founder_houses]
+        citizens = generate_citizens(config.population, houses, cap, rngs.init)
         assign_birth_ticks(citizens, config.demographics, config.ticks_per_year, rngs.demographics)
         eco = config.economy
         pop = config.population
@@ -302,6 +321,8 @@ class Simulation:
         sim = cls(state, provider)
         sim.rng = rngs
         sim._initialise_economy()
+        if config.housing.enabled:
+            setup_housing(sim)
         civics.install_ruler(sim)
         sim.emit(
             EventType.SIMULATION_STARTED,
@@ -441,6 +462,8 @@ class Simulation:
             return f"that {self.name_of(ref)} pays {value} per tick"
         if kind == "wild_food":
             return f"that there is wild food ({value}) in {self.name_of(ref)}"
+        if kind in ("rent", "sale", "free"):
+            return describe_listing(kind, self.name_of(ref), value)
         civic = civics.describe_belief(key, value)
         if civic is not None:
             return civic
@@ -554,8 +577,9 @@ class Simulation:
             self._start_day()
 
         # 2. Needs.
+        rough = housing_on(self)
         for c in self.alive:
-            update_needs(c, self.cfg)
+            update_needs(c, self.cfg, sleeping_rough=rough and sleeps_rough(self, c))
             self._check_wellbeing(c)
 
         # 3. Observations.
@@ -635,6 +659,7 @@ class Simulation:
             daily_forgetting(c, tick, self.cfg.memory)
         market.daily_planning(self)
         daily_demographics(self)
+        daily_housing(self)
         civics.daily(self)
         self._update_reputation()
         for c in self.alive:
@@ -790,6 +815,9 @@ class Simulation:
         )
         stats = self.state.demography
         stats.deaths_by_cause[cause] = stats.deaths_by_cause.get(cause, 0) + 1
+        if housing_on(self):
+            demo = self.cfg.demographics
+            on_death(self, c, estate_heirs(self, c) if demo.enabled and demo.inheritance else [])
         if self.cfg.demographics.enabled:
             if self.cfg.demographics.inheritance:
                 pass_on_estate(self, c)

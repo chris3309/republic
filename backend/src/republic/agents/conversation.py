@@ -63,6 +63,9 @@ SHAREABLE_PREFIXES = (
     "wage:",
     "stock:food:",
     "wild_food:",
+    "rent:",  # housing listings (only exist with the housing market on)
+    "sale:",
+    "free:",
     # Civic news: founding drives, councils and laws (institutions/civics.py).
     "drive:",
     "council:",

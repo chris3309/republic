@@ -91,6 +91,30 @@ export interface BusinessView {
 
 export type Metrics = Record<string, number>;
 
+/** One house on the housing market (mirrors PropertyView). */
+export interface PropertyView {
+  house_id: string;
+  name: string;
+  owner_id: string;
+  owner_name: string;
+  owner_alive: boolean;
+  owner_lives_here: boolean;
+  residents: number;
+  adults: number;
+  capacity: number;
+  vacant: boolean;
+  rented: boolean;
+  /** Agreed rent of the current lease, or the asking rent when not let. */
+  rent_per_day: number;
+  asking_rent_per_day: number;
+  arrears: number;
+  missed_payments: number;
+  for_sale: boolean;
+  asking_price: number;
+  value: number;
+  sales: number;
+}
+
 export interface WorldView {
   simulation: SimulationSummary;
   width: number;
@@ -100,6 +124,7 @@ export interface WorldView {
   identities: CitizenIdentity[];
   citizens: CitizenView[];
   businesses: BusinessView[];
+  properties: PropertyView[];
   metrics: Metrics;
 }
 
@@ -236,6 +261,36 @@ export interface FamilyView {
   family_plan: FamilyPlan | null;
 }
 
+export type Tenure = "owner" | "tenant" | "household" | "homeless";
+
+export interface HousingPlan {
+  day: number;
+  tenure: Tenure;
+  wants_move: boolean;
+  move_probability: number;
+  move_factors: Record<string, number>;
+  options: Record<string, number>;
+  choice: string | null;
+  outcome: string | null;
+  wants_investment: boolean;
+  invest_probability: number;
+  invest_factors: Record<string, number>;
+}
+
+export interface HousingView {
+  /** null when the housing market is off. */
+  tenure: Tenure | null;
+  home_name: string;
+  landlord: PersonRef | null;
+  house_rent_per_day: number;
+  rent_share_per_day: number;
+  arrears: number;
+  missed_payments: number;
+  next_rent_day: number | null;
+  owned: PropertyView[];
+  plan: HousingPlan | null;
+}
+
 export interface CitizenDetail {
   identity: CitizenIdentity;
   biography: string;
@@ -263,6 +318,7 @@ export interface CitizenDetail {
   reputation: number;
   died_tick: number | null;
   family: FamilyView;
+  housing: HousingView;
   civic: CivicView | null;
   /** e.g. "Leader of the Town Council". */
   roles: string[];
@@ -399,6 +455,7 @@ export type ServerMessage =
       simulation: SimulationSummary;
       citizens: CitizenView[];
       businesses: BusinessView[];
+      properties: PropertyView[];
       events: SimEvent[];
       metrics: Metrics;
       /** Citizens born this tick or whose age, stage or home changed. */

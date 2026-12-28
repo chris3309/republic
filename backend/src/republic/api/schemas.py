@@ -17,6 +17,7 @@ from republic.agents.citizen import (
     Personality,
 )
 from republic.events.models import Event
+from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicStats, CivicView, Law
 from republic.memory.models import Belief, Memory
 from republic.world.grid import Location, Tile
@@ -116,6 +117,31 @@ class BusinessView(BaseModel):
     staffed: bool
 
 
+class PropertyView(BaseModel):
+    """One house on the housing market (empty when the market is off)."""
+
+    house_id: str
+    name: str
+    owner_id: str
+    owner_name: str
+    owner_alive: bool
+    owner_lives_here: bool
+    residents: int
+    adults: int
+    capacity: int
+    vacant: bool
+    rented: bool
+    # The agreed rent of the current lease, or the asking rent when not let.
+    rent_per_day: int
+    asking_rent_per_day: int
+    arrears: int
+    missed_payments: int
+    for_sale: bool
+    asking_price: int
+    value: int
+    sales: int
+
+
 class WorldView(BaseModel):
     simulation: SimulationSummary
     width: int
@@ -125,6 +151,7 @@ class WorldView(BaseModel):
     identities: list[CitizenIdentity]
     citizens: list[CitizenView]
     businesses: list[BusinessView]
+    properties: list[PropertyView] = []
     metrics: dict[str, float]
 
 
@@ -158,6 +185,20 @@ class FamilyView(BaseModel):
     family_plan: FamilyPlan | None
 
 
+class HousingView(BaseModel):
+    # owner | tenant | household | homeless, or None when the market is off.
+    tenure: str | None
+    home_name: str
+    landlord: PersonRef | None
+    house_rent_per_day: int
+    rent_share_per_day: int
+    arrears: int
+    missed_payments: int
+    next_rent_day: int | None
+    owned: list[PropertyView]
+    plan: HousingPlan | None
+
+
 class CitizenDetail(BaseModel):
     identity: CitizenIdentity
     biography: str
@@ -185,6 +226,7 @@ class CitizenDetail(BaseModel):
     reputation: float
     died_tick: int | None
     family: FamilyView
+    housing: HousingView
     civic: CivicView | None = None
     # e.g. "Leader of the Town Council", "Member of the Town Council".
     roles: list[str] = []
@@ -195,6 +237,7 @@ class TickMessage(BaseModel):
     simulation: SimulationSummary
     citizens: list[CitizenView]
     businesses: list[BusinessView]
+    properties: list[PropertyView] = []
     events: list[Event]
     metrics: dict[str, float]
     # Identities of citizens born this tick or whose age, stage or home changed.

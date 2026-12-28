@@ -16,6 +16,7 @@ class EventCategory(StrEnum):
     MOVEMENT = "movement"
     COGNITION = "cognition"
     LIFE = "life"
+    HOUSING = "housing"
     POLITICS = "politics"
 
 
@@ -67,6 +68,15 @@ class EventType(StrEnum):
     LIFE_STAGE_CHANGED = "life_stage_changed"
     CAME_OF_AGE = "came_of_age"
     INHERITED = "inherited"
+    LEASE_SIGNED = "lease_signed"
+    LEASE_ENDED = "lease_ended"
+    RENT_PAID = "rent_paid"
+    RENT_MISSED = "rent_missed"
+    RENT_CHANGED = "rent_changed"
+    EVICTED = "evicted"
+    HOUSE_LISTED = "house_listed"
+    HOUSE_SOLD = "house_sold"
+    BECAME_HOMELESS = "became_homeless"
     DRIVE_STARTED = "drive_started"
     DRIVE_SIGNED = "drive_signed"
     DRIVE_LAPSED = "drive_lapsed"

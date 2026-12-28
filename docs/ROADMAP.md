@@ -60,12 +60,28 @@
 - [ ] More institution kinds (parties, unions, charities, courts) and law types from other systems (rent, business licences)
 - [ ] Councils that can be dissolved, recalled or overthrown; competing councils
 
+## Milestone 4: Housing
+
+- [x] Every house has an owner and a title history; founders own their home or rent from landlords drawn by wealth; empty houses at the start
+- [x] Leases shared by a house's adults, weekly rent through the ledger, a food reserve before rent, arrears and missed payments
+- [x] Evictions decided by the landlord (empathy, greed, affinity); evicted households taken in by family or sleeping rough (worse sleep, health loss)
+- [x] Asking rents and prices that follow vacancies and unmet demand; owners sell empty houses or sell when short of money; estates sell
+- [x] Daily housing decision with recorded factors (independence, former partner, crowding, rent burden, arrears, owning a home); renting and buying from believed listings, corrected on contact
+- [x] Grown children and separated partners move out into empty houses; partners prefer a house one of them owns
+- [x] Buying a house to let; sitting tenants stay with the new owner
+- [x] Houses pass to heirs, or to the people living in them; abandoned empty houses can be claimed; listings on the notice board and in gossip
+- [x] Runtime rules for institutions (rent cap, evictions on or off); `--no-housing` for comparison runs
+- [x] Housing metrics (tenure, vacancies, rents, values, evictions, sales, net-worth Gini) and invariants
+- [x] Housing card in the citizen inspector, property card for houses, housing chart and table on the economy tab
+- [ ] Building new houses on empty land from raw materials and labour
+- [ ] Debts for unpaid rent, deposits, mortgages (with banking)
+
 ## Next
 
 1. **Agreements in conversation**: promises, deals and plans as moves, stored
    as memories with provenance and checked later (kept or broken).
-2. **More goods and needs**: housing (rent, ownership), safety, autonomy and
-   self-esteem needs, so that savings have somewhere to go.
+2. **More goods and needs**: safety, autonomy and self-esteem needs, so that
+   savings have more places to go than food and houses.
 3. **Private businesses**: citizens found businesses (Tier 3), own them, set
    prices and hire. Bankruptcy. (Estates already pass to families; see
    SIMULATION_RULES.md §8.)
@@ -82,8 +98,11 @@
 
 ## Known limitations
 
-- No housing market: children live in their parents' house even when it is
-  full, and separated partners keep sharing a house.
+- Children live in their parents' house even when it is full (capacity
+  counts adults), and all houses are the same size. Nobody builds new houses
+  yet, so the number of houses is fixed at the start.
+- Unpaid rent is written off at eviction; there is no debt, deposit or
+  mortgage, and moving takes no time or travel.
 - The founding population is all adults aged 18–74, so with the default
   life-course compression the town ages quickly and few founders are fertile.
 - Food is the only consumer good, so money accumulates with workers and

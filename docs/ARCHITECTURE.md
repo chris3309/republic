@@ -41,6 +41,8 @@ republic/
       demographics/  aging and life stages, old-age mortality, attachment and
                      partnerships, family planning, pregnancy and birth,
                      household care for children, estates
+      housing/       property records and leases, rent and evictions, the
+                     housing market (listings, renting, buying), sleeping rough
       institutions/  Organization base type (Business is the first kind),
                      councils founded by citizens: civic views, founding
                      drives, meetings, votes and pluggable law types
@@ -75,6 +77,8 @@ needed to continue a run:
 - the town (grid, locations)
 - citizens (identity, personality, needs, economy, cognition, social state)
 - businesses
+- housing: one property record per house (owner, title history, lease,
+  asking rent and price) and the market's runtime rules
 - ledger counters and the tail of recent transactions
 - cognition budgets and the cognition recording
 - RNG stream states
@@ -133,7 +137,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `civics`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `housing`, `civics`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -182,6 +186,16 @@ council (SIMULATION_RULES.md §9):
   types (rent control, business licences, ...) register with `register_rule`.
 - The treasury is the institution's ledger account; taxes and aid are named
   transfers, and invariants count institutions as holders.
+
+The housing market (`housing/`) leaves hooks for institutions and
+agreements: `housing.rules.set_rent_cap` and `set_evictions` change rules
+stored in the world state (a council can pass a rent cap or ban evictions);
+rent and sales are ledger transfers with reasons `rent` and
+`house_purchase` and the house as `ref`, so a tax can be computed from the
+ledger; and `Lease.origin` records how a lease began, so a lease agreed in
+conversation can be created and later checked. Houses are not ledger
+resources (they are never created or destroyed); ownership is a title record
+per house with its history, checked by the invariants.
 
 ## 9. Persistence
 

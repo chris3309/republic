@@ -13,8 +13,10 @@ from republic.api.schemas import (
     FamilyView,
     GraphEdge,
     GraphNode,
+    HousingView,
     InstitutionView,
     PersonRef,
+    PropertyView,
     RelationshipGraph,
     RelationshipView,
     SimulationSummary,
@@ -23,6 +25,17 @@ from republic.api.schemas import (
     WorldView,
 )
 from republic.economy.ledger import FOOD
+from republic.housing.models import Property
+from republic.housing.registry import (
+    adult_residents,
+    housing_on,
+    is_vacant,
+    owned_by,
+    owner_lives_in,
+    rent_share_per_day,
+    residents,
+    tenure,
+)
 from republic.institutions import civics
 from republic.institutions.models import Institution, Procedure
 from republic.institutions.rules import REGISTRY
@@ -106,6 +119,70 @@ def business_views(sim: Simulation) -> list[BusinessView]:
     ]
 
 
+def property_view(sim: Simulation, p: Property) -> PropertyView:
+    owner = sim.citizens.get(p.owner_id)
+    lease = p.lease
+    return PropertyView(
+        house_id=p.house_id,
+        name=sim.locations[p.house_id].name,
+        owner_id=p.owner_id,
+        owner_name=sim.name_of(p.owner_id),
+        owner_alive=owner is not None and owner.alive,
+        owner_lives_here=owner_lives_in(sim, p),
+        residents=len(residents(sim, p.house_id)),
+        adults=len(adult_residents(sim, p.house_id)),
+        capacity=sim.locations[p.house_id].capacity,
+        vacant=is_vacant(sim, p),
+        rented=lease is not None,
+        rent_per_day=lease.rent_per_day if lease else p.rent_per_day,
+        asking_rent_per_day=p.rent_per_day,
+        arrears=lease.arrears if lease else 0,
+        missed_payments=lease.missed_payments if lease else 0,
+        for_sale=p.for_sale,
+        asking_price=p.asking_price,
+        value=p.value,
+        sales=sum(1 for t in p.history if t.reason == "sale"),
+    )
+
+
+def property_views(sim: Simulation) -> list[PropertyView]:
+    if not housing_on(sim):
+        return []
+    return [property_view(sim, p) for p in sim.state.housing.properties]
+
+
+def housing_view(sim: Simulation, c: Citizen) -> HousingView:
+    home_name = sim.locations[c.home_id].name
+    if not housing_on(sim):
+        return HousingView(
+            tenure=None,
+            home_name=home_name,
+            landlord=None,
+            house_rent_per_day=0,
+            rent_share_per_day=0,
+            arrears=0,
+            missed_payments=0,
+            next_rent_day=None,
+            owned=[],
+            plan=None,
+        )
+    prop = sim.properties.get(c.home_id)
+    lease = prop.lease if prop else None
+    landlord = person_ref(sim, prop.owner_id) if prop and lease else None
+    return HousingView(
+        tenure=tenure(sim, c).value,
+        home_name=home_name,
+        landlord=landlord,
+        house_rent_per_day=lease.rent_per_day if lease else 0,
+        rent_share_per_day=rent_share_per_day(sim, c),
+        arrears=lease.arrears if lease else 0,
+        missed_payments=lease.missed_payments if lease else 0,
+        next_rent_day=lease.next_due_tick // sim.clock.ticks_per_day if lease else None,
+        owned=[property_view(sim, p) for p in owned_by(sim, c.id)],
+        plan=c.housing_plan,
+    )
+
+
 def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
     grid = sim.state.town.grid
     return WorldView(
@@ -117,6 +194,7 @@ def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
         identities=[identity(c) for c in sim.state.citizens],
         citizens=[citizen_view(c) for c in sim.state.citizens],
         businesses=business_views(sim),
+        properties=property_views(sim),
         metrics=sim.metrics,
     )
 
@@ -192,6 +270,7 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         reputation=c.reputation,
         died_tick=c.died_tick,
         family=family_view(sim, c),
+        housing=housing_view(sim, c),
         civic=c.civic,
         roles=civic_roles(sim, c),
     )

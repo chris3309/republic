@@ -20,6 +20,9 @@ in it. Nothing in the town (friendships, inequality, a famine) is scripted.
 - **Conversations**: citizens talk in pairs and groups of up to five, over
   several turns; what they say passes on facts and opinions, asks for and
   offers food, and is remembered.
+- **Families and housing**: citizens partner, have children and grow old;
+  they own or rent their homes, pay rent, buy and sell houses, get evicted
+  and sometimes sleep rough.
 - **Headless first**: runs from the command line; the web app is a client.
 
 Results are outputs of explicit, configurable assumptions. They are not
@@ -121,6 +124,7 @@ uv run republic run --citizens 50 --days 7 --out runs/demo   # also writes event
                                                              # transactions.jsonl, snapshot.json
 uv run republic replay runs/demo/snapshot.json --days 2      # continue from a snapshot
 uv run republic benchmark                                    # 100 citizens, 30 days
+uv run republic benchmark --no-housing                       # the same without the housing market
 uv run republic run --citizens 40 --days 20 --government philosopher_king
 ```
 
@@ -132,7 +136,8 @@ values as `"government"`. Rules: [SIMULATION_RULES.md §9](docs/SIMULATION_RULES
 
 ### Benchmark: 100 citizens, 30 simulated days, seed 7
 
-Measured on the development machine (4 vCPU):
+Measured on the development machine (4 vCPU) before the housing market was
+added:
 
 | Measure | Result |
 |---|---|
@@ -147,6 +152,14 @@ Measured on the development machine (4 vCPU):
 | Food price at day 30 | 51 credits (started at 60) |
 | Friendships | 698 |
 | Tier 3 decisions | 2,024 (mock provider, cost 0) |
+
+With the housing market on (the default since Milestone 4), on a slower
+machine: 65 s (70.6 s for the same run with `--no-housing`, so housing adds
+no measurable cost), 169,342 events, 0 invariant violations, population
+100 → 97 (none starved), 22 employed, wealth Gini 0.75. At day 30, 20 adults
+own their home, 38 rent from 19 landlords, 6 sleep rough, all 43 houses are
+occupied, 12 houses have been sold and 6 households evicted; mean rent is 32
+a day.
 
 The default economy drifts towards high unemployment and inequality, and the
 wild food runs out in the fourth week.

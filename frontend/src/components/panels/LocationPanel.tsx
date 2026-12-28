@@ -2,7 +2,7 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { BusinessView, CitizenIdentity, CitizenView, Location } from "@/lib/types";
+import type { BusinessView, CitizenIdentity, CitizenView, Location, PropertyView } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
 
 function hours(m: number): string {
@@ -12,18 +12,21 @@ function hours(m: number): string {
 export function LocationPanel({
   location,
   business,
+  property,
   citizens,
   identities,
   onSelectCitizen,
 }: {
   location: Location;
   business: BusinessView | undefined;
+  property: PropertyView | undefined;
   citizens: CitizenView[];
   identities: Map<string, CitizenIdentity>;
   onSelectCitizen: (id: string) => void;
 }) {
   const here = citizens.filter((c) => c.alive && c.location_id === location.id);
-  const residents = [...identities.values()].filter((i) => i.home_id === location.id);
+  const alive = new Set(citizens.filter((c) => c.alive).map((c) => c.id));
+  const residents = [...identities.values()].filter((i) => i.home_id === location.id && alive.has(i.id));
   const staff = business ? citizens.filter((c) => c.employer_id === business.id) : [];
   const name = (id: string) => {
     const i = identities.get(id);
@@ -76,6 +79,44 @@ export function LocationPanel({
                 .map(([k, v]) => `${v} ${humanize(k)}`)
                 .join(", ")}
             </span>
+          </CardContent>
+        </Card>
+      )}
+      {property && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Property</CardTitle>
+            <Badge className={property.vacant ? "text-amber-200" : "text-stone-400"}>
+              {property.vacant ? "empty" : property.rented ? "rented" : "owner-occupied"}
+              {property.for_sale ? " · for sale" : ""}
+            </Badge>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+            <span className="text-stone-400">Owner</span>
+            <button className="text-right hover:text-stone-100" onClick={() => onSelectCitizen(property.owner_id)}>
+              {property.owner_name}
+              {!property.owner_alive && <span className="text-stone-500"> (estate)</span>}
+            </button>
+            <span className="text-stone-400">{property.rented ? "Rent" : "Asking rent"}</span>
+            <span className="text-right tabular-nums">{property.rent_per_day} cr / day</span>
+            {property.arrears > 0 && (
+              <>
+                <span className="text-stone-400">Arrears</span>
+                <span className="text-right tabular-nums text-rose-300">
+                  {credits(property.arrears)} ({property.missed_payments} missed)
+                </span>
+              </>
+            )}
+            <span className="text-stone-400">Adults</span>
+            <span className="text-right tabular-nums">
+              {property.adults} / {property.capacity} ({property.residents} people)
+            </span>
+            <span className="text-stone-400">{property.for_sale ? "Asking price" : "Value"}</span>
+            <span className="text-right tabular-nums">
+              {credits(property.for_sale ? property.asking_price : property.value)}
+            </span>
+            <span className="text-stone-400">Times sold</span>
+            <span className="text-right tabular-nums">{property.sales}</span>
           </CardContent>
         </Card>
       )}

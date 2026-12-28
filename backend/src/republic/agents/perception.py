@@ -90,6 +90,10 @@ def read_notice_board(sim: Simulation, c: Citizen) -> int:
             "opening": f"opening:{notice.business_id}",
             "price": f"price:food:{notice.business_id}",
             "wage": f"wage:{notice.business_id}",
+            # Housing listings: business_id holds the house's location id.
+            "rent": f"rent:{notice.business_id}",
+            "sale": f"sale:{notice.business_id}",
+            "free": f"free:{notice.business_id}",
         }.get(notice.kind) or civics.notice_key(notice)
         if key is None:
             continue

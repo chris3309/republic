@@ -188,6 +188,53 @@ class DemographicsConfig(BaseModel):
     trait_noise_sd: float = 0.12
 
 
+class HousingConfig(BaseModel):
+    """Home ownership, rent, sales and evictions. Documented in SIMULATION_RULES.md §10.
+
+    `enabled = False` turns the housing market off; runs are then identical to
+    the engine without it (houses have no owners, nobody pays rent).
+    Money amounts are credits; rents are per house per simulated day.
+    """
+
+    enabled: bool = True
+    # Empty houses built at the start, as a share of the houses the founders
+    # need (rounded up). They give the market room to move.
+    vacant_house_share: float = Field(default=0.25, ge=0.0, le=2.0)
+    # Share of occupied houses owned by someone who lives there; the rest
+    # belong to a landlord among the founders, drawn by wealth.
+    owner_occupier_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    initial_rent_per_day: int = Field(default=30, ge=0)
+    min_rent_per_day: int = Field(default=5, ge=0)
+    initial_house_price: int = Field(default=2400, ge=1)
+    min_house_price: int = Field(default=600, ge=1)
+    # Rent falls by this share each day a house stands empty for rent, and
+    # rises by it when more people looked for a place yesterday than there
+    # were empty houses.
+    rent_adjust_rate: float = Field(default=0.05, ge=0.0, le=0.5)
+    # Asking prices fall by this share each day a house is unsold.
+    price_adjust_rate: float = Field(default=0.03, ge=0.0, le=0.5)
+    # Rent is paid every `rent_period_days`, the first period on moving in.
+    rent_period_days: int = Field(default=7, ge=1, le=60)
+    # Tenants keep this many days of food money before paying rent.
+    rent_food_reserve_days: float = Field(default=2.0, ge=0.0)
+    # Buyers keep this many days of food money after paying for a house.
+    purchase_reserve_days: float = Field(default=5.0, ge=0.0)
+    # After this many short payments in a row the landlord may evict.
+    missed_payments_before_eviction: int = Field(default=2, ge=1)
+    # Initial value of the runtime rules (HousingRules): None = no cap.
+    rent_cap_per_day: int | None = Field(default=None, ge=0)
+    evictions: bool = True
+    # A landlord lists an empty house for sale after this many days unlet.
+    vacant_days_before_sale: int = Field(default=14, ge=1)
+    # After this many days empty, a landlord lets a house without the first
+    # period's rent upfront (it is then due one period after moving in).
+    upfront_waived_after_days: int = Field(default=7, ge=0)
+    # Sleeping rough (no house): energy recovers at this fraction of the
+    # normal rate and health falls by this much per tick asleep.
+    rough_sleep_energy_factor: float = Field(default=0.7, ge=0.0, le=1.0)
+    rough_sleep_health_loss: float = Field(default=0.03, ge=0.0)
+
+
 class RulerMode(StrEnum):
     NONE = "none"
     # The adult with the highest mean of wisdom (openness, conscientiousness,
@@ -296,6 +343,7 @@ class SimulationConfig(BaseModel):
     cognition: CognitionConfig = CognitionConfig()
     world: WorldConfig = WorldConfig()
     demographics: DemographicsConfig = DemographicsConfig()
+    housing: HousingConfig = HousingConfig()
     institutions: InstitutionsConfig = InstitutionsConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
