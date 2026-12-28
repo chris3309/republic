@@ -103,6 +103,8 @@ class EventType(StrEnum):
     PROMISE_KEPT = "promise_kept"
     PROMISE_BROKEN = "promise_broken"
     PROMISE_LAPSED = "promise_lapsed"
+    # A change made by an experiment mid-run (experiments/interventions.py).
+    INTERVENTION = "intervention"
 
 
 class Event(BaseModel):

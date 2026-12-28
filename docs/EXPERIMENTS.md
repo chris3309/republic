@@ -1,0 +1,191 @@
+# Experiments
+
+An experiment asks one question by running the same town several times: a
+**baseline** and one or more **variants** (arms), each on several **seeds**.
+Arms with the same seed start from the same town (same citizens, houses and
+random streams), so whatever differs between them comes from what the arm
+changed. The runner then writes a comparison report and the raw data.
+
+Batch runs always use the free **mock** Tier 3 provider, whatever `.env`
+says. An arm can ask for a real model only through an explicit
+`cognition.provider` override, and the runner refuses that unless you pass
+`--allow-models`.
+
+## Running one
+
+```bash
+cd backend
+uv run republic experiment list                      # the nine presets
+uv run republic experiment run ring_of_gyges         # 5 seeds, 40 citizens, 60 days
+uv run republic experiment run automation --seeds 10 --days 90 --workers 4
+uv run republic experiment run tower_of_babel --arms babel --seeds 3   # baseline + babel only
+uv run republic experiment report runs/experiments/ring_of_gyges-20261228-101500
+```
+
+With Docker, run it in a one-off backend container and keep the results on
+your machine:
+
+```bash
+docker compose run --rm -v "$PWD/runs:/app/runs" backend \
+  republic experiment run great_reset --out runs/great_reset
+```
+
+Runs go to a pool of processes (up to 4 by default, `--workers N`). On the
+development machine (4 vCPU) one 40-citizen, 60-day run takes about a minute,
+so a two-arm preset with 5 seeds takes a few minutes and a four-arm one
+about twice that. Shorter tries: `--days 30 --seeds 3`.
+
+`--days` must leave room for the preset's changes: the Great Reset happens on
+day 30, so it needs at least 31 days.
+
+## What you get
+
+Each run writes a results directory (default
+`runs/experiments/NAME-DATE-TIME/`):
+
+| File | What is in it |
+|---|---|
+| `report.md` | The comparison to read (also printed at the end of the run). |
+| `summary.json` | The same comparison as numbers. |
+| `runs.csv` | One row per run: arm, seed, digest and every final metric. |
+| `daily.csv` | One row per run per day: every metric at the end of that day. |
+| `results.json` | Everything, to re-render the report (`experiment report`). |
+| `experiment.json` | The spec that ran, to run it again (`experiment run experiment.json`). |
+
+The report has:
+
+- **Results**: each metric's mean over seeds (± standard deviation) per arm,
+  and for each variant the *paired* difference from the baseline (Δ): seed
+  by seed, variant minus baseline, averaged. A `*` marks a difference at
+  least twice its standard error over three or more seeds. That is a rough
+  guide, not a significance test; with few seeds and a noisy town, run more
+  seeds before trusting a small effect.
+- **Over time**: the first three metrics day by day.
+- **Divergence**: for each variant and seed, the first day its history
+  (every event, leaving out the experiment's own markers) differs from the
+  baseline's. An arm that changes nothing is identical on every seed.
+- **Followed citizens**: for experiments about one person (Ring of Gyges,
+  Free Will), that founding citizen's fate in each arm.
+- **Ranking**: for experiments with `rank_by` (Veil of Ignorance).
+- **What this experiment cannot capture yet**: the preset's limits.
+
+Besides the engine's metrics, every day records `survival_rate` (founders
+alive), `poorest_start_survival` (the fifth of founders who started poorest),
+`worst_off_balance`, `p10_balance`, `bottom_20_wealth_share` and
+`deaths_<cause>` for every cause of death.
+
+## The presets
+
+| Preset | Arms | What changes |
+|---|---|---|
+| `garden_of_eden` | baseline, eden, fall | Ten times the wild food, regrowing fifteen times as fast and four times quicker to gather; in *fall* the woods return to normal on day 30. |
+| `tower_of_babel` | baseline, babel | On day 20 households are dealt into four languages; people with different languages cannot talk. |
+| `ring_of_gyges` | baseline, ring, everyone | The first founding citizen (or everyone) breaks promises with no effect on their reputation. Follows that citizen. |
+| `veil_of_ignorance` | baseline, equal_start, no_government, philosopher_king | Four towns ranked by how the poorest at the start fared, then the worst-off person. |
+| `state_of_nature` | baseline, no_government, state_of_nature | No council; then also no housing market and no citizen-run businesses. |
+| `automation` | baseline, automation | Farm and workshop workers produce four times as much from day 20. |
+| `philosopher_king` | baseline, philosopher_king, ruler, no_government | Who governs: a council of the citizens' own making, the wisest adult, an ordinary citizen, or nobody. |
+| `great_reset` | baseline, reset | Savings made equal on day 30. |
+| `free_will` | baseline, replay, nudge | *replay* changes nothing (it must match the baseline exactly); *nudge* makes one citizen 0.001 more outgoing. |
+
+`uv run republic experiment show NAME` prints any preset as JSON.
+
+### What the presets cannot do yet
+
+- **Veil of Ignorance**: the veil is yours, not the citizens'. Citizens still
+  judge laws from their own position; deciding behind a veil inside the
+  simulation would need a new kind of vote.
+- **State of Nature**: there is no violence, theft or fighting over land, and
+  the founding farm, grocery and workshop always exist with no owner, so it
+  cannot become a war of all against all.
+- **Ring of Gyges**: broken promises are the only wrong a citizen can do.
+- **Tower of Babel**: languages cannot be learned and nobody translates; a
+  council still meets across languages.
+- **Automation**: the machines are free; nobody buys or maintains them.
+- **Great Reset**: only money is shared out, not houses or businesses.
+- **Free Will**: the engine is deterministic, so this measures how much a tiny
+  difference in someone changes history, not choice outside cause and effect.
+- All of them run on the mock provider by default.
+
+## Writing your own
+
+Start from a preset (`experiment show great_reset > mine.json`), edit it and
+run `experiment run mine.json`. A spec:
+
+```json
+{
+  "name": "rent_cap",
+  "title": "Rent cap",
+  "question": "Does capping rents at 15 a day reduce homelessness?",
+  "population": 40,
+  "days": 60,
+  "seeds": [1, 2, 3, 4, 5],
+  "focus": ["homeless", "evictions", "mean_rent", "home_ownership_rate"],
+  "arms": [
+    {"name": "baseline", "description": "No cap."},
+    {
+      "name": "cap",
+      "description": "Rents capped at 15 a day from day 10.",
+      "interventions": [{"kind": "rent_cap", "day": 10, "per_day": 15}]
+    }
+  ]
+}
+```
+
+An arm can have:
+
+- `overrides`: config values set before the town is built, as dotted paths
+  into `SimulationConfig` (see `backend/src/republic/simulation/config.py`),
+  e.g. `{"economy.initial_wealth_mean": 3000, "housing.enabled": false}`.
+- `government`: `free`, `forbidden`, `off`, `philosopher_king` or `ruler`.
+- `interventions`: changes on a given day (at 06:00, before the day's
+  planning). Rules: [SIMULATION_RULES.md §13](SIMULATION_RULES.md).
+
+| `kind` | Fields | Effect |
+|---|---|---|
+| `set` | `path`, `value` or `factor` | Change one config value mid-run (only values the engine reads during the run matter). |
+| `deposit` | `resource` (`wild_food`, `timber`), `capacity_per_capita`, `regrowth_per_capita_per_day`, `fill` | Change a natural resource. |
+| `redistribute` | `share` (0..1) | Move everyone's savings that share of the way to the average. |
+| `nudge_trait` | `citizen` (founder index), `trait`, `delta` | Change one personality trait. |
+| `languages` | `count` | Deal households into that many languages. |
+| `reputation_immune` | `citizens` (founder indices) or `everyone` | The Ring of Gyges. |
+| `rent_cap` | `per_day` (null removes it) | Cap rents. |
+| `evictions` | `allowed` | Allow or forbid evictions. |
+
+Experiment-level options: `focus` (metrics shown first), `subjects` (founder
+indices to follow), `rank_by` (rank arms by these metrics, higher first),
+`limitations` (notes for the report).
+
+## Branching
+
+**From a shared history** (`"branch_day": 20`): every seed first runs the
+baseline up to day 20, then each arm continues from a snapshot of that
+moment and applies its own `overrides` there (only values the engine reads
+during the run have an effect then). All interventions must come on or after
+the branch day, and arms keep the baseline's government. The baseline
+continues exactly as if it had never been saved.
+
+**From a saved town** (`--from snapshot.json`, or `"snapshot"` in a spec):
+every arm starts from that town, for example one saved with
+`republic run --out runs/demo` or exported from the API. Days count from the
+moment it was saved, and its founders for the report are the citizens alive
+then. Without `--reseed` every seed continues the same way (the snapshot
+holds its random streams), so one seed is enough; with `--reseed` each seed
+gives the town fresh random streams: different futures of the same past.
+A town saved with OpenAI or Ollama is switched to the mock provider unless
+you pass `--allow-models`.
+
+## In code
+
+```python
+from pathlib import Path
+
+from republic.experiments.presets import preset
+from republic.experiments.report import write_results
+from republic.experiments.runner import run_experiment
+from republic.experiments.spec import ExperimentSpec
+
+spec = ExperimentSpec.model_validate({**preset("great_reset").model_dump(), "days": 45})
+result = run_experiment(spec, workers=4)
+summary = write_results(result, Path("runs/reset"))  # also returns the comparison
+```

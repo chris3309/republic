@@ -5,6 +5,7 @@ republic benchmark [--citizens 100 --days 30]
 republic serve [--host 0.0.0.0 --port 8000]
 republic replay runs/demo/snapshot.json --days 1
 republic check-provider --provider ollama [--model llama3.2:3b]
+republic experiment list | show NAME | run NAME [--seeds 5 --days 60] | report DIR
 
 Tier 3 provider: --provider mock|openai|ollama and --model, or set
 COGNITION_PROVIDER / COGNITION_MODEL in the environment or .env.
@@ -30,6 +31,7 @@ from republic.cognition.provider import (
     KnownPerson,
     parse_response,
 )
+from republic.experiments.cli import add_parser as add_experiment_parser
 from republic.simulation.config import (
     GOVERNMENTS,
     CognitionConfig,
@@ -257,6 +259,8 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--host", default="0.0.0.0")
     serve.add_argument("--port", type=int, default=8000)
     serve.set_defaults(func=cmd_serve)
+
+    add_experiment_parser(sub)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

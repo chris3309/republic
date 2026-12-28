@@ -193,6 +193,28 @@ nobody rules, citizens may found a council), `forbidden` (nobody can),
 rules by decree from the start). `POST /api/simulations` takes the same
 values as `"government"`. Rules: [SIMULATION_RULES.md §9](docs/SIMULATION_RULES.md).
 
+## Experiments
+
+`republic experiment` runs one town several ways (a baseline and variants)
+on several seeds, in parallel, and writes a comparison report with CSV and
+JSON data. There are presets for nine experiments: Garden of Eden, Tower of
+Babel, Ring of Gyges, Veil of Ignorance, State of Nature, Automation,
+Philosopher King, Great Reset and Free Will. Batch runs always use the free
+mock provider.
+
+```bash
+cd backend
+uv run republic experiment list
+uv run republic experiment run great_reset                 # 2 arms x 5 seeds, 40 citizens, 60 days
+uv run republic experiment run free_will --seeds 3 --days 30
+uv run republic experiment show ring_of_gyges > mine.json  # edit, then: experiment run mine.json
+uv run republic experiment run great_reset --from runs/demo/snapshot.json --reseed
+```
+
+With Docker: `docker compose run --rm -v "$PWD/runs:/app/runs" backend republic experiment run great_reset --out runs/great_reset`.
+Everything else (mid-run changes, branching, the report, writing your own):
+[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
+
 ### Benchmark: 100 citizens, 30 simulated days, seed 7
 
 Measured on the development machine (4 vCPU) before the housing market was
@@ -288,6 +310,7 @@ Conventions are in [AGENTS.md](AGENTS.md).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, tick lifecycle, determinism, persistence, risks
 - [docs/SIMULATION_RULES.md](docs/SIMULATION_RULES.md): every rule and parameter of the world
 - [docs/DECISION_ENGINE.md](docs/DECISION_ENGINE.md): routines, utility scoring, cognition, memory
+- [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md): the experiment runner and its presets
 - [docs/ROADMAP.md](docs/ROADMAP.md): progress checklist and what comes next
 
 ## Layout
