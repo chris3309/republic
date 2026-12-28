@@ -27,6 +27,7 @@ STREAM_NAMES: tuple[str, ...] = (
     "social",
     "cognition",
     "demographics",
+    "business",
     "housing",
     "civics",
 )
@@ -81,6 +82,10 @@ class RngStreams:
     @property
     def demographics(self) -> random.Random:
         return self._streams["demographics"]
+
+    @property
+    def business(self) -> random.Random:
+        return self._streams["business"]
 
     @property
     def housing(self) -> random.Random:

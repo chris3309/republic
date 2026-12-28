@@ -191,13 +191,17 @@ explains why. These are emergent results of the current rules, not targets.
 - **Inspect**: identity, activity, position, needs, finances, goals, recent
   decisions with their utility scores and factors, relationships in both
   directions, memories, beliefs with provenance, personality, action history.
-  Buildings show their business, staff, residents and who is inside.
+  Buildings show their business, its owner, staff, residents and who is
+  inside; citizen-founded shops also show the owner's latest price decision
+  and what they put in and took out. Citizens who own or tried to start a
+  business show it, with their latest decision about starting one.
 - **Events**: the live feed, filterable by the selected citizen, event type and
   time window. Pick the "utterance" type (with a citizen selected) to read
   what they said; small talk is hidden from the unfiltered feed.
 - **Economy**: population, employment, money held by citizens and businesses,
   prices and wages, food flows, Gini, needs, the wealth distribution,
-  businesses and Tier 3 usage.
+  businesses (open and closed, with owners), how many are founded and fail,
+  owners' savings against everyone else's, and Tier 3 usage.
 - **Society**: the directional relationship graph, friendships and mood.
 - **Government**: the founding drive or council, its leader, members,
   treasury, laws in force with what they collected or paid, every vote with
@@ -209,7 +213,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 124 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 166 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

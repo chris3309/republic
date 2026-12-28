@@ -30,7 +30,7 @@ from republic.agents.citizen import (
     LifeStage,
 )
 from republic.demographics.care import dependants
-from republic.economy.business import BusinessKind
+from republic.economy.business import Business, BusinessKind
 from republic.memory.store import belief_int
 from republic.world.grid import LocationKind
 
@@ -70,10 +70,43 @@ MEALS_PER_DAY = 3
 MEALS_PER_DEPENDANT = 2  # children eat less than adults
 
 
+def town_grocery(sim: Simulation) -> Business:
+    """The town's founding grocery, open or not."""
+    return next(b for b in sim.state.businesses if b.business_kind == BusinessKind.GROCERY)
+
+
+def known_groceries(sim: Simulation, c: Citizen) -> list[Business]:
+    """Shops the citizen knows of and does not believe have closed down.
+
+    Everyone knows the town's founding grocery; others are learned from the
+    notice board, conversation or walking in.
+    """
+    first = town_grocery(sim)
+    out: list[Business] = []
+    for b in sim.state.businesses:
+        if b.business_kind != BusinessKind.GROCERY:
+            continue
+        if b is not first and f"price:food:{b.id}" not in c.beliefs:
+            continue
+        closed = c.beliefs.get(f"closed:{b.id}")
+        if closed is not None and closed.value is True:
+            continue
+        out.append(b)
+    return out
+
+
+def believed_food_price(sim: Simulation, c: Citizen) -> int:
+    """The cheapest food price the citizen believes they can get."""
+    prices = [belief_int(c, f"price:food:{b.id}", b.price) for b in known_groceries(sim, c)]
+    if not prices:
+        first = town_grocery(sim)
+        return belief_int(c, f"price:food:{first.id}", first.price)
+    return min(prices)
+
+
 def expected_daily_food_cost(sim: Simulation, c: Citizen) -> int:
     """What the citizen expects to spend on food per day, for their dependants too."""
-    grocery = sim.first_business(BusinessKind.GROCERY)
-    price = belief_int(c, f"price:food:{grocery.id}", grocery.price)
+    price = believed_food_price(sim, c)
     meals = MEALS_PER_DAY + MEALS_PER_DEPENDANT * len(dependants(sim, c))
     return max(1, price * meals)
 
@@ -153,45 +186,51 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
             )
         )
 
-    # Buy food at the grocery.
-    grocery = sim.first_business(BusinessKind.GROCERY)
-    price = belief_int(c, f"price:food:{grocery.id}", grocery.price)
-    stock_belief = c.beliefs.get(f"stock:food:{grocery.id}")
-    open_now = grocery.shift_start_minute <= minute < grocery.shift_end_minute
-    closed_belief = c.beliefs.get(f"open:{grocery.id}")
-    found_closed = (
-        closed_belief is not None
-        and closed_belief.value is False
-        and sim.clock.tick - closed_belief.learned_tick < sim.clock.ticks_for_minutes(120)
-    )
-    if not night and adult:
+    # Buy food at a grocery the citizen knows of.
+    shops = known_groceries(sim, c) if not night and adult else []
+    believed = {g.id: belief_int(c, f"price:food:{g.id}", g.price) for g in shops}
+    cheapest_price = min(believed.values()) if believed else 0
+    for grocery in shops:
+        price = believed[grocery.id]
+        stock_belief = c.beliefs.get(f"stock:food:{grocery.id}")
+        open_now = grocery.shift_start_minute <= minute < grocery.shift_end_minute
+        closed_belief = c.beliefs.get(f"open:{grocery.id}")
+        found_closed = (
+            closed_belief is not None
+            and closed_belief.value is False
+            and sim.clock.tick - closed_belief.learned_tick < sim.clock.ticks_for_minutes(120)
+        )
         target = 6 + 3 * kids  # a household with children keeps a bigger larder
         shortage = 1 - min(c.food, target) / target
         afford = c.balance >= price
         qty = max(1, round(2 + 4 * p.conscientiousness)) + 2 * kids
+        factors = {
+            "shortage": 0.9 * shortage,
+            "hunger": 0.8 * h * shortage + (2.2 * h**2 if c.food == 0 else 0.0),
+            "planning": 0.15 * p.conscientiousness * shortage,
+            "affordability": 0.1 if afford else -2.0,
+            "believed_stock": (
+                -0.7 * stock_belief.confidence
+                if stock_belief is not None and stock_belief.value in (0, False)
+                else 0.0
+            ),
+            "hours": 0.0 if open_now else -0.6,
+            "found_closed": -1.0 if found_closed else 0.0,
+            "closing": -1.2
+            if minute + (travel(grocery.location_id) or 0) * sim.clock.tick_minutes
+            >= grocery.shift_end_minute
+            else 0.0,
+        }
+        if len(shops) > 1:
+            # Comparing shops: dearer than the cheapest one they know of.
+            factors["price"] = -1.2 * (price / max(1, cheapest_price) - 1.0)
         add(
             Scored(
                 kind=IntentionKind.BUY_FOOD,
                 location_id=grocery.location_id,
                 business_id=grocery.id,
                 quantity=qty,
-                factors={
-                    "shortage": 0.9 * shortage,
-                    "hunger": 0.8 * h * shortage + (2.2 * h**2 if c.food == 0 else 0.0),
-                    "planning": 0.15 * p.conscientiousness * shortage,
-                    "affordability": 0.1 if afford else -2.0,
-                    "believed_stock": (
-                        -0.7 * stock_belief.confidence
-                        if stock_belief is not None and stock_belief.value in (0, False)
-                        else 0.0
-                    ),
-                    "hours": 0.0 if open_now else -0.6,
-                    "found_closed": -1.0 if found_closed else 0.0,
-                    "closing": -1.2
-                    if minute + (travel(grocery.location_id) or 0) * sim.clock.tick_minutes
-                    >= grocery.shift_end_minute
-                    else 0.0,
-                },
+                factors=factors,
                 duration_ticks=sim.clock.ticks_for_minutes(150),
             )
         )
@@ -220,7 +259,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                     duration_ticks=max(1, (end - minute) // sim.clock.tick_minutes),
                 )
             )
-        if c.unpaid_wage_ticks >= 8:
+        if c.unpaid_wage_ticks >= 8 and employer.owner_id != c.id:
             add(
                 Scored(
                     kind=IntentionKind.QUIT_JOB,
@@ -239,6 +278,9 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
         for biz in sim.state.businesses:
             openings = belief_int(c, f"opening:{biz.id}", 0)
             if openings <= 0:
+                continue
+            gone = c.beliefs.get(f"closed:{biz.id}")
+            if gone is not None and gone.value is True:
                 continue
             belief = c.beliefs[f"opening:{biz.id}"]
             wage = belief_int(c, f"wage:{biz.id}", biz.wage_per_tick)
@@ -270,7 +312,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
         stale = all(
             (b := c.beliefs.get(f"opening:{biz.id}")) is None
             or sim.clock.tick - b.learned_tick > sim.clock.ticks_per_day
-            for biz in sim.state.businesses
+            for biz in sim.open_businesses
         )
         board_factors = {
             "job_search": (0.55 if stale else 0.15) if employer is None and adult else 0.0,
@@ -354,6 +396,28 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                 duration_ticks=sim.clock.ticks_for_minutes(120),
             )
         )
+
+    # Carry out today's plan to found a business (economy/enterprise.py).
+    if c.venture is not None and adult and not night:
+        site = sim.locations.get(c.venture.site_id)
+        in_shift = employer is not None and (
+            employer.shift_start_minute - 60 <= minute < employer.shift_end_minute
+        )
+        if site is not None and site.business_id is None:
+            add(
+                Scored(
+                    kind=IntentionKind.FOUND_BUSINESS,
+                    location_id=site.id,
+                    factors={
+                        "plan": 1.3,
+                        "ambition": 0.3 * p.ambition,
+                        "hunger": -0.9 * h**2,
+                        "fatigue": -0.6 * (1 - e) ** 2,
+                        "shift": -1.0 if in_shift else 0.0,
+                    },
+                    duration_ticks=sim.clock.ticks_for_minutes(120),
+                )
+            )
 
     # Rest at home, or wander in the park.
     add(

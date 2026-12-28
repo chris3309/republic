@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from republic.agents.citizen import Citizen
 from republic.api.schemas import (
+    BusinessRef,
     BusinessView,
     CitizenDetail,
     CitizenIdentity,
@@ -21,6 +22,7 @@ from republic.api.schemas import (
     RelationshipView,
     SimulationSummary,
     TallyEntry,
+    VentureView,
     VoteView,
     WorldView,
 )
@@ -97,6 +99,12 @@ def identity(c: Citizen) -> CitizenIdentity:
 
 
 def business_views(sim: Simulation) -> list[BusinessView]:
+    """Every business, open or closed (closed ones are kept for history)."""
+    tpd = sim.clock.ticks_per_day
+
+    def day(tick: int | None) -> int | None:
+        return None if tick is None else tick // tpd
+
     return [
         BusinessView(
             id=b.id,
@@ -114,6 +122,19 @@ def business_views(sim: Simulation) -> list[BusinessView]:
             shift_start_minute=b.shift_start_minute,
             shift_end_minute=b.shift_end_minute,
             staffed=sim.is_staffed(b),
+            status=b.status.value,
+            owner_id=b.owner_id,
+            owner_name=sim.name_of(b.owner_id) if b.owner_id else None,
+            founder_name=sim.name_of(b.founder_id) if b.founder_id else None,
+            founded_day=day(b.founded_tick),
+            closed_day=day(b.closed_tick),
+            closure_reason=b.closure_reason,
+            capital_invested=b.capital_invested,
+            owner_drawn=b.owner_drawn,
+            arrears=sum(b.arrears.values()),
+            insolvent_days=b.insolvent_days,
+            profit_yesterday=b.yesterday.profit,
+            pricing=b.pricing,
         )
         for b in sim.state.businesses
     ]
@@ -244,7 +265,9 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
     return CitizenDetail(
         identity=identity(c),
         biography=c.biography,
-        occupation=employer.name
+        occupation=f"Owner, {employer.name}"
+        if employer and employer.owner_id == c.id
+        else employer.name
         if employer
         else ("Unemployed" if c.is_adult else STAGE_LABELS[c.life_stage.value]),
         view=citizen_view(c),
@@ -270,6 +293,16 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         reputation=c.reputation,
         died_tick=c.died_tick,
         family=family_view(sim, c),
+        owns=[
+            BusinessRef(id=b.id, name=b.name, open=b.is_open, owner=b.owner_id == c.id)
+            for b in sim.state.businesses
+            if b.owner_id == c.id or b.founder_id == c.id
+        ],
+        venture=VentureView(
+            decision=c.venture_decision, plan=c.venture, ventures_failed=c.ventures_failed
+        )
+        if c.venture_decision or c.venture or c.ventures_failed
+        else None,
         housing=housing_view(sim, c),
         civic=c.civic,
         roles=civic_roles(sim, c),

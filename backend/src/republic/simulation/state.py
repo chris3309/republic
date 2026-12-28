@@ -67,6 +67,13 @@ class DemographyStats(BaseModel):
     pregnancies_lost: int = 0
 
 
+class EnterpriseStats(BaseModel):
+    founded: int = 0
+    closed_by_reason: dict[str, int] = {}
+    successions: int = 0
+    arrears_written_off: int = 0
+
+
 class WorldState(BaseModel):
     version: int = SNAPSHOT_VERSION
     simulation_id: str
@@ -87,6 +94,8 @@ class WorldState(BaseModel):
     demography: DemographyStats = Field(default_factory=DemographyStats)
     housing: HousingState = Field(default_factory=HousingState)
     last_planning_day: int = -1
+    enterprise: EnterpriseStats = Field(default_factory=EnterpriseStats)
+    next_business_no: int = 0
     # Councils and other institutions founded by citizens (institutions/).
     institutions: list[Institution] = []
     drives: list[FoundingDrive] = []

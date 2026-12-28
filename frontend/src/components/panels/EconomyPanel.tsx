@@ -47,6 +47,9 @@ export function EconomyPanel({
         <Stat label="Children" value={`${metrics.children ?? 0}`} />
         <Stat label="Births" value={`${metrics.births ?? 0}`} />
         <Stat label="Partnerships" value={`${metrics.partnerships ?? 0}`} />
+        <Stat label="Businesses" value={`${metrics.businesses ?? 0} (${metrics.owned_businesses ?? 0} owned)`} />
+        <Stat label="Founded / failed" value={`${metrics.businesses_founded ?? 0} / ${metrics.bankruptcies ?? 0}`} />
+        <Stat label="Cheapest food" value={credits(metrics.food_price_min)} />
       </div>
       <Card>
         <CardHeader>
@@ -77,6 +80,31 @@ export function EconomyPanel({
             series={[
               { label: "citizens", colour: "#e0b84f", values: col("citizen_money") },
               { label: "businesses", colour: "#8bc57a", values: col("business_money") },
+            ]}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Enterprise</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <LineChart
+            xs={xs}
+            min={0}
+            series={[
+              { label: "businesses open", colour: "#8bc57a", values: col("businesses") },
+              { label: "groceries", colour: "#e09a4f", values: col("groceries") },
+              { label: "bankruptcies", colour: "#d9534f", values: col("bankruptcies") },
+            ]}
+          />
+          <LineChart
+            xs={xs}
+            min={0}
+            format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v.toFixed(0))}
+            series={[
+              { label: "owners' mean savings", colour: "#e0b84f", values: col("owner_mean_balance") },
+              { label: "other adults'", colour: "#8fc3e0", values: col("nonowner_mean_balance") },
             ]}
           />
         </CardContent>
@@ -205,6 +233,7 @@ export function EconomyPanel({
             <thead>
               <tr className="text-[10px] text-stone-500">
                 <th className="text-left font-normal">name</th>
+                <th className="text-left font-normal">owner</th>
                 <th className="text-right font-normal">balance</th>
                 <th className="text-right font-normal">price</th>
                 <th className="text-right font-normal">wage</th>
@@ -212,9 +241,15 @@ export function EconomyPanel({
               </tr>
             </thead>
             <tbody>
-              {businesses.map((b) => (
-                <tr key={b.id}>
-                  <td className="text-stone-300">{b.name}</td>
+              {[...businesses]
+                .sort((a, b) => (a.status === b.status ? 0 : a.status === "open" ? -1 : 1))
+                .map((b) => (
+                <tr key={b.id} className={b.status === "closed" ? "text-stone-600" : ""}>
+                  <td className={b.status === "closed" ? "" : "text-stone-300"}>
+                    {b.name}
+                    {b.status === "closed" && " (closed)"}
+                  </td>
+                  <td className="truncate">{b.owner_name ?? "town"}</td>
                   <td className="text-right tabular-nums">{b.balance.toLocaleString()}</td>
                   <td className="text-right tabular-nums">{b.price}</td>
                   <td className="text-right tabular-nums">{b.wage_per_tick}</td>

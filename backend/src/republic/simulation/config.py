@@ -188,6 +188,56 @@ class DemographicsConfig(BaseModel):
     trait_noise_sd: float = 0.12
 
 
+class BusinessesConfig(BaseModel):
+    """Citizen-founded businesses. Documented in SIMULATION_RULES.md §9.
+
+    `enabled = False` turns founding, owner decisions and bankruptcy off; the
+    run is then identical to the engine without them.
+    """
+
+    enabled: bool = True
+    # Start-up capital the founder moves from their savings into the
+    # business's account, by kind of business.
+    capital_grocery: int = Field(default=1200, ge=0)
+    capital_farm: int = Field(default=1200, ge=0)
+    capital_workshop: int = Field(default=900, ge=0)
+    # Building on an empty lot uses raw materials bought from a workshop
+    # (and consumed). Vacant premises need none.
+    construction_raw_materials: int = Field(default=20, ge=0)
+    # Founders keep at least this many days of food money after paying.
+    founder_reserve_days: float = Field(default=7.0, ge=0.0)
+    # Daily venture decision: P(yes) = sigmoid(sum of factors / temperature).
+    venture_baseline: float = -1.9
+    venture_temperature: float = Field(default=0.25, gt=0.0)
+    # A founded business's staff limit (including the owner).
+    max_employees: int = Field(default=4, ge=1)
+    # 0 = no limit beyond the number of free sites.
+    max_owned_businesses: int = Field(default=0, ge=0)
+    # Owner pricing: base retail markup scaled by greed, and the softmax
+    # temperature of the daily pricing choice.
+    owner_markup_greed: float = 0.5
+    pricing_temperature: float = Field(default=0.15, gt=0.0)
+    # Owner draws: once cash covers `draw_reserve_days` of payroll and
+    # restocking, the owner takes `draw_share_base + draw_share_greed * greed`
+    # of the excess.
+    draw_reserve_days: float = Field(default=6.0, ge=0.0)
+    draw_share_base: float = Field(default=0.15, ge=0.0, le=1.0)
+    draw_share_greed: float = Field(default=0.35, ge=0.0, le=1.0)
+    # Owners may put their own savings in when the business cannot cover a
+    # day of payroll (willingness depends on loyalty, risk tolerance, greed).
+    owner_injections: bool = True
+    # Bankruptcy: an owned business that is insolvent (unpaid wages, or cash
+    # below a day of payroll while losing money) on this many consecutive
+    # days is wound down. New businesses get a grace period.
+    bankruptcy_after_days: int = Field(default=3, ge=1)
+    grace_days: int = Field(default=2, ge=0)
+    # Whether the town's founding businesses (no owner) can go bankrupt too.
+    founding_businesses_can_fail: bool = False
+    # Stock sold off in a wind-down fetches this share of the buyer's
+    # reference price; what nobody buys goes to the owner.
+    liquidation_price_factor: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
 class HousingConfig(BaseModel):
     """Home ownership, rent, sales and evictions. Documented in SIMULATION_RULES.md §10.
 
@@ -343,6 +393,7 @@ class SimulationConfig(BaseModel):
     cognition: CognitionConfig = CognitionConfig()
     world: WorldConfig = WorldConfig()
     demographics: DemographicsConfig = DemographicsConfig()
+    businesses: BusinessesConfig = BusinessesConfig()
     housing: HousingConfig = HousingConfig()
     institutions: InstitutionsConfig = InstitutionsConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.

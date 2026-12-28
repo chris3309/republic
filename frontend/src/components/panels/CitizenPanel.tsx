@@ -5,7 +5,16 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, Trait } from "@/components/ui/meter";
 import { api } from "@/lib/api";
-import type { CitizenDetail, CivicView, DecisionRecord, FamilyView, HousingView, PersonRef } from "@/lib/types";
+import type {
+  BusinessRef,
+  CitizenDetail,
+  CivicView,
+  DecisionRecord,
+  FamilyView,
+  HousingView,
+  PersonRef,
+  VentureView,
+} from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
 
 const RELATION_COLOURS: Record<string, string> = {
@@ -268,6 +277,56 @@ function Housing({ h }: { h: HousingView }) {
   );
 }
 
+function Enterprise({ owns, venture }: { owns: BusinessRef[]; venture: VentureView | null }) {
+  if (owns.length === 0 && !venture) return null;
+  const d = venture?.decision;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Enterprise</CardTitle>
+        {venture && venture.ventures_failed > 0 && (
+          <span className="text-[10px] text-rose-300">
+            {venture.ventures_failed} failed venture{venture.ventures_failed === 1 ? "" : "s"}
+          </span>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        {owns.map((b) => (
+          <div key={b.id} className="text-stone-400">
+            {b.owner ? (b.open ? "Owns " : "Owned ") : "Founded "}
+            <span className={b.open ? "text-stone-200" : "text-stone-500"}>{b.name}</span>
+            {!b.open && " (closed)"}
+          </div>
+        ))}
+        {venture?.plan && (
+          <div className="text-amber-100">Plans to open a {humanize(venture.plan.business_kind)} today</div>
+        )}
+        {d && (
+          <div className="rounded border border-stone-800 p-1.5">
+            <div className="text-stone-300">
+              Day {d.day + 1}: {d.wants_venture ? "decided to start" : "did not start"} a {humanize(d.business_kind)}{" "}
+              <span className="text-stone-500">
+                (p {d.probability.toFixed(2)}, needs {d.funds_needed.toLocaleString()} cr)
+              </span>
+            </div>
+            <div className="mt-0.5 flex flex-wrap gap-1">
+              {Object.entries(d.factors)
+                .filter(([, v]) => Math.abs(v) >= 0.01)
+                .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+                .map(([k, v]) => (
+                  <span key={k} className={`text-[10px] ${v >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                    {humanize(k)} {v >= 0 ? "+" : ""}
+                    {v.toFixed(2)}
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citizenId: string; tick: number }) {
   const [detail, setDetail] = useState<CitizenDetail | null>(null);
   const lastFetch = useRef(0);
@@ -324,6 +383,7 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
       </Card>
 
       <Family f={d.family} />
+      <Enterprise owns={d.owns} venture={d.venture} />
       {d.housing && <Housing h={d.housing} />}
       <Civic civic={d.civic} roles={d.roles} />
 

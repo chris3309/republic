@@ -244,7 +244,7 @@ class FoodTax(RuleType):
 
     def daily(self, sim: Simulation, inst: Institution, law: Law) -> None:
         rate = law.params["rate_pct"]
-        for biz in sim.state.businesses:
+        for biz in sim.open_businesses:
             if biz.business_kind != BusinessKind.GROCERY:
                 continue
             due = biz.yesterday.revenue * rate // 100
@@ -376,7 +376,7 @@ class PriceCap(RuleType):
         return self._cap(sim, law, biz, price)
 
     def on_enact(self, sim: Simulation, inst: Institution, law: Law) -> None:
-        for biz in sim.state.businesses:
+        for biz in sim.open_businesses:
             new = self._cap(sim, law, biz, biz.price)
             if new != biz.price:
                 old, biz.price = biz.price, new
@@ -440,7 +440,7 @@ class MinimumWage(RuleType):
         return max(wage, law.params["wage_per_tick"])
 
     def on_enact(self, sim: Simulation, inst: Institution, law: Law) -> None:
-        for biz in sim.state.businesses:
+        for biz in sim.open_businesses:
             new = self.adjust_wage(sim, law, biz, biz.wage_per_tick)
             if new != biz.wage_per_tick:
                 old, biz.wage_per_tick = biz.wage_per_tick, new

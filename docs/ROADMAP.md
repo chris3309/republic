@@ -75,6 +75,19 @@
 - [x] Housing card in the citizen inspector, property card for houses, housing chart and table on the economy tab
 - [ ] Building new houses on empty land from raw materials and labour
 - [ ] Debts for unpaid rent, deposits, mortgages (with banking)
+## Milestone 5: Citizen-run businesses
+
+- [x] Empty lots in the town and vacant premises left by closed businesses
+- [x] Daily venture decision per adult with recorded factors (ambition, risk, savings, unemployment, opportunity from beliefs, past failures)
+- [x] Founding as a validated, contested action: start-up capital from savings, building materials bought and used up, the map rebuilt
+- [x] Several businesses of each kind: wholesale buyers pick the cheapest seller, shoppers compare the shops they know of
+- [x] Owners work in their business, choose prices daily (hold, raise, cut, undercut), take draws, put savings in when it runs short
+- [x] Wage arrears owed by owned businesses, paid back first
+- [x] Bankruptcy after consecutive insolvent days, with a recorded wind-down (layoffs, stock sold off, arrears paid pro rata, the rest to the owner, premises vacant)
+- [x] Succession to heirs when an owner dies
+- [x] Council price caps and minimum wages apply to owners' pricing and wages; daily profit per business for a future profit tax
+- [x] Owners and businesses in the UI (map, building inspector, citizen inspector, economy dashboard) and metrics
+- [x] Invariants for business records and premises
 
 ## Next
 
@@ -82,9 +95,8 @@
    as memories with provenance and checked later (kept or broken).
 2. **More goods and needs**: safety, autonomy and self-esteem needs, so that
    savings have more places to go than food and houses.
-3. **Private businesses**: citizens found businesses (Tier 3), own them, set
-   prices and hire. Bankruptcy. (Estates already pass to families; see
-   SIMULATION_RULES.md §8.)
+3. **More kinds of business**: goods beyond food and raw materials, lending
+   between citizens to fund start-ups, business licences as a council law.
 4. **Banking and loans**; public budgets beyond the council's treasury.
 5. **More institutions**: parties, unions, charities and courts as
    `Institution` kinds with their own decision procedures (see Milestone 3).
@@ -107,7 +119,10 @@
   life-course compression the town ages quickly and few founders are fertile.
 - Food is the only consumer good, so money accumulates with workers and
   unemployment settles high (see SIMULATION_RULES.md §7).
-- One business of each kind; no competition yet.
+- Businesses sell only food and raw materials, so competition is mostly
+  between groceries and market gardens; there is no borrowing to start one.
+- Owners cannot close voluntarily or sell their business; it ends only by
+  bankruptcy or an owner dying without an heir.
 - Council members do not learn from consequences beyond what they observe
   (empty shelves, no openings): a council of the unemployed can keep
   tightening a price cap or raising a minimum wage. Meetings are only at the

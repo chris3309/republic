@@ -51,12 +51,65 @@ export function LocationPanel({
       {business && (
         <Card>
           <CardHeader>
-            <CardTitle>Business</CardTitle>
-            <Badge className={business.staffed ? "text-emerald-200" : "text-stone-400"}>
-              {business.staffed ? "open" : "closed"}
+            <CardTitle>{business.status === "closed" ? `Was ${business.name}` : "Business"}</CardTitle>
+            <Badge
+              className={
+                business.status === "closed"
+                  ? "text-rose-300"
+                  : business.staffed
+                    ? "text-emerald-200"
+                    : "text-stone-400"
+              }
+            >
+              {business.status === "closed" ? "closed down" : business.staffed ? "open" : "closed"}
             </Badge>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+            <span className="text-stone-400">Owner</span>
+            <span className="text-right">
+              {business.owner_id ? (
+                <button className="text-stone-100 hover:underline" onClick={() => onSelectCitizen(business.owner_id ?? "")}>
+                  {business.owner_name}
+                </button>
+              ) : (
+                <span className="text-stone-500">the town (founding business)</span>
+              )}
+            </span>
+            {business.founded_day !== null && (
+              <>
+                <span className="text-stone-400">Founded</span>
+                <span className="text-right">
+                  day {business.founded_day + 1}
+                  {business.founder_name && business.founder_name !== business.owner_name
+                    ? ` by ${business.founder_name}`
+                    : ""}
+                </span>
+                <span className="text-stone-400">Put in / taken out</span>
+                <span className="text-right tabular-nums">
+                  {credits(business.capital_invested)} / {credits(business.owner_drawn)}
+                </span>
+              </>
+            )}
+            {business.status === "closed" && (
+              <>
+                <span className="text-stone-400">Closed</span>
+                <span className="text-right">
+                  day {(business.closed_day ?? 0) + 1} ({humanize(business.closure_reason ?? "closed")})
+                </span>
+              </>
+            )}
+            {business.status === "open" && (business.arrears > 0 || business.insolvent_days > 0) && (
+              <>
+                <span className="text-stone-400">Wages owed</span>
+                <span className="text-right tabular-nums text-rose-300">
+                  {credits(business.arrears)} · {business.insolvent_days} bad day{business.insolvent_days === 1 ? "" : "s"}
+                </span>
+              </>
+            )}
+            <span className="text-stone-400">Profit yesterday</span>
+            <span className={`text-right tabular-nums ${business.profit_yesterday < 0 ? "text-rose-300" : ""}`}>
+              {credits(business.profit_yesterday)}
+            </span>
             <span className="text-stone-400">Operating balance</span>
             <span className="text-right tabular-nums text-stone-100">{credits(business.balance)}</span>
             <span className="text-stone-400">Sells</span>
@@ -79,6 +132,24 @@ export function LocationPanel({
                 .map(([k, v]) => `${v} ${humanize(k)}`)
                 .join(", ")}
             </span>
+            {business.pricing && (
+              <div className="col-span-2 mt-1 rounded border border-stone-800 p-1.5">
+                <div className="text-stone-300">
+                  Owner&apos;s price decision, day {business.pricing.day + 1}: {business.pricing.choice} (
+                  {business.pricing.old_price} → {business.pricing.new_price} cr)
+                </div>
+                <div className="mt-0.5 flex flex-wrap gap-1">
+                  {Object.entries(business.pricing.factors)
+                    .filter(([, v]) => Math.abs(v) >= 0.01)
+                    .map(([k, v]) => (
+                      <span key={k} className={`text-[10px] ${v >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                        {humanize(k)} {v >= 0 ? "+" : ""}
+                        {v.toFixed(2)}
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

@@ -49,6 +49,8 @@ class LocationKind(StrEnum):
     PARK = "park"
     SQUARE = "square"
     WILDS = "wilds"
+    LOT = "lot"  # empty building land where a citizen can found a business
+    VACANT = "vacant"  # premises left empty by a closed business
 
 
 class Location(BaseModel):
@@ -69,6 +71,8 @@ class Location(BaseModel):
     is_building: bool
     capacity: int
     business_id: str | None = None
+    # Street address of a building plot (lots and the premises built on them).
+    address: str | None = None
 
     def contains(self, tile: Tile) -> bool:
         tx, ty = tile

@@ -20,6 +20,7 @@ class ActionKind(StrEnum):
     FORAGE = "forage"
     READ_BOARD = "read_board"
     IDLE = "idle"
+    FOUND_BUSINESS = "found_business"  # found a business at the site the citizen stands on
     # Civic actions (institutions/civics.py).
     FOUND = "found"  # start a founding drive
     JOIN = "join"  # sign a drive or join an institution
