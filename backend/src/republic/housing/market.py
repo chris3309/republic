@@ -150,6 +150,18 @@ def landlord_rules(sim: Simulation) -> None:
             list_for_sale(sim, prop=mine[0], reason="needs money")
 
 
+def abandoned(sim: Simulation, prop: Property) -> bool:
+    """Empty and owned by an estate with no heirs: anyone may claim it."""
+    owner = sim.citizens.get(prop.owner_id)
+    return (owner is None or not owner.alive) and is_vacant(sim, prop)
+
+
+def empty_days(sim: Simulation, prop: Property) -> int:
+    if prop.vacant_since_tick is None:
+        return 0
+    return (sim.clock.tick - prop.vacant_since_tick) // sim.clock.ticks_per_day
+
+
 def list_for_sale(sim: Simulation, prop: Property, reason: str) -> None:
     prop.for_sale = True
     prop.asking_price = max(sim.cfg.housing.min_house_price, prop.value)
@@ -169,7 +181,11 @@ def post_listings(sim: Simulation) -> None:
     """Add the houses to let and for sale to today's notice board."""
     tick = sim.clock.tick
     for prop in sim.state.housing.properties:
-        if is_vacant(sim, prop) and not owner_lives_in(sim, prop):
+        if abandoned(sim, prop):
+            sim.state.notices.append(
+                Notice(business_id=prop.house_id, kind="free", value=1, posted_tick=tick)
+            )
+        elif is_vacant(sim, prop) and not owner_lives_in(sim, prop):
             sim.state.notices.append(
                 Notice(
                     business_id=prop.house_id,
@@ -266,12 +282,19 @@ def _options(sim: Simulation, c: Citizen, unit: list[Citizen]) -> dict[str, floa
     rent_budget = _unit_money(sim, unit, hc.rent_food_reserve_days)
     buy_budget = _unit_money(sim, unit, hc.purchase_reserve_days)
     out: dict[str, float] = {}
+    for house_id in [h for h, v in _known(c, "free") if v > 0]:
+        known = house_id != c.home_id and house_id in sim.properties
+        if known and sim.locations[house_id].capacity >= adults:
+            out[f"claim:{house_id}"] = 0.9
     for house_id, rent in _known(c, "rent"):
         if house_id == c.home_id or rent <= 0 or house_id not in sim.properties:
             continue
-        if sim.locations[house_id].capacity < adults or rent * hc.rent_period_days > rent_budget:
+        if sim.locations[house_id].capacity < adults:
             continue
-        out[f"rent:{house_id}"] = round(0.4 - 0.4 * rent / max(1, hc.initial_rent_per_day), 4)
+        score = 0.4 - 0.4 * rent / max(1, hc.initial_rent_per_day)
+        if rent * hc.rent_period_days > rent_budget:
+            score -= 0.3  # they cannot pay upfront: only a landlord tired of waiting says yes
+        out[f"rent:{house_id}"] = round(score, 4)
     for house_id, price in _known(c, "sale"):
         if house_id == c.home_id or price <= 0 or house_id not in sim.properties:
             continue
@@ -340,6 +363,9 @@ def _try_options(sim: Simulation, c: Citizen, unit: list[Citizen], plan: Housing
         if kind == "buy" and _buy_home(sim, c, unit, sim.properties[house_id]):
             plan.choice, plan.outcome = option, "bought"
             return True
+        if kind == "claim" and _claim(sim, c, unit, sim.properties[house_id]):
+            plan.choice, plan.outcome = option, "claimed an abandoned house"
+            return True
     if ranked:
         plan.outcome = "options fell through"
     return False
@@ -358,13 +384,14 @@ def _rent(sim: Simulation, c: Citizen, unit: list[Citizen], prop: Property) -> b
     payers = [u for u in unit if u.is_adult]
     if prop.owner_id in [u.id for u in unit]:
         return False
-    if _unit_money(sim, unit, hc.rent_food_reserve_days) < first:
+    upfront = _unit_money(sim, unit, hc.rent_food_reserve_days) >= first
+    if not upfront and empty_days(sim, prop) < hc.upfront_waived_after_days:
         return False
     left = relocate(sim, unit, prop.house_id)
     settle_moves(sim, left, prop.house_id, "market")
     lease = prop.lease
     assert lease is not None
-    paid = pay_together(sim, payers, prop.owner_id, first, "rent", prop.house_id)
+    paid = pay_together(sim, payers, prop.owner_id, first, "rent", prop.house_id) if upfront else 0
     lease.paid_total += paid
     lease.next_due_tick = tick + hc.rent_period_days * sim.clock.ticks_per_day
     stats = sim.state.housing.stats
@@ -385,6 +412,42 @@ def _rent(sim: Simulation, c: Citizen, unit: list[Citizen], prop: Property) -> b
             tags=["home", prop.house_id],
             capacity=sim.cfg.memory.capacity,
         )
+    return True
+
+
+def _claim(sim: Simulation, c: Citizen, unit: list[Citizen], prop: Property) -> bool:
+    """Take an abandoned house: it becomes the lead's by possession."""
+    key = f"free:{prop.house_id}"
+    tick = sim.clock.tick
+    if not abandoned(sim, prop):
+        believe(c, key, 0, KnowledgeSource.OBSERVATION, tick)
+        return False
+    estate = prop.owner_id
+    left = relocate(sim, unit, prop.house_id)
+    transfer_title(sim, prop, c.id, 0, "claimed")
+    settle_moves(sim, left, prop.house_id, "market")
+    believe(c, key, 0, KnowledgeSource.EXPERIENCE, tick)
+    home = sim.locations[prop.house_id].name
+    ev = sim.emit(
+        EventType.HOUSE_SOLD,
+        f"{c.name} moved into {home}, left empty by {sim.name_of(estate)}, and claimed it.",
+        [c.id, estate],
+        prop.house_id,
+        data={"price": 0, "claimed": True},
+        importance=0.65,
+    )
+    remember(
+        c,
+        tick,
+        MemoryKind.ACHIEVEMENT,
+        f"I claimed {home}, which nobody owned any more.",
+        0.8,
+        0.6,
+        KnowledgeSource.EXPERIENCE,
+        event_seq=ev.seq,
+        tags=["home", "property", prop.house_id],
+        capacity=sim.cfg.memory.capacity,
+    )
     return True
 
 
@@ -528,4 +591,6 @@ def describe_listing(kind: str, house_name: str, value: object) -> str:
         return f"that {house_name} is no longer available"
     if kind == "rent":
         return f"that {house_name} is to let for {value} a day"
+    if kind == "free":
+        return f"that {house_name} stands empty and nobody owns it any more"
     return f"that {house_name} is for sale for {value}"

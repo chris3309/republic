@@ -29,7 +29,7 @@ class TitleRecord(BaseModel):
     from_id: str | None
     to_id: str
     price: int  # credits paid, 0 for founding grants and inheritance
-    reason: str  # "founding" | "sale" | "inheritance"
+    reason: str  # "founding" | "sale" | "inheritance" | "possession" | "claimed"
 
 
 class Lease(BaseModel):

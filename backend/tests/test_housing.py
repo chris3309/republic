@@ -375,17 +375,51 @@ def test_a_house_passes_to_the_heir() -> None:
     assert check_invariants(sim) == []
 
 
-def test_a_house_with_no_heirs_is_sold_by_the_estate() -> None:
+def test_with_no_heirs_the_tenants_keep_the_house() -> None:
     cfg = SimulationConfig(population=20, seed=42)
     cfg.demographics.inheritance = False
     sim = Simulation.create(cfg)
-    landlord_prop = rented(sim)
-    landlord = sim.citizens[landlord_prop.owner_id]
-    sim.die(landlord, "test")
-    assert landlord_prop.owner_id == landlord.id  # the estate still owns it
-    sim.run(sim.clock.ticks_per_day + 1)
-    assert landlord_prop.for_sale
-    assert landlord_prop.lease is not None  # the tenants pay rent to the estate meanwhile
+    prop = rented(sim)
+    tenants = adult_residents(sim, prop.house_id)
+    sim.die(sim.citizens[prop.owner_id], "test")
+    assert prop.owner_id == tenants[0].id
+    assert prop.history[-1].reason == "possession"
+    assert prop.lease is None
+    assert check_invariants(sim) == []
+
+
+def test_an_empty_house_with_no_heirs_is_sold_or_claimed() -> None:
+    cfg = SimulationConfig(population=20, seed=42)
+    cfg.demographics.inheritance = False
+    sim = Simulation.create(cfg)
+    house = empty(sim)
+    owner = sim.citizens[house.owner_id]
+    sim.die(owner, "test")
+    assert house.owner_id == owner.id  # the estate keeps an empty house
+    market.landlord_rules(sim)
+    market.post_listings(sim)
+    assert house.for_sale
+    assert any(n.kind == "free" and n.business_id == house.house_id for n in sim.state.notices)
+    claimant = outsider(sim, house)
+    believe(claimant, f"free:{house.house_id}", 1, KnowledgeSource.NOTICE_BOARD, sim.clock.tick)
+    assert market._claim(sim, claimant, [claimant], house)
+    assert house.owner_id == claimant.id and claimant.home_id == house.house_id
+    assert house.history[-1].reason == "claimed"
+    assert check_invariants(sim) == []
+
+
+def test_a_landlord_tired_of_waiting_waives_the_first_rent() -> None:
+    sim = make_sim()
+    house = empty(sim)
+    seeker = outsider(sim, house)
+    if seeker.balance:
+        sim.ledger.transfer(seeker.id, house.owner_id, seeker.balance, "test")
+    house.vacant_since_tick = sim.clock.tick
+    assert not market._rent(sim, seeker, [seeker], house)  # fresh listing: pay upfront
+    house.vacant_since_tick = sim.clock.tick - 8 * sim.clock.ticks_per_day
+    assert market._rent(sim, seeker, [seeker], house)
+    assert house.lease is not None and house.lease.paid_total == 0
+    assert check_invariants(sim) == []
 
 
 # -- information ------------------------------------------------------------------

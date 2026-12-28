@@ -89,6 +89,7 @@ def read_notice_board(sim: Simulation, c: Citizen) -> int:
             # Housing listings: business_id holds the house's location id.
             "rent": f"rent:{notice.business_id}",
             "sale": f"sale:{notice.business_id}",
+            "free": f"free:{notice.business_id}",
         }[notice.kind]
         if believe(
             c,

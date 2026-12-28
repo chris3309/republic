@@ -226,6 +226,9 @@ class HousingConfig(BaseModel):
     evictions: bool = True
     # A landlord lists an empty house for sale after this many days unlet.
     vacant_days_before_sale: int = Field(default=14, ge=1)
+    # After this many days empty, a landlord lets a house without the first
+    # period's rent upfront (it is then due one period after moving in).
+    upfront_waived_after_days: int = Field(default=7, ge=0)
     # Sleeping rough (no house): energy recovers at this fraction of the
     # normal rate and health falls by this much per tick asleep.
     rough_sleep_energy_factor: float = Field(default=0.7, ge=0.0, le=1.0)

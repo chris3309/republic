@@ -425,7 +425,7 @@ class Simulation:
             return f"that {self.name_of(ref)} pays {value} per tick"
         if kind == "wild_food":
             return f"that there is wild food ({value}) in {self.name_of(ref)}"
-        if kind in ("rent", "sale"):
+        if kind in ("rent", "sale", "free"):
             return describe_listing(kind, self.name_of(ref), value)
         return f"about {key}"
 

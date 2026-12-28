@@ -65,6 +65,7 @@ SHAREABLE_PREFIXES = (
     "wild_food:",
     "rent:",  # housing listings (only exist with the housing market on)
     "sale:",
+    "free:",
 )
 MAX_FACT_MOVES = 3
 MAX_OPINION_MOVES = 2

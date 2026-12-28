@@ -35,7 +35,7 @@ class Deposit(BaseModel):
 class Notice(BaseModel):
     # The business, or for "rent"/"sale" the house (location id), it is about.
     business_id: str
-    kind: str  # "opening" | "price" | "wage" | "rent" | "sale"
+    kind: str  # "opening" | "price" | "wage" | "rent" | "sale" | "free"
     value: int
     posted_tick: int
 

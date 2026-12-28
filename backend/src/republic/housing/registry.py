@@ -314,10 +314,25 @@ def _willing_family_host(
 
 def on_death(sim: Simulation, dead: Citizen, heirs: list[Citizen]) -> None:
     """The dead citizen's houses pass to their heirs (one house each, in
-    turn); with no heirs they stay with the estate, which sells them. Then
-    the house they lived in is brought up to date."""
+    turn). With no heirs, a house someone lives in goes to its first adult
+    resident (possession) and an empty one stays with the estate, which
+    sells it and lets people sleeping rough claim it. Then the house they
+    lived in is brought up to date."""
     for i, prop in enumerate(owned_by(sim, dead.id)):
-        if heirs:
+        occupants = [a for a in adult_residents(sim, prop.house_id) if a.id != dead.id]
+        if not heirs and occupants:
+            # Nobody inherits: the adults living there keep the house by possession.
+            transfer_title(sim, prop, occupants[0].id, 0, "possession")
+            sim.emit(
+                EventType.INHERITED,
+                f"{occupants[0].name} kept {sim.locations[prop.house_id].name}, "
+                f"which {dead.name} left to nobody.",
+                [dead.id, occupants[0].id],
+                prop.house_id,
+                data={"house": prop.house_id, "value": prop.value, "by": "possession"},
+                importance=0.6,
+            )
+        elif heirs:
             heir = heirs[i % len(heirs)]
             transfer_title(sim, prop, heir.id, 0, "inheritance")
             sim.emit(
