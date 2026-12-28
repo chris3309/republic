@@ -48,13 +48,14 @@ class Scored(BaseModel):
     target_citizen_id: str | None = None
     business_id: str | None = None
     quantity: int = 0
+    institution_id: str | None = None
     utility: float = 0.0
     factors: dict[str, float] = {}
     duration_ticks: int = 4
 
     @property
     def target(self) -> str | None:
-        return self.target_citizen_id or self.business_id or self.location_id
+        return self.target_citizen_id or self.business_id or self.institution_id or self.location_id
 
 
 def _sum(factors: dict[str, float]) -> float:
@@ -313,15 +314,20 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
             or sim.clock.tick - b.learned_tick > sim.clock.ticks_per_day
             for biz in sim.open_businesses
         )
+        board_factors = {
+            "job_search": (0.55 if stale else 0.15) if employer is None and adult else 0.0,
+            "curiosity": 0.2 * p.curiosity,
+            "baseline": -0.1,
+        }
+        plan = c.housing_plan
+        if adult and plan is not None and plan.wants_move and plan.day == sim.clock.day:
+            # Looking for a place and knowing of nothing they could take today.
+            board_factors["house_hunting"] = 0.25 if plan.options else 0.6
         add(
             Scored(
                 kind=IntentionKind.READ_BOARD,
                 location_id=square.id,
-                factors={
-                    "job_search": (0.55 if stale else 0.15) if employer is None and adult else 0.0,
-                    "curiosity": 0.2 * p.curiosity,
-                    "baseline": -0.1,
-                },
+                factors=board_factors,
                 duration_ticks=sim.clock.ticks_for_minutes(120),
             )
         )
@@ -439,6 +445,14 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
             )
         )
 
+    # Civic life: found or join a council, attend its meetings.
+    if adult and sim.cfg.institutions.enabled:
+        # Local import: civics uses this module's helpers.
+        from republic.institutions.civics import civic_candidates
+
+        for sc in civic_candidates(sim, c, night):
+            add(sc)
+
     out.sort(key=lambda sc: (-sc.utility, sc.kind.value, sc.target or ""))
     return out
 
@@ -518,6 +532,7 @@ def to_intention(sim: Simulation, sc: Scored, source: IntentionSource) -> Intent
         target_citizen_id=sc.target_citizen_id,
         business_id=sc.business_id,
         quantity=sc.quantity,
+        institution_id=sc.institution_id,
         source=source,
         started_tick=sim.clock.tick,
         expires_tick=sim.clock.tick + max(1, sc.duration_ticks) + _travel_allowance(sim),

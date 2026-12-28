@@ -13,6 +13,8 @@ from republic.cognition.service import CognitionState
 from republic.economy.business import Business
 from republic.economy.ledger import LedgerTotals, Transaction
 from republic.events.models import Event
+from republic.housing.models import HousingState
+from republic.institutions.models import CivicStats, FoundingDrive, Institution
 from republic.simulation.clock import SimClock
 from republic.simulation.config import SimulationConfig
 from republic.simulation.rng import RngState
@@ -32,8 +34,9 @@ class Deposit(BaseModel):
 
 
 class Notice(BaseModel):
+    # The business, or for "rent"/"sale" the house (location id), it is about.
     business_id: str
-    kind: str  # "opening" | "price" | "wage"
+    kind: str  # "opening" | "price" | "wage" | "rent" | "sale" | "free"
     value: int
     posted_tick: int
 
@@ -64,20 +67,6 @@ class DemographyStats(BaseModel):
     pregnancies_lost: int = 0
 
 
-class MarketRules(BaseModel):
-    """Rules on trade that can change during a run.
-
-    Nothing sets these yet except config, tests or a future institution (a
-    town council passing a price cap or minimum wage). The engine applies each
-    in one place: `market.clamp_price` and `market.wage_floor`.
-    """
-
-    # Maximum unit price by business kind ("grocery" = retail food,
-    # "farm" = wholesale food, "workshop" = raw materials).
-    price_caps: dict[str, int] = {}
-    min_wage_per_tick: int | None = None
-
-
 class EnterpriseStats(BaseModel):
     founded: int = 0
     closed_by_reason: dict[str, int] = {}
@@ -103,7 +92,11 @@ class WorldState(BaseModel):
     metrics_history: list[dict[str, float]] = []
     pregnancies: list[Pregnancy] = []
     demography: DemographyStats = Field(default_factory=DemographyStats)
+    housing: HousingState = Field(default_factory=HousingState)
     last_planning_day: int = -1
-    market_rules: MarketRules = Field(default_factory=MarketRules)
     enterprise: EnterpriseStats = Field(default_factory=EnterpriseStats)
     next_business_no: int = 0
+    # Councils and other institutions founded by citizens (institutions/).
+    institutions: list[Institution] = []
+    drives: list[FoundingDrive] = []
+    civic_stats: CivicStats = Field(default_factory=CivicStats)

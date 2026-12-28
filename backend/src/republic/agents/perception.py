@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Activity, Citizen
 from republic.economy.business import BusinessKind
 from republic.economy.ledger import FOOD
+from republic.institutions import civics
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import belief_int, believe, remember
 from republic.world.grid import LocationKind
@@ -76,6 +77,9 @@ def observe(sim: Simulation, c: Citizen) -> None:
             deposit = sim.deposit("wild_food")
             believe(c, f"wild_food:{loc.id}", int(deposit.amount), OBS, tick)
 
+    if sim.cfg.institutions.enabled:
+        civics.observe(sim, c)
+
     # People nearby: note where acquaintances are.
     for other in sim.nearby(c):
         rel = c.relationships.get(other.id)
@@ -93,7 +97,13 @@ def read_notice_board(sim: Simulation, c: Citizen) -> int:
             "price": f"price:food:{notice.business_id}",
             "wage": f"wage:{notice.business_id}",
             "closed": f"closed:{notice.business_id}",
-        }[notice.kind]
+            # Housing listings: business_id holds the house's location id.
+            "rent": f"rent:{notice.business_id}",
+            "sale": f"sale:{notice.business_id}",
+            "free": f"free:{notice.business_id}",
+        }.get(notice.kind) or civics.notice_key(notice)
+        if key is None:
+            continue
         if believe(
             c,
             key,

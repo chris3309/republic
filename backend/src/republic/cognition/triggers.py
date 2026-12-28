@@ -70,6 +70,9 @@ def describe(sc: Scored, sim: Simulation) -> str:
         "quit_job": "Quit your job",
         "wander": f"Take a walk to {where}",
         "found_business": f"Go to {where} and start your own business there",
+        "found_institution": "Gather signatures in the town square to found a town council",
+        "join_institution": f"Sign up for the town council at {where}",
+        "attend_meeting": f"Attend the town council meeting at {where}",
     }
     return labels.get(sc.kind.value, sc.kind.value)
 

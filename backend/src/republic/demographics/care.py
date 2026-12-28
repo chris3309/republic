@@ -17,6 +17,7 @@ from republic.economy.ledger import FOOD
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
+from republic.world.grid import LocationKind
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -94,16 +95,23 @@ def _feed(sim: Simulation, carer: Citizen, child: Citizen) -> None:
     )
 
 
+def estate_heirs(sim: Simulation, dead: Citizen) -> list[Citizen]:
+    """Partner, else living children, else adult housemates (people sleeping
+    rough in the same place are not housemates)."""
+    if dead.partner_id is not None and sim.citizens[dead.partner_id].alive:
+        return [sim.citizens[dead.partner_id]]
+    heirs = [sim.citizens[cid] for cid in dead.children_ids if sim.citizens[cid].alive]
+    if heirs:
+        return heirs
+    if sim.locations[dead.home_id].kind != LocationKind.HOUSE:
+        return []
+    return [c for c in sim.alive if c.home_id == dead.home_id and c.is_adult]
+
+
 def pass_on_estate(sim: Simulation, dead: Citizen) -> None:
     """Move a dead citizen's money and food to their heirs (partner, else
     living children, else adult housemates). Nothing is created or lost."""
-    heirs: list[Citizen] = []
-    if dead.partner_id is not None and sim.citizens[dead.partner_id].alive:
-        heirs = [sim.citizens[dead.partner_id]]
-    if not heirs:
-        heirs = [sim.citizens[cid] for cid in dead.children_ids if sim.citizens[cid].alive]
-    if not heirs:
-        heirs = [c for c in sim.alive if c.home_id == dead.home_id and c.is_adult]
+    heirs = estate_heirs(sim, dead)
     if not heirs or (dead.balance <= 0 and dead.food <= 0):
         return
     money, food = dead.balance, dead.food

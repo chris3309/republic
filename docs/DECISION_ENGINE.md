@@ -50,7 +50,7 @@ recorded:
 | Work shift | duty `0.5 + 1.1 × conscientiousness`, loyalty, money need, purpose, fatigue `−0.9 (1−e)²`, hunger `−0.9 h²`, unpaid wages |
 | Quit job | grievance from unpaid wages, minus loyalty and risk aversion |
 | Seek job | ambition, money need, purpose, confidence in the opening belief, wage; skipped if the believed wage is below the citizen's reservation wage (greed-dependent) |
-| Read notice board | job search (more when job beliefs are stale), curiosity |
+| Read notice board | job search (more when job beliefs are stale), curiosity, house hunting (`+0.6` when the citizen decided today to look for a place and knows of nothing they could take, `+0.25` otherwise) |
 | Socialise (park, square) | loneliness `1.4 s^1.2 (0.5 + extraversion)`, evening, crowd size |
 | Visit a friend | loneliness, affinity, family; needs a fresh belief about where the friend is |
 | Forage (wilds) | hunger (+`1.6 h²` with no food), money need, temperament, effort `−0.75`, food already held, believed scarcity; at night only when desperate |
@@ -84,9 +84,69 @@ and its factors are stored as the citizen's `family_plan`. A child is
 conceived only when both partners say yes on the same day (§8 of the rules).
 Prices come from the citizen's beliefs, not from the world.
 
+### Housing decisions
+
+Once a day (06:00, after rent is collected) every adult household that could
+move decides whether to look for another place:
+`P(look) = sigmoid(Σ factors / 0.3)`. The question does not arise for owners
+living in their own house, nor for someone whose partner lives elsewhere
+(partners move in together instead, SIMULATION_RULES.md §8). A couple living
+together decides once and moves together with their children. Factors:
+
+| Factor | Value |
+|--------|-------|
+| baseline | `−0.8` |
+| homeless | `+2.5` (then only money need `−0.3 ×` applies) |
+| independence | `0.3 + 0.4 × mean(openness, ambition)` when a parent lives in the same house |
+| former partner | `+1.5` when an ex-partner lives in the same house |
+| crowding | `0.8 × crowding` |
+| rent burden (tenants) | `1.2 × max(0, rent share / yesterday's income − 0.35)`, burden 1 with no income |
+| arrears (tenants) | `+0.6` after a short payment |
+| own a home | `0.4 × mean(ambition, conscientiousness) + 0.3 × status desire` when they know of a house for sale they could buy |
+| settled | `−0.3 × conscientiousness − 0.2 × (1 − openness)` |
+| money need | `−0.8 ×` |
+
+Those who look rank the listings **they believe in** (notice board,
+hearsay, what they have seen) that fit the household's adults: claiming an
+abandoned house scores `0.9`; renting scores `0.4 − 0.4 × rent / starting
+rent`, `−0.3` more when they cannot pay the first rent upfront (only a
+landlord whose house has stood empty a week takes them); buying, if they can
+afford it,
+`0.6 + 0.4 × mean(ambition, conscientiousness) + 0.2 × status desire −
+0.3 × price / starting price`. They try their three best in order; a
+listing that turns out to be taken, or dearer than they thought, updates the
+belief and moves them on to the next. Households take turns in a random order
+drawn from the `housing` stream, so nobody is always first to the best house.
+
+An adult who is not moving and could buy a house they know is for sale while
+keeping three purchase reserves decides whether to buy it to let:
+`P = sigmoid(Σ / 0.3)` with baseline `−1.4`, greed `0.7 ×`, ambition
+`0.5 ×`, risk tolerance `0.2 ×`, surplus `0.6 × min(1, (balance − price) /
+price)` and `−0.35` per house already owned.
+
+Both decisions, their factors, the options considered and the outcome are
+stored as the citizen's `housing_plan` and shown in the inspector.
+
+### Civic life
+
+Adults get up to three more candidates (`institutions/civics.py`, numbers in
+SIMULATION_RULES.md §9), all depending on their daily civic view (`p`, the
+probability they want a council, drawn at 06:00 with recorded factors):
+
+| Intention | When offered | Factors |
+|---|---|---|
+| Found a council (start a drive at the square) | supports today, no council and no drive, 08:00–19:00, not organised one in 4 days | conviction `1.2 (p − 0.5)`, initiative, effort `−0.55` |
+| Join (sign the drive, or join the council) | supports today and knows of it | conviction, liking for the organiser or friends inside, effort |
+| Attend the meeting | member, in the two hours before 18:00 | duty, grievance, stake, status, leader, election due, fatigue, hunger, effort |
+
+At a meeting, members do not pick from a list: each attendee's support for
+each possible law is a sum of named factors from their own beliefs and
+situation (`institutions/rules.py`), the same numbers they vote with, and
+every cast vote is stored with its factors (`civic.recent_votes`, shown in
+the citizen inspector).
 ### Starting a business
 
-Once a day each adult who could afford a business (SIMULATION_RULES.md §9)
+Once a day each adult who could afford a business (SIMULATION_RULES.md §11)
 decides whether to start one today: `P(yes) = sigmoid(Σ factors / 0.25)`
 (`venture_temperature`), drawn from the `business` stream. Factors:
 

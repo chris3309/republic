@@ -16,6 +16,8 @@ class EventCategory(StrEnum):
     MOVEMENT = "movement"
     COGNITION = "cognition"
     LIFE = "life"
+    HOUSING = "housing"
+    POLITICS = "politics"
 
 
 class EventType(StrEnum):
@@ -72,6 +74,29 @@ class EventType(StrEnum):
     OWNER_INVESTED = "owner_invested"
     BUSINESS_INHERITED = "business_inherited"
     BUSINESS_CLOSED = "business_closed"
+    LEASE_SIGNED = "lease_signed"
+    LEASE_ENDED = "lease_ended"
+    RENT_PAID = "rent_paid"
+    RENT_MISSED = "rent_missed"
+    RENT_CHANGED = "rent_changed"
+    EVICTED = "evicted"
+    HOUSE_LISTED = "house_listed"
+    HOUSE_SOLD = "house_sold"
+    BECAME_HOMELESS = "became_homeless"
+    DRIVE_STARTED = "drive_started"
+    DRIVE_SIGNED = "drive_signed"
+    DRIVE_LAPSED = "drive_lapsed"
+    INSTITUTION_FOUNDED = "institution_founded"
+    MEMBER_JOINED = "member_joined"
+    MEMBER_LEFT = "member_left"
+    MEETING_HELD = "meeting_held"
+    MEETING_FAILED = "meeting_failed"
+    LEADER_ELECTED = "leader_elected"
+    LAW_ENACTED = "law_enacted"
+    LAW_REPEALED = "law_repealed"
+    PROPOSAL_REJECTED = "proposal_rejected"
+    TAX_COLLECTED = "tax_collected"
+    AID_PAID = "aid_paid"
 
 
 class Event(BaseModel):

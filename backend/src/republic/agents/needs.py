@@ -11,7 +11,7 @@ def clamp(v: float, lo: float = 0.0, hi: float = 100.0) -> float:
     return lo if v < lo else hi if v > hi else v
 
 
-def update_needs(c: Citizen, cfg: SimulationConfig) -> None:
+def update_needs(c: Citizen, cfg: SimulationConfig, sleeping_rough: bool = False) -> None:
     n = c.needs
     nc = cfg.needs
     s = cfg.scale
@@ -25,7 +25,10 @@ def update_needs(c: Citizen, cfg: SimulationConfig) -> None:
     n.hunger = clamp(n.hunger + s(hunger_rate))
 
     if asleep:
-        n.energy = clamp(n.energy + s(nc.energy_gain_sleeping))
+        gain = nc.energy_gain_sleeping
+        if sleeping_rough:  # no house: worse sleep (SIMULATION_RULES.md §9)
+            gain *= cfg.housing.rough_sleep_energy_factor
+        n.energy = clamp(n.energy + s(gain))
     elif resting:
         n.energy = clamp(n.energy + s(nc.energy_gain_resting))
     else:
@@ -48,6 +51,8 @@ def update_needs(c: Citizen, cfg: SimulationConfig) -> None:
         damage += s(nc.starvation_health_loss) * (0.5 + severity)
     if n.energy <= nc.exhaustion_threshold:
         damage += s(nc.exhaustion_health_loss)
+    if asleep and sleeping_rough:
+        damage += s(cfg.housing.rough_sleep_health_loss)
     if damage > 0:
         n.health = clamp(n.health - damage)
     elif n.hunger < 50 and n.energy > 25:

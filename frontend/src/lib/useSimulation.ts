@@ -8,6 +8,7 @@ import type {
   CitizenView,
   Location,
   Metrics,
+  PropertyView,
   ServerMessage,
   SimEvent,
   SimulationSummary,
@@ -26,6 +27,7 @@ export interface LiveState {
   rows: string[];
   locations: Location[];
   mapVersion: number;
+  properties: PropertyView[];
   metrics: Metrics;
   history: Metrics[];
   events: SimEvent[];
@@ -44,6 +46,7 @@ const empty: LiveState = {
   rows: [],
   locations: [],
   mapVersion: 0,
+  properties: [],
   metrics: {},
   history: [],
   events: [],
@@ -115,6 +118,7 @@ export function useSimulation() {
             rows: data.world.rows,
             locations: data.world.locations,
             mapVersion: s.mapVersion + 1,
+            properties: data.world.properties ?? [],
             metrics: data.world.metrics,
             tickArrivedAt: performance.now(),
           }));
@@ -148,6 +152,7 @@ export function useSimulation() {
               summary: data.simulation,
               citizens: data.citizens,
               businesses: data.businesses,
+              properties: data.properties ?? [],
               metrics: data.metrics,
               history,
               events,

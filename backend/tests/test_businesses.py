@@ -59,7 +59,7 @@ def _founder(
 
 def _found(sim: Simulation, c: Citizen, site: Location) -> Business:
     sim.inject_action(
-        Action(citizen_id=c.id, kind=ActionKind.FOUND, location_id=site.id, origin="test")
+        Action(citizen_id=c.id, kind=ActionKind.FOUND_BUSINESS, location_id=site.id, origin="test")
     )
     sim.step()
     owned = enterprise.owned_by(sim, c)
@@ -135,7 +135,9 @@ def test_founding_fails_cleanly() -> None:
     _fund(sim, wanderer, 4000)
     money = _money(sim)
     for who in (poor, wanderer):
-        sim.inject_action(Action(citizen_id=who.id, kind=ActionKind.FOUND, location_id=site.id))
+        sim.inject_action(
+            Action(citizen_id=who.id, kind=ActionKind.FOUND_BUSINESS, location_id=site.id)
+        )
     sim.step()
     reasons = {e.data.get("reason") for e in sim.log.recent if e.type == EventType.ACTION_REJECTED}
     assert "cannot afford it" in reasons
@@ -153,7 +155,9 @@ def test_two_founders_racing_for_one_lot() -> None:
     _place(sim, b, site)
     b.venture = VenturePlan(day=0, business_kind="farm", site_id=site.id)
     for who in (a, b):
-        sim.inject_action(Action(citizen_id=who.id, kind=ActionKind.FOUND, location_id=site.id))
+        sim.inject_action(
+            Action(citizen_id=who.id, kind=ActionKind.FOUND_BUSINESS, location_id=site.id)
+        )
     sim.step()
     owners = [w for w in (a, b) if enterprise.owned_by(sim, w)]
     assert len(owners) == 1
@@ -170,7 +174,7 @@ def test_minors_cannot_found() -> None:
     from republic.agents.citizen import LifeStage
 
     c.life_stage = LifeStage.CHILD
-    sim.inject_action(Action(citizen_id=c.id, kind=ActionKind.FOUND, location_id=site.id))
+    sim.inject_action(Action(citizen_id=c.id, kind=ActionKind.FOUND_BUSINESS, location_id=site.id))
     sim.step()
     assert not enterprise.owned_by(sim, c)
     assert any(
@@ -184,7 +188,7 @@ def test_lot_cannot_be_built_without_materials() -> None:
     c, site = _founder(sim)
     workshop = sim.first_business(BusinessKind.WORKSHOP)
     sim.ledger.consume(workshop.id, RAW, workshop.inventory[RAW], "test")
-    sim.inject_action(Action(citizen_id=c.id, kind=ActionKind.FOUND, location_id=site.id))
+    sim.inject_action(Action(citizen_id=c.id, kind=ActionKind.FOUND_BUSINESS, location_id=site.id))
     sim.step()
     assert not enterprise.owned_by(sim, c)
     assert any(
@@ -268,10 +272,10 @@ def test_heir_takes_over_or_the_business_closes() -> None:
     if mate.employer_id is None or mate.employer_id == biz.id:
         assert mate.id in biz.member_ids  # an heir without a job runs it
     assert sim.state.enterprise.successions == 1
-    for o in list(sim.alive):
+    for o in list(sim.alive):  # nobody left to inherit it
         if o.home_id == mate.home_id and o.id != mate.id:
-            o.home_id = "loc-elsewhere"
-    mate.partner_id = None
+            sim.die(o, "test")
+    assert mate.partner_id is None and not mate.children_ids
     money = _money(sim)
     sim.die(mate, "test")
     assert not biz.is_open and biz.closure_reason == "owner_died"
@@ -283,7 +287,12 @@ def test_owner_pricing_is_recorded_and_respects_a_price_cap() -> None:
     sim = make_sim(population=20, seed=4)
     c, site = _founder(sim)
     biz = _found(sim, c, site)
-    sim.state.market_rules.price_caps["grocery"] = 20
+    from republic.institutions import civics
+    from test_institutions import _council
+
+    leader = next(o for o in sim.alive if o.is_adult and o.id != c.id)
+    civics.enact_law(sim, _council(sim, [leader]), "price_cap", {"max_price": 20}, leader)
+    assert biz.price <= 20  # applied at once to every open shop
     enterprise.owner_price(sim, biz)
     assert biz.pricing is not None and biz.pricing.choice in biz.pricing.options
     assert biz.price <= 20
@@ -318,6 +327,8 @@ def test_daily_venture_decision_is_recorded_for_eligible_adults() -> None:
     sim = make_sim(population=30, seed=4)
     rich = next(c for c in sim.state.citizens if c.is_adult)
     _fund(sim, rich, 20_000)
+    workshop = sim.first_business(BusinessKind.WORKSHOP)
+    sim.ledger.produce(workshop.id, RAW, 200, "harvesting")  # materials to build with
     sim.run(sim.clock.ticks_per_day + 1)
     d = rich.venture_decision
     assert d is not None and 0.0 <= d.probability <= 1.0

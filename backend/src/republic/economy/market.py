@@ -14,6 +14,8 @@ from republic.agents.citizen import Activity, Citizen
 from republic.economy.business import Business, BusinessKind, DailyStats
 from republic.economy.ledger import FOOD, RAW
 from republic.events.models import EventType
+from republic.institutions.rules import adjust_price as lawful_price
+from republic.institutions.rules import adjust_wage as lawful_wage
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, remember
 from republic.simulation.state import Notice
@@ -319,18 +321,17 @@ def daily_planning(sim: Simulation) -> None:
 
 
 def clamp_price(sim: Simulation, biz: Business, price: int) -> int:
-    """Apply any price cap in force for this kind of business (MarketRules)."""
-    cap = sim.state.market_rules.price_caps.get(biz.business_kind.value)
-    if cap is not None and price > cap:
-        return max(1, cap)
-    return price
+    """The price a business may charge under the laws in force (a council's
+    price cap, institutions/rules.py). Every pricing rule goes through here,
+    owners' choices included."""
+    return max(1, lawful_price(sim, biz, price))
 
 
-def wage_floor(sim: Simulation) -> int:
-    """The lowest wage a business may pay (config, raised by MarketRules)."""
+def wage_floor(sim: Simulation, biz: Business) -> int:
+    """The lowest wage this business may pay: the configured minimum, raised
+    by any minimum-wage law in force."""
     floor = sim.cfg.economy.min_wage_per_tick
-    rule = sim.state.market_rules.min_wage_per_tick
-    return max(floor, rule) if rule is not None else floor
+    return lawful_wage(sim, biz, floor)
 
 
 def cheapest(sim: Simulation, kind: BusinessKind, with_stock: bool = False) -> Business | None:
@@ -486,6 +487,7 @@ def _adjust_price(sim: Simulation, biz: Business) -> None:
         if abs(aim - old) < step:
             new = aim
         floor = max(1, math.ceil(wholesale * 1.1))
+    # Laws in force (a price cap) override the business's own rule.
     new = clamp_price(sim, biz, max(floor, new))
     if new != old:
         biz.price = new
@@ -574,10 +576,11 @@ def _adjust_wage(sim: Simulation, biz: Business) -> None:
     new = old
     y = biz.yesterday
     if runway < 2:
-        new = max(wage_floor(sim), old - step)
+        new = max(wage_floor(sim, biz), old - step)
     elif runway > 10 and y.revenue > y.wages_paid + y.purchases:
         new = old + step
-    new = max(new, wage_floor(sim))
+    # Laws in force (a minimum wage) override the business's own rule.
+    new = max(new, wage_floor(sim, biz))
     if new != old:
         biz.wage_per_tick = new
         sim.emit(

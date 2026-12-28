@@ -2,7 +2,7 @@
 
 import { Histogram, LineChart } from "@/components/charts/LineChart";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { BusinessView, CitizenView, Metrics } from "@/lib/types";
+import type { BusinessView, CitizenView, Metrics, PropertyView } from "@/lib/types";
 import { credits, pct } from "@/lib/utils";
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -19,12 +19,14 @@ export function EconomyPanel({
   history,
   citizens,
   businesses,
+  properties,
   cognitionProvider,
 }: {
   metrics: Metrics;
   history: Metrics[];
   citizens: CitizenView[];
   businesses: BusinessView[];
+  properties: PropertyView[];
   cognitionProvider: string;
 }) {
   const xs = history.map((m) => (m.tick ?? 0) / 96);
@@ -161,6 +163,67 @@ export function EconomyPanel({
           <Histogram values={alive.map((c) => c.balance)} label="wealth distribution (credits)" />
         </CardContent>
       </Card>
+      {properties.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Housing</CardTitle>
+            <span className="text-[10px] text-stone-500">
+              {pct(metrics.home_ownership_rate)} own their home · {metrics.landlords ?? 0} landlords
+            </span>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-3 gap-1.5">
+              <Stat label="Mean rent / day" value={credits(metrics.mean_rent)} />
+              <Stat label="Mean house value" value={credits(metrics.mean_house_value)} />
+              <Stat label="Gini (net worth)" value={(metrics.gini_net_worth ?? 0).toFixed(2)} />
+              <Stat label="Rent paid" value={credits(metrics.rent_paid_total)} />
+              <Stat label="Evictions" value={`${metrics.evictions ?? 0}`} />
+              <Stat label="Sales" value={`${metrics.house_sales ?? 0}`} />
+            </div>
+            <LineChart
+              xs={xs}
+              min={0}
+              series={[
+                { label: "owners", colour: "#8bc57a", values: col("homeowners") },
+                { label: "tenants", colour: "#8fc3e0", values: col("tenants") },
+                { label: "sleeping rough", colour: "#d9534f", values: col("homeless") },
+                { label: "empty houses", colour: "#e0b84f", values: col("vacant_houses") },
+              ]}
+            />
+            <table className="w-full text-[11px]">
+              <thead>
+                <tr className="text-[10px] text-stone-500">
+                  <th className="text-left font-normal">house</th>
+                  <th className="text-left font-normal">owner</th>
+                  <th className="text-right font-normal">rent</th>
+                  <th className="text-right font-normal">adults</th>
+                  <th className="text-right font-normal">status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {properties.map((p) => (
+                  <tr key={p.house_id}>
+                    <td className="text-stone-300">{p.name}</td>
+                    <td className="text-stone-400">
+                      {p.owner_name}
+                      {!p.owner_alive && " (estate)"}
+                    </td>
+                    <td className="text-right tabular-nums">{p.owner_lives_here ? "–" : p.rent_per_day}</td>
+                    <td className="text-right tabular-nums">
+                      {p.adults}/{p.capacity}
+                    </td>
+                    <td className={`text-right ${p.arrears > 0 ? "text-rose-300" : "text-stone-400"}`}>
+                      {p.vacant ? "empty" : p.owner_lives_here ? "owner" : p.rented ? "let" : "other"}
+                      {p.arrears > 0 ? " · behind" : ""}
+                      {p.for_sale ? " · for sale" : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Businesses</CardTitle>

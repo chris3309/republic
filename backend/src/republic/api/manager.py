@@ -8,7 +8,7 @@ import logging
 import uuid
 
 from republic.api.schemas import SimulationSummary, StatusMessage, TickMessage
-from republic.api.views import business_views, citizen_view, identity, summary
+from republic.api.views import business_views, citizen_view, identity, property_views, summary
 from republic.cognition.factory import ProviderConfigError, ProviderSettings
 from republic.cognition.service import CognitionRecord
 from republic.economy.ledger import Transaction
@@ -85,6 +85,7 @@ class ManagedSimulation:
             simulation=summary(sim, self.controller.running, self.controller.speed, self.parent_id),
             citizens=[citizen_view(c) for c in sim.state.citizens],
             businesses=business_views(sim),
+            properties=property_views(sim),
             events=result.events,
             metrics=sim.metrics,
             identities=[identity(sim.citizens[cid]) for cid in result.identity_changes],

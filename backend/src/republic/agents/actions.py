@@ -20,7 +20,11 @@ class ActionKind(StrEnum):
     FORAGE = "forage"
     READ_BOARD = "read_board"
     IDLE = "idle"
-    FOUND = "found"  # found a business at the site the citizen stands on
+    FOUND_BUSINESS = "found_business"  # found a business at the site the citizen stands on
+    # Civic actions (institutions/civics.py).
+    FOUND = "found"  # start a founding drive
+    JOIN = "join"  # sign a drive or join an institution
+    ATTEND = "attend"  # be at a meeting
 
 
 class Action(BaseModel):
@@ -30,5 +34,6 @@ class Action(BaseModel):
     target_citizen_id: str | None = None
     business_id: str | None = None
     quantity: int = 0
+    institution_id: str | None = None
     # Free-form origin label ("routine", "utility", "cognition", "test").
     origin: str = "routine"

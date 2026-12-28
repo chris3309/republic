@@ -1,6 +1,6 @@
 """The `republic` command line.
 
-republic run --citizens 20 --days 3 --seed 42 [--out runs/demo]
+republic run --citizens 20 --days 3 --seed 42 [--out runs/demo] [--government free]
 republic benchmark [--citizens 100 --days 30]
 republic serve [--host 0.0.0.0 --port 8000]
 republic replay runs/demo/snapshot.json --days 1
@@ -30,7 +30,12 @@ from republic.cognition.provider import (
     KnownPerson,
     parse_response,
 )
-from republic.simulation.config import CognitionConfig, SimulationConfig
+from republic.simulation.config import (
+    GOVERNMENTS,
+    CognitionConfig,
+    SimulationConfig,
+    government_preset,
+)
 from republic.simulation.engine import Simulation
 from republic.simulation.runner import RunReport, run_headless
 
@@ -52,6 +57,11 @@ def _print_report(report: RunReport) -> None:
     print(f"  food per capita  {m.get('food_per_capita', 0):.1f}")
     print(f"  gini (wealth)    {m.get('gini', 0):.3f}")
     print(f"  friendships      {m.get('friendships', 0):.0f}")
+    print(
+        f"  government       {m.get('councils', 0):.0f} council(s), "
+        f"{m.get('council_members', 0):.0f} members, {m.get('laws_in_force', 0):.0f} laws "
+        f"in force, {m.get('votes_held', 0):.0f} votes, treasury {m.get('treasury', 0):.0f}"
+    )
     cost = m.get("cognition_cost_micro_usd", 0) / 1e6
     calls = m.get("cognition_calls", 0)
     tokens = m.get("cognition_tokens", 0)
@@ -84,8 +94,11 @@ def _cognition_config(args: argparse.Namespace) -> CognitionConfig:
 def cmd_run(args: argparse.Namespace) -> int:
     config = SimulationConfig(seed=args.seed, population=args.citizens, name=args.name)
     config.cognition = _cognition_config(args)
+    config.institutions = government_preset(getattr(args, "government", "free"))
     if args.no_cognition:
         config.cognition.enabled = False
+    if getattr(args, "no_housing", False):
+        config.housing.enabled = False
     try:
         sim = Simulation.create(config)
     except ProviderConfigError as exc:
@@ -202,6 +215,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--name", default="Republic")
     run.add_argument("--out", help="directory for events.jsonl, transactions.jsonl, snapshot")
     run.add_argument("--no-cognition", action="store_true", help="disable Tier 3 entirely")
+    run.add_argument("--no-housing", action="store_true", help="turn the housing market off")
+    run.add_argument(
+        "--government",
+        choices=GOVERNMENTS,
+        default="free",
+        help="starting conditions for government (default: free, nobody rules yet)",
+    )
     _provider_args(run)
     run.add_argument("--json", action="store_true", help="print the report as JSON")
     run.add_argument("--quiet", action="store_true")
@@ -213,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--seed", type=int, default=7)
     bench.add_argument("--out")
     bench.add_argument("--json", action="store_true")
+    bench.add_argument("--no-housing", action="store_true", help="turn the housing market off")
+    bench.add_argument("--government", choices=GOVERNMENTS, default="free")
     _provider_args(bench)
     bench.set_defaults(func=cmd_benchmark)
 

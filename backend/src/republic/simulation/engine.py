@@ -42,7 +42,7 @@ from republic.cognition.factory import ProviderConfigError, UnavailableProvider,
 from republic.cognition.provider import CognitionProvider, CognitionRequest
 from republic.cognition.service import CognitionService
 from republic.cognition.triggers import build_request, check_trigger, describe, sanitize
-from republic.demographics.care import feed_children, pass_on_estate
+from republic.demographics.care import estate_heirs, feed_children, pass_on_estate
 from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
 from republic.demographics.partnership import after_conversations, end_partnership
@@ -51,6 +51,12 @@ from republic.economy.business import Business, BusinessKind
 from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals
 from republic.events.log import EventLog
 from republic.events.models import Event, EventCategory, EventType
+from republic.housing.daily import daily_housing
+from republic.housing.market import describe_listing, setup_housing
+from republic.housing.models import Property
+from republic.housing.registry import housing_on, on_death, sleeps_rough
+from republic.institutions import civics
+from republic.institutions.models import CivicStats, Institution
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, daily_forgetting, remember
 from republic.simulation.clock import SimClock
@@ -116,6 +122,29 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.OWNER_INVESTED: EventCategory.ECONOMY,
     EventType.BUSINESS_INHERITED: EventCategory.ECONOMY,
     EventType.BUSINESS_CLOSED: EventCategory.ECONOMY,
+    EventType.LEASE_SIGNED: EventCategory.HOUSING,
+    EventType.LEASE_ENDED: EventCategory.HOUSING,
+    EventType.RENT_PAID: EventCategory.HOUSING,
+    EventType.RENT_MISSED: EventCategory.HOUSING,
+    EventType.RENT_CHANGED: EventCategory.HOUSING,
+    EventType.EVICTED: EventCategory.HOUSING,
+    EventType.HOUSE_LISTED: EventCategory.HOUSING,
+    EventType.HOUSE_SOLD: EventCategory.HOUSING,
+    EventType.BECAME_HOMELESS: EventCategory.HOUSING,
+    EventType.DRIVE_STARTED: EventCategory.POLITICS,
+    EventType.DRIVE_SIGNED: EventCategory.POLITICS,
+    EventType.DRIVE_LAPSED: EventCategory.POLITICS,
+    EventType.INSTITUTION_FOUNDED: EventCategory.POLITICS,
+    EventType.MEMBER_JOINED: EventCategory.POLITICS,
+    EventType.MEMBER_LEFT: EventCategory.POLITICS,
+    EventType.MEETING_HELD: EventCategory.POLITICS,
+    EventType.MEETING_FAILED: EventCategory.POLITICS,
+    EventType.LEADER_ELECTED: EventCategory.POLITICS,
+    EventType.LAW_ENACTED: EventCategory.POLITICS,
+    EventType.LAW_REPEALED: EventCategory.POLITICS,
+    EventType.PROPOSAL_REJECTED: EventCategory.POLITICS,
+    EventType.TAX_COLLECTED: EventCategory.POLITICS,
+    EventType.AID_PAID: EventCategory.POLITICS,
 }
 
 EventValue = int | float | str | bool | None
@@ -166,6 +195,8 @@ class Simulation:
         self.locations: dict[str, Location] = {loc.id: loc for loc in state.town.locations}
         self._open: list[Business] = [b for b in state.businesses if b.is_open]
         self.business_at: dict[str, Business] = {b.location_id: b for b in self._open}
+        self.properties: dict[str, Property] = {p.house_id: p for p in state.housing.properties}
+        self.institutions: dict[str, Institution] = {i.id: i for i in state.institutions}
         self.pathfinder = Pathfinder(state.town.grid)
         self.ledger = Ledger(self._holder, totals=state.ledger)
         self.ledger.recent.extend(state.recent_transactions)
@@ -201,11 +232,16 @@ class Simulation:
         simulation_id: str | None = None,
     ) -> Simulation:
         rngs = RngStreams(config.seed)
-        town = generate_town(config.population, config.world.house_capacity, rngs.world)
-        houses = town.by_kind(LocationKind.HOUSE)
-        citizens = generate_citizens(
-            config.population, houses, config.world.house_capacity, rngs.init
+        cap = config.world.house_capacity
+        founder_houses = math.ceil(config.population / cap)
+        extra = (
+            math.ceil(founder_houses * config.housing.vacant_house_share)
+            if config.housing.enabled
+            else 0
         )
+        town = generate_town(config.population, cap, rngs.world, extra_houses=extra)
+        houses = town.by_kind(LocationKind.HOUSE)[:founder_houses]
+        citizens = generate_citizens(config.population, houses, cap, rngs.init)
         assign_birth_ticks(citizens, config.demographics, config.ticks_per_year, rngs.demographics)
         eco = config.economy
         pop = config.population
@@ -295,6 +331,9 @@ class Simulation:
         sim = cls(state, provider)
         sim.rng = rngs
         sim._initialise_economy()
+        if config.housing.enabled:
+            setup_housing(sim)
+        civics.install_ruler(sim)
         sim.emit(
             EventType.SIMULATION_STARTED,
             f"{config.name} begins with {pop} citizens (seed {config.seed}).",
@@ -363,7 +402,24 @@ class Simulation:
     def _holder(self, holder_id: str) -> AccountHolder:
         if holder_id in self.citizens:
             return self.citizens[holder_id]
+        if holder_id in self.institutions:
+            return self.institutions[holder_id]
         return self.businesses[holder_id]
+
+    def ledger_holder(self, holder_id: str) -> AccountHolder:
+        return self._holder(holder_id)
+
+    @property
+    def civic_stats(self) -> CivicStats:
+        return self.state.civic_stats
+
+    def add_institution(self, inst: Institution) -> None:
+        """Register an institution founded by citizens (or by an experiment's config)."""
+        self.state.institutions.append(inst)
+        self.institutions[inst.id] = inst
+
+    def history(self, c: Citizen, action: str, outcome: str, detail: str | None = None) -> None:
+        self._history(c, action, outcome, detail)
 
     # -- helpers used by the agent and economy modules -------------------------
     def emit(
@@ -396,6 +452,8 @@ class Simulation:
             return self.businesses[entity_id].name
         if entity_id in self.locations:
             return self.locations[entity_id].name
+        if entity_id in self.institutions:
+            return self.institutions[entity_id].name
         return entity_id
 
     def describe_belief(self, key: str, value: object) -> str:
@@ -414,6 +472,11 @@ class Simulation:
             return f"that {self.name_of(ref)} pays {value} per tick"
         if kind == "wild_food":
             return f"that there is wild food ({value}) in {self.name_of(ref)}"
+        if kind in ("rent", "sale", "free"):
+            return describe_listing(kind, self.name_of(ref), value)
+        civic = civics.describe_belief(key, value)
+        if civic is not None:
+            return civic
         return f"about {key}"
 
     @property
@@ -577,8 +640,9 @@ class Simulation:
             self._start_day()
 
         # 2. Needs.
+        rough = housing_on(self)
         for c in self.alive:
-            update_needs(c, self.cfg)
+            update_needs(c, self.cfg, sleeping_rough=rough and sleeps_rough(self, c))
             self._check_wellbeing(c)
 
         # 3. Observations.
@@ -659,6 +723,8 @@ class Simulation:
             daily_forgetting(c, tick, self.cfg.memory)
         market.daily_planning(self)
         daily_demographics(self)
+        daily_housing(self)
+        civics.daily(self)
         enterprise.daily_ventures(self)
         self._update_reputation()
         for c in self.alive:
@@ -804,6 +870,7 @@ class Simulation:
             biz = self.businesses[c.employer_id]
             market.separate(self, c, biz, EventType.LAID_OFF, "deceased")
         c.venture = None
+        civics.on_death(self, c)
         self.emit(
             EventType.DIED,
             f"{c.name} died of {cause}.",
@@ -817,6 +884,9 @@ class Simulation:
             enterprise.owner_died(self, c)
         stats = self.state.demography
         stats.deaths_by_cause[cause] = stats.deaths_by_cause.get(cause, 0) + 1
+        if housing_on(self):
+            demo = self.cfg.demographics
+            on_death(self, c, estate_heirs(self, c) if demo.enabled and demo.inheritance else [])
         if self.cfg.demographics.enabled:
             if self.cfg.demographics.inheritance:
                 pass_on_estate(self, c)
@@ -970,7 +1040,10 @@ class Simulation:
             IntentionKind.FORAGE: ActionKind.FORAGE,
             IntentionKind.QUIT_JOB: ActionKind.QUIT,
             IntentionKind.WANDER: ActionKind.IDLE,
-            IntentionKind.FOUND_BUSINESS: ActionKind.FOUND,
+            IntentionKind.FOUND_BUSINESS: ActionKind.FOUND_BUSINESS,
+            IntentionKind.FOUND_INSTITUTION: ActionKind.FOUND,
+            IntentionKind.JOIN_INSTITUTION: ActionKind.JOIN,
+            IntentionKind.ATTEND_MEETING: ActionKind.ATTEND,
         }
         minute = self.clock.minute_of_day
         if it.kind in (IntentionKind.WORK, IntentionKind.BUY_FOOD) and it.business_id:
@@ -986,6 +1059,7 @@ class Simulation:
                 location_id=it.location_id,
                 business_id=it.business_id,
                 quantity=it.quantity,
+                institution_id=it.institution_id,
                 origin=origin,
             )
         if it.kind == IntentionKind.VISIT and it.target_citizen_id:
@@ -1038,7 +1112,7 @@ class Simulation:
             ActionKind.APPLY,
             ActionKind.BUY,
             ActionKind.QUIT,
-            ActionKind.FOUND,
+            ActionKind.FOUND_BUSINESS,
         ):
             return "too young"
         if k == ActionKind.MOVE:
@@ -1101,10 +1175,12 @@ class Simulation:
         if k == ActionKind.READ_BOARD:
             square = self.first_location(LocationKind.SQUARE)
             return None if c.location_id == square.id else "not at the square"
-        if k == ActionKind.FOUND:
+        if k == ActionKind.FOUND_BUSINESS:
             return enterprise.validate_founding(self, c, a.location_id)
         if k == ActionKind.IDLE:
             return None
+        if k in civics.ACTIONS:
+            return civics.validate(self, c, a)
         return "unknown action"
 
     def _reject(self, c: Citizen, a: Action, reason: str) -> None:
@@ -1145,7 +1221,7 @@ class Simulation:
             c.activity = Activity.IDLE
             self._history(c, "quit", "ok")
         # Founding claims a site: contested, so in this tick's priority order.
-        for a in by_kind.get(ActionKind.FOUND, []):
+        for a in by_kind.get(ActionKind.FOUND_BUSINESS, []):
             c = self.citizens[a.citizen_id]
             biz = enterprise.found(self, c, a.location_id or "")
             c.intention = None
@@ -1156,6 +1232,8 @@ class Simulation:
             c.activity = Activity.READING_BOARD
             c.intention = None
             self._history(c, "read_board", "ok", f"{changed} new facts")
+        if self.cfg.institutions.enabled:
+            civics.apply_actions(self, by_kind)
         # Contested resources, in this tick's priority order.
         for a in by_kind.get(ActionKind.WORK, []):
             c = self.citizens[a.citizen_id]
@@ -1190,6 +1268,7 @@ class Simulation:
         if self.cfg.demographics.enabled:
             after_conversations(self, convos)
             feed_children(self)
+        civics.after_actions(self)
 
     def _simple(self, c: Citizen, kind: ActionKind) -> None:
         if kind == ActionKind.SLEEP:

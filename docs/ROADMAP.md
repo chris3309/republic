@@ -48,7 +48,34 @@
 - [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
 - [x] Family card in the citizen inspector, families chart, children drawn smaller
 
-## Milestone 3: Citizen-run businesses
+## Milestone 3: Institutions (in progress)
+
+- [x] Institution framework: `Institution` organizations with members, leader, procedure (majority or decree), laws, treasury, objectives, vote history and records
+- [x] Daily civic views per adult with recorded factors (grievance, personality, how the laws treat them, friends inside)
+- [x] Founding drives at the town square: started, signed and spread by citizens' own choices; lapse without enough signatures
+- [x] Town council: joining and leaving, daily meetings with quorum, elections, proposals and votes from each member's own interests
+- [x] Pluggable law types enforced by the engine through the ledger: food tax, income tax, food price cap, minimum wage, poor relief, food aid
+- [x] Switchable government for experiments: free (default), forbidden, off, philosopher king, config-assigned ruler by decree
+- [x] Government tab (council, laws, votes, treasury, support), civic card in the citizen inspector, politics events
+- [ ] More institution kinds (parties, unions, charities, courts) and law types from other systems (rent, business licences)
+- [ ] Councils that can be dissolved, recalled or overthrown; competing councils
+
+## Milestone 4: Housing
+
+- [x] Every house has an owner and a title history; founders own their home or rent from landlords drawn by wealth; empty houses at the start
+- [x] Leases shared by a house's adults, weekly rent through the ledger, a food reserve before rent, arrears and missed payments
+- [x] Evictions decided by the landlord (empathy, greed, affinity); evicted households taken in by family or sleeping rough (worse sleep, health loss)
+- [x] Asking rents and prices that follow vacancies and unmet demand; owners sell empty houses or sell when short of money; estates sell
+- [x] Daily housing decision with recorded factors (independence, former partner, crowding, rent burden, arrears, owning a home); renting and buying from believed listings, corrected on contact
+- [x] Grown children and separated partners move out into empty houses; partners prefer a house one of them owns
+- [x] Buying a house to let; sitting tenants stay with the new owner
+- [x] Houses pass to heirs, or to the people living in them; abandoned empty houses can be claimed; listings on the notice board and in gossip
+- [x] Runtime rules for institutions (rent cap, evictions on or off); `--no-housing` for comparison runs
+- [x] Housing metrics (tenure, vacancies, rents, values, evictions, sales, net-worth Gini) and invariants
+- [x] Housing card in the citizen inspector, property card for houses, housing chart and table on the economy tab
+- [ ] Building new houses on empty land from raw materials and labour
+- [ ] Debts for unpaid rent, deposits, mortgages (with banking)
+## Milestone 5: Citizen-run businesses
 
 - [x] Empty lots in the town and vacant premises left by closed businesses
 - [x] Daily venture decision per adult with recorded factors (ambition, risk, savings, unemployment, opportunity from beliefs, past failures)
@@ -58,7 +85,7 @@
 - [x] Wage arrears owed by owned businesses, paid back first
 - [x] Bankruptcy after consecutive insolvent days, with a recorded wind-down (layoffs, stock sold off, arrears paid pro rata, the rest to the owner, premises vacant)
 - [x] Succession to heirs when an owner dies
-- [x] Hooks for institutions: price caps and a minimum wage in `market_rules`, daily profit per business
+- [x] Council price caps and minimum wages apply to owners' pricing and wages; daily profit per business for a future profit tax
 - [x] Owners and businesses in the UI (map, building inspector, citizen inspector, economy dashboard) and metrics
 - [x] Invariants for business records and premises
 
@@ -66,14 +93,13 @@
 
 1. **Agreements in conversation**: promises, deals and plans as moves, stored
    as memories with provenance and checked later (kept or broken).
-2. **More goods and needs**: housing (rent, ownership), safety, autonomy and
-   self-esteem needs, so that savings have somewhere to go.
-3. **More kinds of business**: goods beyond food and raw materials, and
-   lending between citizens to fund start-ups.
-4. **Banking and loans**, then taxation and public budgets.
-5. **Institutions**: councils, parties, unions, charities and courts as
-   `Organization` subclasses with members, rules and decision procedures,
-   created by citizen actions.
+2. **More goods and needs**: safety, autonomy and self-esteem needs, so that
+   savings have more places to go than food and houses.
+3. **More kinds of business**: goods beyond food and raw materials, lending
+   between citizens to fund start-ups, business licences as a council law.
+4. **Banking and loans**; public budgets beyond the council's treasury.
+5. **More institutions**: parties, unions, charities and courts as
+   `Institution` kinds with their own decision procedures (see Milestone 3).
 6. **Experiments**: a config-diff runner for batches of seeds, comparison
    reports, dataset export (Parquet), interventions mid-run (shocks, new
    rules), and branching from the UI.
@@ -84,8 +110,11 @@
 
 ## Known limitations
 
-- No housing market: children live in their parents' house even when it is
-  full, and separated partners keep sharing a house.
+- Children live in their parents' house even when it is full (capacity
+  counts adults), and all houses are the same size. Nobody builds new houses
+  yet, so the number of houses is fixed at the start.
+- Unpaid rent is written off at eviction; there is no debt, deposit or
+  mortgage, and moving takes no time or travel.
 - The founding population is all adults aged 18–74, so with the default
   life-course compression the town ages quickly and few founders are fertile.
 - Food is the only consumer good, so money accumulates with workers and
@@ -94,6 +123,10 @@
   between groceries and market gardens; there is no borrowing to start one.
 - Owners cannot close voluntarily or sell their business; it ends only by
   bankruptcy or an owner dying without an heir.
+- Council members do not learn from consequences beyond what they observe
+  (empty shelves, no openings): a council of the unemployed can keep
+  tightening a price cap or raising a minimum wage. Meetings are only at the
+  town square; there is one council per town.
 - The UI shows the first simulation on the server; creating or switching
   simulations is API-only for now (`POST /api/simulations`).
 - Docker images are defined but were not built in the development

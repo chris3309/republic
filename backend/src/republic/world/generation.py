@@ -47,8 +47,12 @@ def _grid_shape(blocks_needed: int) -> tuple[int, int]:
     return cols, rows
 
 
-def generate_town(population: int, house_capacity: int, rng: random.Random) -> Town:
-    houses_needed = math.ceil(population / house_capacity)
+def generate_town(
+    population: int, house_capacity: int, rng: random.Random, extra_houses: int = 0
+) -> Town:
+    """`extra_houses` adds empty houses beyond what the founders need (housing
+    market); they are placed after the occupied ones, further from the centre."""
+    houses_needed = math.ceil(population / house_capacity) + extra_houses
     blocks_needed = 4 + math.ceil(houses_needed / 4)
     cols, rows = _grid_shape(blocks_needed)
 

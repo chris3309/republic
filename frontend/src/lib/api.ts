@@ -1,5 +1,6 @@
 import type {
   CitizenDetail,
+  CivicOverview,
   Metrics,
   RelationshipGraph,
   SimEvent,
@@ -33,6 +34,7 @@ export const api = {
   citizen: (id: string, cid: string) =>
     request<CitizenDetail>(`/api/simulations/${id}/citizens/${cid}`),
   relationships: (id: string) => request<RelationshipGraph>(`/api/simulations/${id}/relationships`),
+  civics: (id: string) => request<CivicOverview>(`/api/simulations/${id}/civics`),
   metrics: (id: string, limit = 720) => request<Metrics[]>(`/api/simulations/${id}/metrics?limit=${limit}`),
   events: (
     id: string,

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Citizen
 from republic.agents.conversation import Conversation, pair_tone
 from republic.events.models import EventType
+from republic.housing.registry import housing_on, is_house, relocate, settle_moves
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
 
@@ -183,6 +184,8 @@ def end_partnership(sim: Simulation, a: Citizen, b: Citizen, reason: str) -> Non
         rel = me.relationships.get(other.id)
         if rel is not None:
             rel.is_partner = False
+            if reason != "death":
+                rel.former_partner = True
     sim.state.demography.partnerships_ended += 1
     if reason == "death":
         return  # the death itself is the event; grief memories are written there
@@ -218,20 +221,27 @@ def move_in_together(sim: Simulation, a: Citizen, b: Citizen) -> bool:
     """One partner moves to the other's house if it has room for another adult.
 
     Their own children under adult age move with them. Children do not count
-    against a house's capacity (there is no housing market yet), adults do.
+    against a house's capacity, adults do. With the housing market on, a
+    house one of them owns is preferred, and the house the mover leaves is
+    re-let or left empty (housing/registry.py).
     """
     if a.home_id == b.home_id:
         return False
-    options: list[tuple[int, int, Citizen, Citizen]] = []
+    market = housing_on(sim)
+    options: list[tuple[int, int, int, Citizen, Citizen]] = []
     for order, (mover, stayer) in enumerate(((a, b), (b, a))):
         dest = sim.locations[stayer.home_id]
+        if market and not is_house(sim, dest.id):
+            continue  # nobody moves in with a partner who sleeps rough
         free = dest.capacity - len(adults_at_home(sim, dest.id))
+        # With the housing market on, a house one of them owns comes first.
+        owned = 0 if market and sim.properties[dest.id].owner_id in (a.id, b.id) else 1
         if free >= 1:
-            options.append((-free, order, mover, stayer))
+            options.append((owned, -free, order, mover, stayer))
     if not options:
         return False
-    options.sort(key=lambda o: (o[0], o[1]))
-    _free, _order, mover, stayer = options[0]
+    options.sort(key=lambda o: (o[0], o[1], o[2]))
+    _owned, _free, _order, mover, stayer = options[0]
     old_home = mover.home_id
     dependants = [
         sim.citizens[cid]
@@ -241,12 +251,16 @@ def move_in_together(sim: Simulation, a: Citizen, b: Citizen) -> bool:
         and sim.citizens[cid].home_id == old_home
     ]
     new_home = stayer.home_id
-    for person in (mover, *dependants):
-        person.home_id = new_home
-        sim.identity_changed(person.id)
-        if person.intention is not None and person.intention.location_id == old_home:
-            person.intention = None
-            person.travel = None
+    if market:
+        left = relocate(sim, [mover, *dependants], new_home)
+        settle_moves(sim, left, new_home, "owner_moved_out")
+    else:
+        for person in (mover, *dependants):
+            person.home_id = new_home
+            sim.identity_changed(person.id)
+            if person.intention is not None and person.intention.location_id == old_home:
+                person.intention = None
+                person.travel = None
     home_name = sim.locations[new_home].name
     ev = sim.emit(
         EventType.MOVED_HOME,

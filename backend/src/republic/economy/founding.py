@@ -340,10 +340,7 @@ def found(sim: Simulation, c: Citizen, site_id: str) -> Business | None:
         price = max(math.ceil(wholesale_food * 1.1), round(wholesale_food * (1 + markup)))
     else:
         price = market.reference_price(sim, kind)
-    wage = max(
-        market.wage_floor(sim),
-        round(_believed_wage(c, eco.initial_wage_per_tick) * (1.15 - 0.3 * p.greed)),
-    )
+    wage = max(1, round(_believed_wage(c, eco.initial_wage_per_tick) * (1.15 - 0.3 * p.greed)))
     biz = Business(
         id=biz_id,
         name=_unique_name(sim, f"{c.last_name}'s {NAME_SUFFIX[kind]}"),
@@ -364,6 +361,7 @@ def found(sim: Simulation, c: Citizen, site_id: str) -> Business | None:
         founded_tick=tick,
     )
     biz.price = market.clamp_price(sim, biz, price)
+    biz.wage_per_tick = max(wage, market.wage_floor(sim, biz))
     sim.register_business(biz)
     sim.ledger.transfer(c.id, biz.id, capital, "founding_capital")
     biz.capital_invested = capital
