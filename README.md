@@ -121,7 +121,14 @@ uv run republic run --citizens 50 --days 7 --out runs/demo   # also writes event
                                                              # transactions.jsonl, snapshot.json
 uv run republic replay runs/demo/snapshot.json --days 2      # continue from a snapshot
 uv run republic benchmark                                    # 100 citizens, 30 days
+uv run republic run --citizens 40 --days 20 --government philosopher_king
 ```
+
+`--government` sets the starting conditions for government: `free` (default:
+nobody rules, citizens may found a council), `forbidden` (nobody can),
+`off` (no institutions at all), `philosopher_king` or `ruler` (one citizen
+rules by decree from the start). `POST /api/simulations` takes the same
+values as `"government"`. Rules: [SIMULATION_RULES.md §9](docs/SIMULATION_RULES.md).
 
 ### Benchmark: 100 citizens, 30 simulated days, seed 7
 
@@ -142,7 +149,24 @@ Measured on the development machine (4 vCPU):
 | Tier 3 decisions | 2,024 (mock provider, cost 0) |
 
 The default economy drifts towards high unemployment and inequality, and the
-wild food runs out in the fourth week. [SIMULATION_RULES.md §7](docs/SIMULATION_RULES.md)
+wild food runs out in the fourth week.
+
+The same benchmark under three governments (after councils were added; the
+`forbidden` run is identical to one without institutions):
+
+| At day 30 | `forbidden` | `free` | `philosopher_king` |
+|---|---|---|---|
+| Council | none | founded by citizens, 69 members | one ruler from day 0 |
+| Laws in force | 0 | 5 | 5 |
+| Population | 97 | 95 | 85 |
+| Employed | 20 | 5 | 1 |
+| Wealth Gini | 0.76 | 0.70 | 0.62 |
+| Runtime | 55 s | 53 s | 58 s |
+
+Both governed towns redistributed (poor relief and food aid paid from income
+and food taxes) and raised costs (a minimum wage, or price caps that were
+later repealed), which lowered inequality but cost the fragile businesses
+their staff once the wild food ran out. [SIMULATION_RULES.md §7](docs/SIMULATION_RULES.md)
 explains why. These are emergent results of the current rules, not targets.
 
 ## Using the app
@@ -162,12 +186,17 @@ explains why. These are emergent results of the current rules, not targets.
   prices and wages, food flows, Gini, needs, the wealth distribution,
   businesses and Tier 3 usage.
 - **Society**: the directional relationship graph, friendships and mood.
+- **Government**: the founding drive or council, its leader, members,
+  treasury, laws in force with what they collected or paid, every vote with
+  its count and the proposer's reasons, and charts of support, membership,
+  laws and the treasury. The citizen inspector shows each adult's civic view
+  and how they voted, with their reasons.
 
 ## Development
 
 ```bash
 cd backend
-uv run pytest      # 80 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 124 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

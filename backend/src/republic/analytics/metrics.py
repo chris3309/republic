@@ -30,6 +30,7 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
     wages = [sim.businesses[c.employer_id].wage_per_tick for c in employed if c.employer_id]
     citizen_money = sum(c.balance for c in state.citizens)
     business_money = sum(b.balance for b in state.businesses)
+    treasury = sum(i.balance for i in state.institutions)
     citizen_food = sum(c.food for c in state.citizens)
     business_food = sum(b.inventory.get(FOOD, 0) for b in state.businesses)
     totals = sim.ledger.totals
@@ -45,6 +46,7 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
                 friendships += 1
 
     demo = state.demography
+    civic = state.civic_stats
     adults = [c for c in alive if c.is_adult]
     minors = pop - len(adults)
     partnered = sum(1 for c in alive if c.partner_id is not None)
@@ -67,7 +69,7 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "mean_age": round(mean([float(c.age) for c in alive]), 2),
         "households": float(len(homes)),
         "mean_household_size": round(pop / len(homes), 3) if homes else 0.0,
-        "money_supply": float(citizen_money + business_money),
+        "money_supply": float(citizen_money + business_money + treasury),
         "citizen_money": float(citizen_money),
         "business_money": float(business_money),
         "mean_balance": mean([float(b) for b in balances]),
@@ -97,6 +99,21 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "avg_valence": round(mean([c.emotion.valence for c in alive]), 3),
         "starving": float(sum(1 for c in alive if c.needs.hunger >= 85)),
         "friendships": float(friendships),
+        # Civic life (institutions/).
+        "councils": float(len(state.institutions)),
+        "council_members": float(sum(len(i.member_ids) for i in state.institutions)),
+        "laws_in_force": float(sum(len(i.laws) for i in state.institutions)),
+        "treasury": float(treasury),
+        "founding_drives": float(len(state.drives)),
+        "civic_support": round(
+            mean([c.civic.probability for c in adults if c.civic is not None]), 4
+        ),
+        "votes_held": float(civic.votes_held),
+        "laws_enacted": float(civic.laws_enacted),
+        "taxes_collected_today": float(civic.taxes_today),
+        "aid_paid_today": float(civic.aid_today),
+        "taxes_collected_total": float(civic.taxes_collected),
+        "aid_paid_total": float(civic.aid_paid),
         "cognition_calls": float(state.cognition.stats.calls),
         "cognition_tokens": float(
             state.cognition.stats.tokens_in + state.cognition.stats.tokens_out

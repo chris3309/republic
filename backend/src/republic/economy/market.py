@@ -14,6 +14,8 @@ from republic.agents.citizen import Activity, Citizen
 from republic.economy.business import Business, BusinessKind, DailyStats
 from republic.economy.ledger import FOOD, RAW
 from republic.events.models import EventType
+from republic.institutions.rules import adjust_price as lawful_price
+from republic.institutions.rules import adjust_wage as lawful_wage
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, remember
 from republic.simulation.state import Notice
@@ -410,6 +412,8 @@ def _adjust_price(sim: Simulation, biz: Business) -> None:
             new = aim
         floor = max(1, math.ceil(farm.price * 1.1))
     new = max(floor, new)
+    # Laws in force (a price cap) override the business's own rule.
+    new = lawful_price(sim, biz, new)
     if new != old:
         biz.price = new
         sim.emit(
@@ -472,6 +476,8 @@ def _adjust_wage(sim: Simulation, biz: Business) -> None:
         new = max(cfg.min_wage_per_tick, old - step)
     elif runway > 10 and y.revenue > y.wages_paid + y.purchases:
         new = old + step
+    # Laws in force (a minimum wage) override the business's own rule.
+    new = lawful_wage(sim, biz, new)
     if new != old:
         biz.wage_per_tick = new
         sim.emit(
