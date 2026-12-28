@@ -48,13 +48,14 @@ class Scored(BaseModel):
     target_citizen_id: str | None = None
     business_id: str | None = None
     quantity: int = 0
+    institution_id: str | None = None
     utility: float = 0.0
     factors: dict[str, float] = {}
     duration_ticks: int = 4
 
     @property
     def target(self) -> str | None:
-        return self.target_citizen_id or self.business_id or self.location_id
+        return self.target_citizen_id or self.business_id or self.institution_id or self.location_id
 
 
 def _sum(factors: dict[str, float]) -> float:
@@ -380,6 +381,14 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
             )
         )
 
+    # Civic life: found or join a council, attend its meetings.
+    if adult and sim.cfg.institutions.enabled:
+        # Local import: civics uses this module's helpers.
+        from republic.institutions.civics import civic_candidates
+
+        for sc in civic_candidates(sim, c, night):
+            add(sc)
+
     out.sort(key=lambda sc: (-sc.utility, sc.kind.value, sc.target or ""))
     return out
 
@@ -459,6 +468,7 @@ def to_intention(sim: Simulation, sc: Scored, source: IntentionSource) -> Intent
         target_citizen_id=sc.target_citizen_id,
         business_id=sc.business_id,
         quantity=sc.quantity,
+        institution_id=sc.institution_id,
         source=source,
         started_tick=sim.clock.tick,
         expires_tick=sim.clock.tick + max(1, sc.duration_ticks) + _travel_allowance(sim),

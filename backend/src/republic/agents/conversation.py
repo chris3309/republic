@@ -66,6 +66,10 @@ SHAREABLE_PREFIXES = (
     "rent:",  # housing listings (only exist with the housing market on)
     "sale:",
     "free:",
+    # Civic news: founding drives, councils and laws (institutions/civics.py).
+    "drive:",
+    "council:",
+    "law:",
 )
 MAX_FACT_MOVES = 3
 MAX_OPINION_MOVES = 2

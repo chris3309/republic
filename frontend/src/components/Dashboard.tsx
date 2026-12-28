@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { CitizenPanel } from "@/components/panels/CitizenPanel";
 import { EconomyPanel } from "@/components/panels/EconomyPanel";
 import { EventFeed } from "@/components/panels/EventFeed";
+import { GovernmentPanel } from "@/components/panels/GovernmentPanel";
 import { LocationPanel } from "@/components/panels/LocationPanel";
 import { SocietyPanel } from "@/components/panels/SocietyPanel";
 import { TopBar } from "@/components/panels/TopBar";
@@ -11,7 +12,7 @@ import { type Overlay, TownCanvas } from "@/components/town/TownCanvas";
 import { Tabs } from "@/components/ui/tabs";
 import { useSimulation } from "@/lib/useSimulation";
 
-type Tab = "inspect" | "events" | "economy" | "society";
+type Tab = "inspect" | "events" | "economy" | "society" | "government";
 
 export function Dashboard() {
   const { simId, state, control } = useSimulation();
@@ -89,6 +90,7 @@ export function Dashboard() {
               { value: "events", label: "Events" },
               { value: "economy", label: "Economy" },
               { value: "society", label: "Society" },
+              { value: "government", label: "Government" },
             ]}
           />
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -129,6 +131,14 @@ export function Dashboard() {
                 businesses={state.businesses}
                 properties={state.properties}
                 cognitionProvider={state.summary?.cognition_provider ?? "mock"}
+              />
+            )}
+            {tab === "government" && simId && (
+              <GovernmentPanel
+                simId={simId}
+                history={state.history}
+                events={state.events}
+                onSelectCitizen={selectCitizen}
               />
             )}
             {tab === "society" && simId && (

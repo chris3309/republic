@@ -22,7 +22,7 @@ def check_invariants(sim: Simulation) -> list[str]:
     problems: list[str] = []
     state = sim.state
     totals = sim.ledger.totals
-    holders: list[AccountHolder] = [*state.citizens, *state.businesses]
+    holders: list[AccountHolder] = [*state.citizens, *state.businesses, *state.institutions]
 
     money = sum(h.balance for h in holders)
     if money != totals.genesis_money:
@@ -67,6 +67,7 @@ def check_invariants(sim: Simulation) -> list[str]:
     problems.extend(_family_problems(sim))
     if housing_on(sim):
         problems.extend(_housing_problems(sim))
+    problems.extend(_civic_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
@@ -134,4 +135,27 @@ def _housing_problems(sim: Simulation) -> list[str]:
             problems.append(f"{p.house_id} asks more than the rent cap")
         if p.for_sale and p.asking_price <= 0:
             problems.append(f"{p.house_id} is for sale without a price")
+    return problems
+
+
+def _civic_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    for inst in sim.state.institutions:
+        if len(inst.member_ids) != len(dict.fromkeys(inst.member_ids)):
+            problems.append(f"{inst.name} lists a member twice")
+        for cid in inst.member_ids:
+            c = sim.citizens.get(cid)
+            if c is None or not c.alive:
+                problems.append(f"{inst.name} lists {cid} who is not alive")
+            elif not c.is_adult:
+                problems.append(f"{inst.name} has a minor as a member")
+        if inst.leader_id is not None and inst.leader_id not in inst.member_ids:
+            problems.append(f"{inst.name}'s leader is not a member")
+        if len({law.rule_type for law in inst.laws}) != len(inst.laws):
+            problems.append(f"{inst.name} has two laws of the same type")
+    for drive in sim.state.drives:
+        for cid in drive.signer_ids:
+            c = sim.citizens.get(cid)
+            if c is None or not c.alive:
+                problems.append(f"drive {drive.id} lists {cid} who is not alive")
     return problems

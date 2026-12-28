@@ -126,6 +126,24 @@ price)` and `−0.35` per house already owned.
 Both decisions, their factors, the options considered and the outcome are
 stored as the citizen's `housing_plan` and shown in the inspector.
 
+### Civic life
+
+Adults get up to three more candidates (`institutions/civics.py`, numbers in
+SIMULATION_RULES.md §9), all depending on their daily civic view (`p`, the
+probability they want a council, drawn at 06:00 with recorded factors):
+
+| Intention | When offered | Factors |
+|---|---|---|
+| Found a council (start a drive at the square) | supports today, no council and no drive, 08:00–19:00, not organised one in 4 days | conviction `1.2 (p − 0.5)`, initiative, effort `−0.55` |
+| Join (sign the drive, or join the council) | supports today and knows of it | conviction, liking for the organiser or friends inside, effort |
+| Attend the meeting | member, in the two hours before 18:00 | duty, grievance, stake, status, leader, election due, fatigue, hunger, effort |
+
+At a meeting, members do not pick from a list: each attendee's support for
+each possible law is a sum of named factors from their own beliefs and
+situation (`institutions/rules.py`), the same numbers they vote with, and
+every cast vote is stored with its factors (`civic.recent_votes`, shown in
+the citizen inspector).
+
 ### Selection: bounded rationality
 
 The choice is sampled from a softmax over utilities:

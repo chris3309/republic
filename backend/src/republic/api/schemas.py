@@ -18,6 +18,7 @@ from republic.agents.citizen import (
 )
 from republic.events.models import Event
 from republic.housing.models import HousingPlan
+from republic.institutions.models import CivicStats, CivicView, Law
 from republic.memory.models import Belief, Memory
 from republic.world.grid import Location, Tile
 
@@ -44,6 +45,8 @@ class CreateSimulation(BaseModel):
     population: int = Field(default=20, ge=2, le=500)
     start: bool = True
     speed: float = 2.0
+    # Starting conditions for government (see simulation/config.py, government_preset).
+    government: Literal["free", "forbidden", "off", "philosopher_king", "ruler"] = "free"
 
 
 class ControlRequest(BaseModel):
@@ -224,6 +227,9 @@ class CitizenDetail(BaseModel):
     died_tick: int | None
     family: FamilyView
     housing: HousingView
+    civic: CivicView | None = None
+    # e.g. "Leader of the Town Council", "Member of the Town Council".
+    roles: list[str] = []
 
 
 class TickMessage(BaseModel):
@@ -260,3 +266,75 @@ class GraphEdge(BaseModel):
 class RelationshipGraph(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
+
+
+class TallyEntry(BaseModel):
+    person: PersonRef
+    votes: int
+
+
+class VoteView(BaseModel):
+    tick: int
+    day: int
+    kind: str  # "law" | "repeal" | "election" | "decree"
+    title: str
+    proposer: PersonRef | None
+    rule_type: str | None
+    yes: list[PersonRef]
+    no: list[PersonRef]
+    abstained: int
+    attendance: int
+    members: int
+    passed: bool
+    tally: list[TallyEntry]
+    winner: PersonRef | None
+    factors: dict[str, float]
+
+
+class InstitutionView(BaseModel):
+    id: str
+    name: str
+    kind: str
+    procedure: str
+    location_id: str
+    location_name: str
+    founded_tick: int
+    founded_day: int
+    founders: list[PersonRef]
+    members: list[PersonRef]
+    leader: PersonRef | None
+    leader_since_tick: int | None
+    next_election_day: int
+    quorum: int
+    treasury: int
+    treasury_food: int
+    laws: list[Law]
+    repealed: list[Law]
+    votes: list[VoteView]
+    meetings_held: int
+    meetings_failed: int
+    records: list[str]
+
+
+class DriveView(BaseModel):
+    id: str
+    kind: str
+    organizer: PersonRef
+    signers: list[PersonRef]
+    needed: int
+    started_tick: int
+    expires_tick: int
+
+
+class CivicOverview(BaseModel):
+    """Councils, founding drives and law enforcement totals (GET .../civics)."""
+
+    enabled: bool
+    founding_allowed: bool
+    ruler_mode: str
+    meeting_minute: int
+    needed_signatures: int
+    institutions: list[InstitutionView]
+    drives: list[DriveView]
+    stats: CivicStats
+    rule_types: dict[str, str]  # law type -> label

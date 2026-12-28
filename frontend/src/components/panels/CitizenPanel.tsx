@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, Trait } from "@/components/ui/meter";
 import { api } from "@/lib/api";
-import type { CitizenDetail, DecisionRecord, FamilyView, HousingView, PersonRef } from "@/lib/types";
+import type { CitizenDetail, CivicView, DecisionRecord, FamilyView, HousingView, PersonRef } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
 
 const RELATION_COLOURS: Record<string, string> = {
@@ -128,14 +128,7 @@ function Family({ f }: { f: FamilyView }) {
   );
 }
 
-const TENURE_LABELS: Record<string, string> = {
-  owner: "Owns their home",
-  tenant: "Rents",
-  household: "Lives with family or a partner",
-  homeless: "Sleeps rough",
-};
-
-function Factors({ factors }: { factors: Record<string, number> }) {
+function FactorList({ factors }: { factors: Record<string, number> }) {
   return (
     <div className="mt-0.5 flex flex-wrap gap-1">
       {Object.entries(factors)
@@ -150,6 +143,54 @@ function Factors({ factors }: { factors: Record<string, number> }) {
     </div>
   );
 }
+
+function Civic({ civic, roles }: { civic: CivicView | null; roles: string[] }) {
+  if (!civic && roles.length === 0) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Civic life</CardTitle>
+        {civic && (
+          <span className="text-[10px] text-stone-500">
+            day {civic.day + 1}: {civic.supports ? "wants a council" : "not interested"} (p{" "}
+            {civic.probability.toFixed(2)})
+          </span>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        {roles.map((r) => (
+          <div key={r} className="text-orange-200">
+            {r}
+          </div>
+        ))}
+        {civic && <FactorList factors={civic.factors} />}
+        {civic && civic.recent_votes.length > 0 && (
+          <div className="space-y-1 pt-1">
+            {[...civic.recent_votes].reverse().map((v, i) => (
+              <div key={i} className="rounded border border-stone-800 p-1.5">
+                <div className="text-stone-300">
+                  {v.title}:{" "}
+                  <span className={v.vote === "no" ? "text-rose-300" : "text-emerald-300"}>
+                    {["yes", "no", "abstain", "decree"].includes(v.vote) ? v.vote : "voted"}
+                  </span>{" "}
+                  <span className="text-stone-500">(support {v.support.toFixed(2)})</span>
+                </div>
+                <FactorList factors={v.factors} />
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+const TENURE_LABELS: Record<string, string> = {
+  owner: "Owns their home",
+  tenant: "Rents",
+  household: "Lives with family or a partner",
+  homeless: "Sleeps rough",
+};
 
 function Housing({ h }: { h: HousingView }) {
   if (h.tenure === null) return null;
@@ -208,7 +249,7 @@ function Housing({ h }: { h: HousingView }) {
                   <span className="text-stone-500">(p {plan.move_probability.toFixed(2)})</span>
                   {plan.outcome && <span className="text-amber-100"> · {plan.outcome}</span>}
                 </div>
-                <Factors factors={plan.move_factors} />
+                <FactorList factors={plan.move_factors} />
               </>
             )}
             {plan.invest_probability > 0 && (
@@ -217,7 +258,7 @@ function Housing({ h }: { h: HousingView }) {
                   {plan.wants_investment ? "Decided to buy a house to let" : "Considered buying a house to let"}{" "}
                   <span className="text-stone-500">(p {plan.invest_probability.toFixed(2)})</span>
                 </div>
-                <Factors factors={plan.invest_factors} />
+                <FactorList factors={plan.invest_factors} />
               </>
             )}
           </div>
@@ -284,6 +325,7 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
 
       <Family f={d.family} />
       {d.housing && <Housing h={d.housing} />}
+      <Civic civic={d.civic} roles={d.roles} />
 
       <Card>
         <CardHeader>

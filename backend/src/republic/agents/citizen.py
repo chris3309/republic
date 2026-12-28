@@ -7,6 +7,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from republic.housing.models import HousingPlan
+from republic.institutions.models import CivicView
 from republic.memory.models import Belief, Memory
 from republic.world.grid import Tile
 
@@ -76,6 +77,7 @@ class Activity(StrEnum):
     FORAGING = "foraging"
     SEEKING_WORK = "seeking_work"
     READING_BOARD = "reading_board"
+    ATTENDING_MEETING = "attending_meeting"
     DEAD = "dead"
 
 
@@ -92,6 +94,10 @@ class IntentionKind(StrEnum):
     FORAGE = "forage"
     QUIT_JOB = "quit_job"
     WANDER = "wander"
+    # Civic life (institutions/civics.py).
+    FOUND_INSTITUTION = "found_institution"
+    JOIN_INSTITUTION = "join_institution"
+    ATTEND_MEETING = "attend_meeting"
 
 
 class IntentionSource(StrEnum):
@@ -108,6 +114,8 @@ class Intention(BaseModel):
     target_citizen_id: str | None = None
     business_id: str | None = None
     quantity: int = 0
+    # A council or founding drive; for FOUND_INSTITUTION, the kind to found.
+    institution_id: str | None = None
     source: IntentionSource
     started_tick: int
     expires_tick: int
@@ -214,6 +222,8 @@ class Citizen(BaseModel):
     partnered_tick: int | None = None
     family_plan: FamilyPlan | None = None
     housing_plan: HousingPlan | None = None
+    # Latest daily view on having a council (adults; see institutions/civics.py).
+    civic: CivicView | None = None
 
     personality: Personality
     needs: Needs = Field(default_factory=Needs)

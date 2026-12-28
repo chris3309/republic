@@ -43,7 +43,9 @@ republic/
                      household care for children, estates
       housing/       property records and leases, rent and evictions, the
                      housing market (listings, renting, buying), sleeping rough
-      institutions/  Organization base type (Business is the first kind)
+      institutions/  Organization base type (Business is the first kind),
+                     councils founded by citizens: civic views, founding
+                     drives, meetings, votes and pluggable law types
       events/        event model, event log, human-readable messages
       analytics/     aggregate metrics (Gini, unemployment, ...)
       persistence/   SQLAlchemy models, repository, database setup
@@ -135,7 +137,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `housing`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `housing`, `civics`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -166,11 +168,24 @@ documented in `SIMULATION_RULES.md`. Nothing guarantees they stay solvent.
 
 `institutions/organization.py` defines `Organization`: members, leadership,
 rules, resources (via the ledger), objectives and a history of records.
-`Business` extends it. Councils, parties, courts or unions will be further
-subclasses with their own decision procedures, created by agent actions (for
-example a future `found_organization` action) rather than scripted. The ledger
-already treats any organization as an account holder, so taxation or dues need
-no ledger changes.
+`Business` extends it, and so does `Institution` (`institutions/models.py`):
+an organization with a decision procedure (majority vote or decree), a
+leader, laws, a treasury and a history of votes. The first kind is the town
+council (SIMULATION_RULES.md §9):
+
+- `civics.py` is the only module that founds institutions, changes their
+  membership or holds meetings. Citizens reach it through three new Tier 2
+  intentions (found, join, attend) and actions (`found`, `join`, `attend`)
+  that the engine validates like any other; the engine calls `civics.daily`
+  at 06:00 and `civics.after_actions` at the end of phase 7.
+- `rules.py` holds the law types. Each `RuleType` says which variants a
+  citizen might propose, how a citizen judges it (named factors from their
+  own beliefs and situation) and how the engine enforces it: daily through the
+  ledger, at enactment, and through two market hooks
+  (`adjust_price`, `adjust_wage`) that `economy/market.py` calls. New law
+  types (rent control, business licences, ...) register with `register_rule`.
+- The treasury is the institution's ledger account; taxes and aid are named
+  transfers, and invariants count institutions as holders.
 
 The housing market (`housing/`) leaves hooks for institutions and
 agreements: `housing.rules.set_rent_cap` and `set_evictions` change rules
@@ -213,7 +228,8 @@ transactions and metrics in batches, saves a snapshot every simulated day, and
 pushes a compact per-tick delta to WebSocket subscribers.
 
 - REST: list/create simulations, world map, citizen detail, events with
-  filters, metrics history, controls (pause, resume, step, speed), snapshots.
+  filters, metrics history, controls (pause, resume, step, speed), snapshots,
+  councils, drives and votes (`GET /api/simulations/{id}/civics`).
 - WebSocket `/ws/simulations/{id}`: an initial full state, then one message per
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.

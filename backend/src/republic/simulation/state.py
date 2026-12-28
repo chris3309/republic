@@ -14,6 +14,7 @@ from republic.economy.business import Business
 from republic.economy.ledger import LedgerTotals, Transaction
 from republic.events.models import Event
 from republic.housing.models import HousingState
+from republic.institutions.models import CivicStats, FoundingDrive, Institution
 from republic.simulation.clock import SimClock
 from republic.simulation.config import SimulationConfig
 from republic.simulation.rng import RngState
@@ -86,3 +87,7 @@ class WorldState(BaseModel):
     demography: DemographyStats = Field(default_factory=DemographyStats)
     housing: HousingState = Field(default_factory=HousingState)
     last_planning_day: int = -1
+    # Councils and other institutions founded by citizens (institutions/).
+    institutions: list[Institution] = []
+    drives: list[FoundingDrive] = []
+    civic_stats: CivicStats = Field(default_factory=CivicStats)

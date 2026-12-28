@@ -4,7 +4,7 @@ decision, and renting and buying.
 Citizens act on what they *believe* is on the market (notices on the board,
 hearsay); when they go to take a house that is no longer available, or whose
 rent or price has changed, they learn the truth and move on to their next
-option. Formulas are documented in SIMULATION_RULES.md §9 and
+option. Formulas are documented in SIMULATION_RULES.md §10 and
 DECISION_ENGINE.md §3 (housing decisions).
 """
 

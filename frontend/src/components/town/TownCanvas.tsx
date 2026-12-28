@@ -42,6 +42,7 @@ const ACTIVITY_COLOURS: Record<string, number> = {
   foraging: 0xa98154,
   seeking_work: 0xd4d4d4,
   reading_board: 0xc6b7e8,
+  attending_meeting: 0xe8935a,
 };
 
 function hex(c: string): number {

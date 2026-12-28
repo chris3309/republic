@@ -187,3 +187,27 @@ def test_resume_after_restart(tmp_path: Path) -> None:
         again = c.get(f"/api/simulations/{sim_id}").json()
         assert again["tick"] == tick
         assert again["running"] is False
+
+
+def test_civics_endpoint_and_government_presets(client: TestClient) -> None:
+    sim_id = _default_id(client)
+    overview = client.get(f"/api/simulations/{sim_id}/civics").json()
+    assert overview["enabled"] is True and overview["founding_allowed"] is True
+    assert overview["institutions"] == [] and overview["needed_signatures"] >= 3
+    assert "income_tax" in overview["rule_types"]
+    created = client.post(
+        "/api/simulations",
+        json={"population": 10, "start": False, "government": "philosopher_king"},
+    ).json()
+    client.post(f"/api/simulations/{created['id']}/control", json={"action": "step", "steps": 96})
+    king = client.get(f"/api/simulations/{created['id']}/civics").json()
+    assert king["ruler_mode"] == "philosopher_king"
+    council = king["institutions"][0]
+    assert council["procedure"] == "decree" and council["leader"]["id"]
+    detail = client.get(
+        f"/api/simulations/{created['id']}/citizens/{council['leader']['id']}"
+    ).json()
+    assert detail["roles"] == ["Ruler of the Town Council"]
+    assert detail["civic"]["day"] == 0
+    bad = client.post("/api/simulations", json={"government": "anarchy-ish"})
+    assert bad.status_code == 422
