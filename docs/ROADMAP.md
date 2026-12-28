@@ -57,7 +57,7 @@
 - [x] Daily housing decision with recorded factors (independence, former partner, crowding, rent burden, arrears, owning a home); renting and buying from believed listings, corrected on contact
 - [x] Grown children and separated partners move out into empty houses; partners prefer a house one of them owns
 - [x] Buying a house to let; sitting tenants stay with the new owner
-- [x] Houses pass to heirs; listings on the notice board and in gossip
+- [x] Houses pass to heirs, or to the people living in them; abandoned empty houses can be claimed; listings on the notice board and in gossip
 - [x] Runtime rules for institutions (rent cap, evictions on or off); `--no-housing` for comparison runs
 - [x] Housing metrics (tenure, vacancies, rents, values, evictions, sales, net-worth Gini) and invariants
 - [x] Housing card in the citizen inspector, property card for houses, housing chart and table on the economy tab

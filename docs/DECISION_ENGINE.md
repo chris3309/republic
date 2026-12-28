@@ -106,8 +106,11 @@ together decides once and moves together with their children. Factors:
 | money need | `−0.8 ×` |
 
 Those who look rank the listings **they believe in** (notice board,
-hearsay, what they have seen) that the household can afford and that fit its
-adults: renting scores `0.4 − 0.4 × rent / starting rent`; buying
+hearsay, what they have seen) that fit the household's adults: claiming an
+abandoned house scores `0.9`; renting scores `0.4 − 0.4 × rent / starting
+rent`, `−0.3` more when they cannot pay the first rent upfront (only a
+landlord whose house has stood empty a week takes them); buying, if they can
+afford it,
 `0.6 + 0.4 × mean(ambition, conscientiousness) + 0.2 × status desire −
 0.3 × price / starting price`. They try their three best in order; a
 listing that turns out to be taken, or dearer than they thought, updates the

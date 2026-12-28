@@ -260,6 +260,15 @@ knowing before reading results:
   citizens for 270 days with 9 births and 6 children coming of age, until the
   businesses lost their last workers and starvation returned.
 
+- With the housing market on (§9), the 360-day run of 40 citizens (seed 7)
+  follows the same starvation-driven decline (20 starved, 7 alive at the end,
+  against 19 and 11 without it). Along the way 23 households were evicted,
+  17 people slept rough for a while, 33 houses changed hands and 77 leases
+  were signed; by day 210 nobody was renting any more, because the surviving
+  citizens owned, inherited or claimed the houses they lived in. In the
+  100-citizen benchmark rents moved little (30 to 32 a day) and the market
+  had no empty house left by day 30.
+
 Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
 
@@ -421,10 +430,13 @@ After the economy's daily rules and the demographic ones, in this order:
    no food and only their home sells their home and stays on as a tenant of
    the buyer. An estate with no heirs sells its houses.
 3. **Households decide** whether to look for another place, and those who
-   look try to rent or buy (DECISION_ENGINE.md §3, housing decisions). Moving
-   needs no travel. Renting needs the first period's rent upfront from money
-   above the food reserve; buying needs the price from money above
-   `purchase_reserve_days` = 5 days of food costs. The whole household moves:
+   look try to rent, buy or claim (DECISION_ENGINE.md §3, housing decisions).
+   Moving needs no travel. Renting needs the first period's rent upfront from
+   money above the food reserve, unless the house has stood empty for
+   `upfront_waived_after_days` = 7 days (the rent is then first due a period
+   after moving in); buying needs the price from money above
+   `purchase_reserve_days` = 5 days of food costs; claiming an abandoned house
+   (below) costs nothing. The whole household moves:
    a cohabiting partner and their minor children, and any other minors who
    would be left with no adult.
 4. Wealthy adults may buy a house to let (sitting tenants stay and rent from
@@ -434,8 +446,8 @@ After the economy's daily rules and the demographic ones, in this order:
 
 ### Information
 
-Listings are known only from the notice board (beliefs `rent:<house>` and
-`sale:<house>`), from conversation (listings are shareable facts, §5) and
+Listings are known only from the notice board (beliefs `rent:<house>`,
+`sale:<house>` and `free:<house>`), from conversation (listings are shareable facts, §5) and
 from trying a house. A citizen can set out to rent a house that was let
 yesterday; they learn it is taken and try their next option. People looking
 for a place who know of nothing they can take are drawn to the notice board.
@@ -444,8 +456,12 @@ for a place who know of nothing they can take are drawn to the notice board.
 
 A dead owner's houses pass to their heirs (the same heirs as their money,
 §8), one house each in turn, recorded as inheritance. With no heirs (or
-inheritance off) the estate keeps them, collects rent and sells them. People
-sleeping rough are not each other's housemates for inheritance.
+inheritance off), a house that adults live in passes to its first adult
+resident (recorded as possession); an empty one stays with the estate, which
+puts it up for sale, and it is posted on the board as **abandoned**
+(belief `free:<house>`): anyone who knows of it may move in and claim it
+(recorded as claimed). People sleeping rough are not each other's housemates
+for inheritance.
 
 ### Runtime rules and hooks
 

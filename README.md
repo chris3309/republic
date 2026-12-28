@@ -129,7 +129,8 @@ uv run republic benchmark --no-housing                       # the same without 
 
 ### Benchmark: 100 citizens, 30 simulated days, seed 7
 
-Measured on the development machine (4 vCPU):
+Measured on the development machine (4 vCPU) before the housing market was
+added:
 
 | Measure | Result |
 |---|---|
@@ -144,6 +145,14 @@ Measured on the development machine (4 vCPU):
 | Food price at day 30 | 51 credits (started at 60) |
 | Friendships | 698 |
 | Tier 3 decisions | 2,024 (mock provider, cost 0) |
+
+With the housing market on (the default since Milestone 3), on a slower
+machine: 65 s (70.6 s for the same run with `--no-housing`, so housing adds
+no measurable cost), 169,342 events, 0 invariant violations, population
+100 → 97 (none starved), 22 employed, wealth Gini 0.75. At day 30, 20 adults
+own their home, 38 rent from 19 landlords, 6 sleep rough, all 43 houses are
+occupied, 12 houses have been sold and 6 households evicted; mean rent is 32
+a day.
 
 The default economy drifts towards high unemployment and inequality, and the
 wild food runs out in the fourth week. [SIMULATION_RULES.md §7](docs/SIMULATION_RULES.md)
