@@ -320,14 +320,19 @@ knowing before reading results:
   hungry, and a request to sell can be answered with a gift.
 - With everything on (40 citizens, 90 days), most towns pass a food price
   cap around day 20 and tighten it to about 18 by day 30, below what farms
-  charge, so shops cannot restock and the town starves unless the council
-  repeals the cap. With agreements off, councils repealed it in 4 of 4 seeds
-  (7, 1, 2, 8) and most of the town survived; with agreements on, the cap
-  stayed in force in all four and the towns starved (8 seeds: whole-town
-  starvation in 6 with agreements, 2 without). Hungry citizens buying food
-  from each other seem to hide the shortage from the council. With the
-  council off, agreements made no difference to survival (140 alive in
-  both cases over the same 4 seeds).
+  charge, so shops cannot restock. When council members judged the cap
+  only by the founding grocery's shelves, agreements kept the cap in force
+  (hungry citizens bought food from each other and stopped finding that
+  shop empty) and the whole town starved in 6 of 8 seeds, against 2 of 8
+  without agreements. Members now count empty shelves at every shop they
+  know of, and their own hunger (§9). After that change, over seeds 1–8:
+  the cap was repealed within days of the shelves emptying; the whole town
+  starved in 1 run with agreements and none without; on average 16.9 of 40
+  citizens were alive at day 90 with agreements and 19.0 without. The
+  remaining deaths come from other dynamics (an unstaffed founding grocery,
+  a rising minimum wage, the founding farm holding stock at a price shops
+  cannot pay). With the council off, agreements made no difference to
+  survival (140 alive in both cases over seeds 7, 1, 2 and 8).
 
 Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
@@ -537,7 +542,7 @@ believes.
 |---|---|---|---|
 | Food tax | 5, 10, 20% | own food bill (half the tax passed on in prices), solidarity, funds my aid | at 06:00 the grocery pays the rate × yesterday's revenue into the treasury (as much as it has) |
 | Income tax | 5, 10, 20% | own tax bill (rate × wage income), solidarity, funds my aid | at 06:00 every citizen pays the rate × yesterday's wage income (as much as they have) |
-| Price cap | 90% and 80% of the food price they believe | cheaper food (saving × meals a day), shortage risk (`−0.8 × prudence × cut − 0.5` once they have seen empty shelves), job risk for grocery staff, fairness | the grocery's daily price rule may not go above the cap; applied at once when passed |
+| Price cap | 90% and 80% of the food price they believe | cheaper food (saving × meals a day, × `1 − 0.7 × empty`), shortage risk (`−0.8 × prudence × cut − 0.5` once they know of empty shelves), empty shelves (`−1.2 × empty × (0.4 + hunger) × (0.5 + 0.5 × prudence)`, so empty shops and their own hunger turn them towards repealing a cap), job risk for grocery staff, fairness. `empty` is the share of the shops they know of that they believe are out of food (seen, found when buying, or heard in conversation, within two days) | the grocery's daily price rule may not go above the cap; applied at once when passed |
 | Minimum wage | the best wage they know of + 1 or + 3 | own wage (employed: the raise × shift; unemployed: 0.2 × that if they know of an opening, else nothing), job risk (`−0.8`, unemployed `−1.6`, `−2.4` with no opening known, × prudence × relative raise), fairness | no business's daily wage rule may go below it; applied at once |
 | Poor relief | 1 or 2 days of food (3 meals) a day, for adults with under 3 days' worth | own relief, compassion, funding (doubted by the conscientious when no tax is known and the treasury is low), tax payer (greedy, not needy) | at 06:00 the treasury pays the amount to each eligible adult, poorest first, until it runs out |
 | Food aid | a meal a day for up to a sixth or a third of the town | own meals, compassion, funding, tax payer | at 06:00 the treasury buys food from the farm (or, if it has none, the grocery) and hands one meal to each citizen without food, hungriest first |
