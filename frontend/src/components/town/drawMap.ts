@@ -3,7 +3,14 @@
 // per-tile hash for texture, so the same town always looks the same.
 
 import { Graphics } from "pixi.js";
-import type { Location, WorldView } from "@/lib/types";
+import type { Location } from "@/lib/types";
+
+export interface MapData {
+  width: number;
+  height: number;
+  rows: string[];
+  locations: Location[];
+}
 
 export const TILE = 16;
 const PX = 4; // one "pixel" of the pixel-art grid, in world units
@@ -204,7 +211,74 @@ function drawSquare(g: Graphics, loc: Location) {
   g.rect(X + 11, Y + 2, 3, 3).fill(0xe6e0d0);
 }
 
-export function drawMap(g: Graphics, world: WorldView) {
+function drawLot(g: Graphics, loc: Location) {
+  // Empty building land: a fenced, mown plot with a "for sale" post.
+  const X = loc.x * TILE;
+  const Y = loc.y * TILE;
+  const W = loc.width * TILE;
+  const H = loc.height * TILE;
+  g.rect(X + 2, Y + 2, W - 4, H - 4).fill({ color: 0x5f7d48, alpha: 0.35 });
+  for (let i = 0; i < W / 8; i++) {
+    g.rect(X + 2 + i * 8, Y + 2, 2, 1).fill(0x8f8169);
+    g.rect(X + 2 + i * 8, Y + H - 3, 2, 1).fill(0x8f8169);
+  }
+  for (let i = 0; i < H / 8; i++) {
+    g.rect(X + 2, Y + 2 + i * 8, 1, 2).fill(0x8f8169);
+    g.rect(X + W - 3, Y + 2 + i * 8, 1, 2).fill(0x8f8169);
+  }
+  const [ex, ey] = loc.entrance;
+  g.rect(ex * TILE + 7, ey * TILE + 3, 1, 10).fill(0x4a3624);
+  g.rect(ex * TILE + 3, ey * TILE + 2, 9, 5).fill(0xe6e0d0);
+}
+
+function drawSmallPremises(g: Graphics, loc: Location, kind: "grocery" | "workshop" | "farm" | "vacant") {
+  // A citizen-built shop on a 3x3 plot, drawn like a house with a shopfront.
+  const X = loc.x * TILE;
+  const Y = loc.y * TILE;
+  const W = loc.width * TILE;
+  const H = loc.height * TILE;
+  const palette = {
+    grocery: { wall: 0xc7b796, roof: 0x5b6b5a, sign: 0xa4553f },
+    workshop: { wall: 0x8b7559, roof: 0x45474d, sign: 0x6a4a2c },
+    farm: { wall: 0xa88f63, roof: 0x5a2a22, sign: 0x7b8a3c },
+    vacant: { wall: 0x7d776c, roof: 0x4a4640, sign: 0x3c3a36 },
+  }[kind];
+  const doorBottom = loc.entrance[1] === loc.y + loc.height - 1;
+  g.rect(X + 2, Y + 4, W - 4, H - 4).fill({ color: 0x000000, alpha: 0.25 });
+  const wallH = 18;
+  const wallY = doorBottom ? Y + H - wallH - 2 : Y + 2;
+  const roofY = doorBottom ? Y + 1 : Y + wallH + 2;
+  g.rect(X + 1, roofY, W - 2, H - wallH - 3).fill(palette.roof);
+  for (let i = 0; i < (H - wallH - 3) / PX; i++) {
+    g.rect(X + 1, roofY + i * PX, W - 2, 1).fill({ color: 0x000000, alpha: 0.18 });
+  }
+  g.rect(X + 2, wallY, W - 4, wallH).fill(palette.wall);
+  if (kind === "vacant") {
+    // Boarded windows.
+    g.rect(X + 5, wallY + 4, 9, 6).fill(0x6b5a44);
+    g.rect(X + W - 14, wallY + 4, 9, 6).fill(0x6b5a44);
+    g.rect(X + 5, wallY + 6, 9, 1).fill(0x4a3d2d);
+    g.rect(X + W - 14, wallY + 6, 9, 1).fill(0x4a3d2d);
+  } else {
+    // Sign board and a shop window.
+    g.rect(X + 4, wallY + 1, W - 8, 3).fill(palette.sign);
+    g.rect(X + 5, wallY + 6, 9, 6).fill(0x3c4a52);
+    g.rect(X + W - 14, wallY + 6, 9, 6).fill(0x3c4a52);
+    if (kind === "grocery") {
+      g.rect(X + 5, wallY + 13, 4, 3).fill(0x7b8a3c);
+      g.rect(X + W - 9, wallY + 13, 4, 3).fill(0xc77d4a);
+    } else if (kind === "farm") {
+      // Vegetable beds beside the shop.
+      g.rect(X + 4, roofY + 3, 3, H - wallH - 9).fill(0x7b8a3c);
+    } else {
+      g.rect(X + W - 12, wallY + 13, 8, 2).fill(0x7a5634);
+    }
+  }
+  const dx = loc.entrance[0] * TILE + 5;
+  g.rect(dx, wallY + 5, 6, wallH - 5).fill(kind === "vacant" ? 0x3e352b : 0x5a3d28);
+}
+
+export function drawMap(g: Graphics, world: MapData) {
   const { rows } = world;
   for (let y = 0; y < world.height; y++) {
     const row = rows[y] ?? "";
@@ -214,7 +288,12 @@ export function drawMap(g: Graphics, world: WorldView) {
   }
   for (const loc of world.locations) {
     if (loc.kind === "house") drawHouse(g, loc);
-    else if (loc.kind === "grocery" || loc.kind === "workshop" || loc.kind === "farm") drawShop(g, loc, loc.kind);
-    else if (loc.kind === "square") drawSquare(g, loc);
+    else if (loc.kind === "lot") drawLot(g, loc);
+    else if (loc.kind === "vacant") drawSmallPremises(g, loc, "vacant");
+    else if (loc.kind === "grocery" || loc.kind === "workshop" || loc.kind === "farm") {
+      // Citizen-built premises sit on a house-sized plot.
+      if (loc.width <= 3) drawSmallPremises(g, loc, loc.kind);
+      else drawShop(g, loc, loc.kind);
+    } else if (loc.kind === "square") drawSquare(g, loc);
   }
 }

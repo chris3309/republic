@@ -2,7 +2,7 @@
 
 import { Histogram, LineChart } from "@/components/charts/LineChart";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { BusinessView, CitizenView, Metrics } from "@/lib/types";
+import type { BusinessView, CitizenView, Metrics, PropertyView } from "@/lib/types";
 import { credits, pct } from "@/lib/utils";
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -19,12 +19,14 @@ export function EconomyPanel({
   history,
   citizens,
   businesses,
+  properties,
   cognitionProvider,
 }: {
   metrics: Metrics;
   history: Metrics[];
   citizens: CitizenView[];
   businesses: BusinessView[];
+  properties: PropertyView[];
   cognitionProvider: string;
 }) {
   const xs = history.map((m) => (m.tick ?? 0) / 96);
@@ -45,6 +47,9 @@ export function EconomyPanel({
         <Stat label="Children" value={`${metrics.children ?? 0}`} />
         <Stat label="Births" value={`${metrics.births ?? 0}`} />
         <Stat label="Partnerships" value={`${metrics.partnerships ?? 0}`} />
+        <Stat label="Businesses" value={`${metrics.businesses ?? 0} (${metrics.owned_businesses ?? 0} owned)`} />
+        <Stat label="Founded / failed" value={`${metrics.businesses_founded ?? 0} / ${metrics.bankruptcies ?? 0}`} />
+        <Stat label="Cheapest food" value={credits(metrics.food_price_min)} />
       </div>
       <Card>
         <CardHeader>
@@ -75,6 +80,31 @@ export function EconomyPanel({
             series={[
               { label: "citizens", colour: "#e0b84f", values: col("citizen_money") },
               { label: "businesses", colour: "#8bc57a", values: col("business_money") },
+            ]}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Enterprise</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <LineChart
+            xs={xs}
+            min={0}
+            series={[
+              { label: "businesses open", colour: "#8bc57a", values: col("businesses") },
+              { label: "groceries", colour: "#e09a4f", values: col("groceries") },
+              { label: "bankruptcies", colour: "#d9534f", values: col("bankruptcies") },
+            ]}
+          />
+          <LineChart
+            xs={xs}
+            min={0}
+            format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v.toFixed(0))}
+            series={[
+              { label: "owners' mean savings", colour: "#e0b84f", values: col("owner_mean_balance") },
+              { label: "other adults'", colour: "#8fc3e0", values: col("nonowner_mean_balance") },
             ]}
           />
         </CardContent>
@@ -133,6 +163,67 @@ export function EconomyPanel({
           <Histogram values={alive.map((c) => c.balance)} label="wealth distribution (credits)" />
         </CardContent>
       </Card>
+      {properties.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Housing</CardTitle>
+            <span className="text-[10px] text-stone-500">
+              {pct(metrics.home_ownership_rate)} own their home · {metrics.landlords ?? 0} landlords
+            </span>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-3 gap-1.5">
+              <Stat label="Mean rent / day" value={credits(metrics.mean_rent)} />
+              <Stat label="Mean house value" value={credits(metrics.mean_house_value)} />
+              <Stat label="Gini (net worth)" value={(metrics.gini_net_worth ?? 0).toFixed(2)} />
+              <Stat label="Rent paid" value={credits(metrics.rent_paid_total)} />
+              <Stat label="Evictions" value={`${metrics.evictions ?? 0}`} />
+              <Stat label="Sales" value={`${metrics.house_sales ?? 0}`} />
+            </div>
+            <LineChart
+              xs={xs}
+              min={0}
+              series={[
+                { label: "owners", colour: "#8bc57a", values: col("homeowners") },
+                { label: "tenants", colour: "#8fc3e0", values: col("tenants") },
+                { label: "sleeping rough", colour: "#d9534f", values: col("homeless") },
+                { label: "empty houses", colour: "#e0b84f", values: col("vacant_houses") },
+              ]}
+            />
+            <table className="w-full text-[11px]">
+              <thead>
+                <tr className="text-[10px] text-stone-500">
+                  <th className="text-left font-normal">house</th>
+                  <th className="text-left font-normal">owner</th>
+                  <th className="text-right font-normal">rent</th>
+                  <th className="text-right font-normal">adults</th>
+                  <th className="text-right font-normal">status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {properties.map((p) => (
+                  <tr key={p.house_id}>
+                    <td className="text-stone-300">{p.name}</td>
+                    <td className="text-stone-400">
+                      {p.owner_name}
+                      {!p.owner_alive && " (estate)"}
+                    </td>
+                    <td className="text-right tabular-nums">{p.owner_lives_here ? "–" : p.rent_per_day}</td>
+                    <td className="text-right tabular-nums">
+                      {p.adults}/{p.capacity}
+                    </td>
+                    <td className={`text-right ${p.arrears > 0 ? "text-rose-300" : "text-stone-400"}`}>
+                      {p.vacant ? "empty" : p.owner_lives_here ? "owner" : p.rented ? "let" : "other"}
+                      {p.arrears > 0 ? " · behind" : ""}
+                      {p.for_sale ? " · for sale" : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Businesses</CardTitle>
@@ -142,6 +233,7 @@ export function EconomyPanel({
             <thead>
               <tr className="text-[10px] text-stone-500">
                 <th className="text-left font-normal">name</th>
+                <th className="text-left font-normal">owner</th>
                 <th className="text-right font-normal">balance</th>
                 <th className="text-right font-normal">price</th>
                 <th className="text-right font-normal">wage</th>
@@ -149,9 +241,15 @@ export function EconomyPanel({
               </tr>
             </thead>
             <tbody>
-              {businesses.map((b) => (
-                <tr key={b.id}>
-                  <td className="text-stone-300">{b.name}</td>
+              {[...businesses]
+                .sort((a, b) => (a.status === b.status ? 0 : a.status === "open" ? -1 : 1))
+                .map((b) => (
+                <tr key={b.id} className={b.status === "closed" ? "text-stone-600" : ""}>
+                  <td className={b.status === "closed" ? "" : "text-stone-300"}>
+                    {b.name}
+                    {b.status === "closed" && " (closed)"}
+                  </td>
+                  <td className="truncate">{b.owner_name ?? "town"}</td>
                   <td className="text-right tabular-nums">{b.balance.toLocaleString()}</td>
                   <td className="text-right tabular-nums">{b.price}</td>
                   <td className="text-right tabular-nums">{b.wage_per_tick}</td>

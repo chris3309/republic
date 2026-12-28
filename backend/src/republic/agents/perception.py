@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Activity, Citizen
 from republic.economy.business import BusinessKind
 from republic.economy.ledger import FOOD
+from republic.institutions import civics
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import belief_int, believe, remember
 from republic.world.grid import LocationKind
@@ -66,9 +67,18 @@ def observe(sim: Simulation, c: Citizen) -> None:
                         tags=["food", "price", biz.id],
                         capacity=sim.cfg.memory.capacity,
                     )
+        if loc.kind == LocationKind.VACANT:
+            # Premises of a business that has closed: anyone here can see it.
+            for gone in sim.state.businesses:
+                if gone.location_id == loc_id and not gone.is_open:
+                    believe(c, f"closed:{gone.id}", True, OBS, tick)
+                    believe(c, f"opening:{gone.id}", 0, OBS, tick)
         if loc.kind == LocationKind.WILDS:
             deposit = sim.deposit("wild_food")
             believe(c, f"wild_food:{loc.id}", int(deposit.amount), OBS, tick)
+
+    if sim.cfg.institutions.enabled:
+        civics.observe(sim, c)
 
     # People nearby: note where acquaintances are.
     for other in sim.nearby(c):
@@ -86,7 +96,14 @@ def read_notice_board(sim: Simulation, c: Citizen) -> int:
             "opening": f"opening:{notice.business_id}",
             "price": f"price:food:{notice.business_id}",
             "wage": f"wage:{notice.business_id}",
-        }[notice.kind]
+            "closed": f"closed:{notice.business_id}",
+            # Housing listings: business_id holds the house's location id.
+            "rent": f"rent:{notice.business_id}",
+            "sale": f"sale:{notice.business_id}",
+            "free": f"free:{notice.business_id}",
+        }.get(notice.kind) or civics.notice_key(notice)
+        if key is None:
+            continue
         if believe(
             c,
             key,

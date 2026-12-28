@@ -6,7 +6,9 @@ import type {
   BusinessView,
   CitizenIdentity,
   CitizenView,
+  Location,
   Metrics,
+  PropertyView,
   ServerMessage,
   SimEvent,
   SimulationSummary,
@@ -21,6 +23,11 @@ export interface LiveState {
   identities: Map<string, CitizenIdentity>;
   citizens: CitizenView[];
   businesses: BusinessView[];
+  /** The map as it is now: buildings go up and shops close during a run. */
+  rows: string[];
+  locations: Location[];
+  mapVersion: number;
+  properties: PropertyView[];
   metrics: Metrics;
   history: Metrics[];
   events: SimEvent[];
@@ -36,6 +43,10 @@ const empty: LiveState = {
   identities: new Map(),
   citizens: [],
   businesses: [],
+  rows: [],
+  locations: [],
+  mapVersion: 0,
+  properties: [],
   metrics: {},
   history: [],
   events: [],
@@ -104,6 +115,10 @@ export function useSimulation() {
             identities: new Map(data.world.identities.map((i) => [i.id, i])),
             citizens: data.world.citizens,
             businesses: data.world.businesses,
+            rows: data.world.rows,
+            locations: data.world.locations,
+            mapVersion: s.mapVersion + 1,
+            properties: data.world.properties ?? [],
             metrics: data.world.metrics,
             tickArrivedAt: performance.now(),
           }));
@@ -127,12 +142,17 @@ export function useSimulation() {
               identities = new Map(s.identities);
               for (const i of data.identities) identities.set(i.id, i);
             }
+            const mapChanged = data.rows !== null && data.locations !== null;
             return {
               ...s,
+              rows: mapChanged && data.rows ? data.rows : s.rows,
+              locations: mapChanged && data.locations ? data.locations : s.locations,
+              mapVersion: mapChanged ? s.mapVersion + 1 : s.mapVersion,
               identities,
               summary: data.simulation,
               citizens: data.citizens,
               businesses: data.businesses,
+              properties: data.properties ?? [],
               metrics: data.metrics,
               history,
               events,

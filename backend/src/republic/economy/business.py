@@ -15,6 +15,22 @@ class BusinessKind(StrEnum):
     WORKSHOP = "workshop"  # turns labour + timber from the wilds into raw materials
 
 
+class BusinessStatus(StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"  # wound down (bankrupt, or no owner left); kept for history
+
+
+class PricingChoice(BaseModel):
+    """An owner's latest daily pricing decision, with the factors behind it."""
+
+    day: int
+    choice: str  # "hold" | "raise" | "cut" | "undercut"
+    old_price: int
+    new_price: int
+    options: dict[str, float] = {}  # option -> utility
+    factors: dict[str, float] = {}  # factors of the chosen option
+
+
 class DailyStats(BaseModel):
     revenue: int = 0
     wages_paid: int = 0
@@ -23,6 +39,11 @@ class DailyStats(BaseModel):
     units_produced: int = 0
     worker_ticks: int = 0
     unpaid_worker_ticks: int = 0
+
+    @property
+    def profit(self) -> int:
+        """Revenue minus wages and purchases (a hook for a future profit tax)."""
+        return self.revenue - self.wages_paid - self.purchases
 
 
 class Business(Organization):
@@ -41,6 +62,29 @@ class Business(Organization):
     today: DailyStats = Field(default_factory=DailyStats)
     yesterday: DailyStats = Field(default_factory=DailyStats)
     unpaid_reported_day: int = -1
+    # Ownership (citizen-founded businesses; see economy/enterprise.py). The
+    # town's founding businesses have no owner.
+    owner_id: str | None = None
+    founder_id: str | None = None
+    status: BusinessStatus = BusinessStatus.OPEN
+    founded_tick: int | None = None
+    closed_tick: int | None = None
+    closure_reason: str | None = None
+    # Wages owed to staff of an owned business (citizen id -> credits), paid
+    # back before the owner draws anything, and first in a wind-down.
+    arrears: dict[str, int] = {}
+    insolvent_days: int = 0
+    capital_invested: int = 0  # founding capital plus owner injections
+    owner_drawn: int = 0  # everything the owner has taken out
+    pricing: PricingChoice | None = None
+
+    @property
+    def is_open(self) -> bool:
+        return self.status == BusinessStatus.OPEN
+
+    @property
+    def is_owned(self) -> bool:
+        return self.founder_id is not None
 
     @property
     def employee_ids(self) -> list[str]:
@@ -48,6 +92,11 @@ class Business(Organization):
 
     def shift_ticks(self, tick_minutes: int) -> int:
         return max(1, (self.shift_end_minute - self.shift_start_minute) // tick_minutes)
+
+    @property
+    def staff_ids(self) -> list[str]:
+        """Employees other than the owner (who may also work here)."""
+        return [cid for cid in self.member_ids if cid != self.owner_id]
 
     def daily_payroll(self, tick_minutes: int, extra_employees: int = 0) -> int:
         workers = len(self.member_ids) + extra_employees

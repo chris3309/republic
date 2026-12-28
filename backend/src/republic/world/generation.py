@@ -47,8 +47,12 @@ def _grid_shape(blocks_needed: int) -> tuple[int, int]:
     return cols, rows
 
 
-def generate_town(population: int, house_capacity: int, rng: random.Random) -> Town:
-    houses_needed = math.ceil(population / house_capacity)
+def generate_town(
+    population: int, house_capacity: int, rng: random.Random, extra_houses: int = 0
+) -> Town:
+    """`extra_houses` adds empty houses beyond what the founders need (housing
+    market); they are placed after the occupied ones, further from the centre."""
+    houses_needed = math.ceil(population / house_capacity) + extra_houses
     blocks_needed = 4 + math.ceil(houses_needed / 4)
     cols, rows = _grid_shape(blocks_needed)
 
@@ -223,27 +227,46 @@ def _build(
     jitter = {c: rng.random() for c in candidates}
     candidates.sort(key=lambda c: (abs(c[0] - center[0]) + abs(c[1] - center[1]), jitter[c]))
     house_no = 0
+    lot_no = 0
     street_numbers: dict[int, int] = {}
     for block in candidates:
-        if house_no >= houses_needed:
-            break
         bx, by = block_origin(*block)
         lots = [(bx, by, True), (bx + 4, by, True), (bx, by + 3, False), (bx + 4, by + 3, False)]
         for lx, ly, faces_up in lots:
-            if house_no >= houses_needed:
-                break
-            g.fill_rect(lx, ly, 3, 3, TileType.BUILDING)
             door = (lx + 1, ly) if faces_up else (lx + 1, ly + 2)
-            g.set(*door, TileType.ENTRANCE)
             road_row = block[1] if faces_up else block[1] + 1
             street = STREETS[road_row % len(STREETS)]
             street_numbers[road_row] = street_numbers.get(road_row, 0) + 1
+            number = street_numbers[road_row] * 2 + 1
+            if house_no >= houses_needed:
+                # Lots left over stay as empty land where citizens can build a
+                # business (economy/enterprise.py). No random draws here, so
+                # the rest of the town is the same as without them.
+                lot_no += 1
+                locations.append(
+                    Location(
+                        id=f"loc-lot-{lot_no:03d}",
+                        kind=LocationKind.LOT,
+                        name=f"Empty lot, {number} {street}",
+                        address=f"{number} {street}",
+                        x=lx,
+                        y=ly,
+                        width=3,
+                        height=3,
+                        entrance=door,
+                        is_building=False,
+                        capacity=0,
+                    )
+                )
+                continue
+            g.fill_rect(lx, ly, 3, 3, TileType.BUILDING)
+            g.set(*door, TileType.ENTRANCE)
             house_no += 1
             locations.append(
                 Location(
                     id=f"loc-house-{house_no:03d}",
                     kind=LocationKind.HOUSE,
-                    name=f"{street_numbers[road_row] * 2 + 1} {street}",
+                    name=f"{number} {street}",
                     x=lx,
                     y=ly,
                     width=3,

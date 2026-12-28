@@ -5,6 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.economy.ledger import RESOURCES, AccountHolder
+from republic.housing.registry import (
+    adult_residents,
+    housing_on,
+    is_house,
+    owner_lives_in,
+    shelter_id,
+)
+from republic.world.grid import LocationKind
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -14,7 +22,7 @@ def check_invariants(sim: Simulation) -> list[str]:
     problems: list[str] = []
     state = sim.state
     totals = sim.ledger.totals
-    holders: list[AccountHolder] = [*state.citizens, *state.businesses]
+    holders: list[AccountHolder] = [*state.citizens, *state.businesses, *state.institutions]
 
     money = sum(h.balance for h in holders)
     if money != totals.genesis_money:
@@ -56,11 +64,47 @@ def check_invariants(sim: Simulation) -> list[str]:
                 problems.append(f"{b.name} lists {cid} who works elsewhere")
         if len(b.member_ids) != len(dict.fromkeys(b.member_ids)):
             problems.append(f"{b.name} lists an employee twice")
+    problems.extend(_business_problems(sim))
     problems.extend(_family_problems(sim))
     problems.extend(_agreement_problems(sim))
+    if housing_on(sim):
+        problems.extend(_housing_problems(sim))
+    problems.extend(_civic_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
+    return problems
+
+
+def _business_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    seen_sites: dict[str, str] = {}
+    for b in sim.state.businesses:
+        loc = sim.locations.get(b.location_id)
+        if b.is_open:
+            if loc is None or loc.business_id != b.id:
+                problems.append(f"{b.name} is not recorded at its premises")
+            if b.location_id in seen_sites:
+                problems.append(f"{b.name} shares premises with {seen_sites[b.location_id]}")
+            seen_sites[b.location_id] = b.name
+            if b.owner_id is not None and b.owner_id not in sim.citizens:
+                problems.append(f"{b.name} has an unknown owner")
+            if any(v <= 0 for v in b.arrears.values()):
+                problems.append(f"{b.name} records non-positive arrears")
+        else:
+            if b.member_ids:
+                problems.append(f"closed {b.name} still has staff")
+            if b.owner_id is not None and (b.balance != 0 or any(b.inventory.values())):
+                problems.append(f"closed {b.name} still holds money or stock")
+            if loc is not None and loc.business_id == b.id:
+                problems.append(f"closed {b.name} still occupies its premises")
+            if b in sim.open_businesses:
+                problems.append(f"closed {b.name} is listed as open")
+    for loc in sim.state.town.locations:
+        if loc.business_id is not None:
+            biz = sim.businesses.get(loc.business_id)
+            if biz is None or not biz.is_open or biz.location_id != loc.id:
+                problems.append(f"{loc.name} points to a business that is not there")
     return problems
 
 
@@ -96,6 +140,58 @@ def _family_problems(sim: Simulation) -> list[str]:
             problems.append(f"pregnancy {preg.id} does not have two parents")
         if preg.due_tick <= preg.conceived_tick:
             problems.append(f"pregnancy {preg.id} is due before it began")
+    return problems
+
+
+def _housing_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    houses = [loc.id for loc in sim.state.town.by_kind(LocationKind.HOUSE)]
+    props = sim.state.housing.properties
+    if sorted(houses) != sorted(p.house_id for p in props):
+        problems.append("houses and property records do not match one to one")
+    shelter = shelter_id(sim)
+    for c in sim.alive:
+        if not is_house(sim, c.home_id) and c.home_id != shelter:
+            problems.append(f"{c.name} lives somewhere that is not a house: {c.home_id}")
+    for p in props:
+        if p.owner_id not in sim.citizens:
+            problems.append(f"{p.house_id} is owned by someone who does not exist")
+        if not p.history or p.history[-1].to_id != p.owner_id:
+            problems.append(f"{p.house_id} title history does not end with its owner")
+        tenants = adult_residents(sim, p.house_id)
+        should_rent = bool(tenants) and not owner_lives_in(sim, p)
+        if should_rent != (p.lease is not None):
+            problems.append(f"{p.house_id} lease does not match who lives there")
+        if p.lease is not None and (p.lease.arrears < 0 or p.lease.rent_per_day < 0):
+            problems.append(f"{p.house_id} has a negative rent or arrears")
+        cap = sim.state.housing.rules.rent_cap_per_day
+        if cap is not None and p.rent_per_day > cap:
+            problems.append(f"{p.house_id} asks more than the rent cap")
+        if p.for_sale and p.asking_price <= 0:
+            problems.append(f"{p.house_id} is for sale without a price")
+    return problems
+
+
+def _civic_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    for inst in sim.state.institutions:
+        if len(inst.member_ids) != len(dict.fromkeys(inst.member_ids)):
+            problems.append(f"{inst.name} lists a member twice")
+        for cid in inst.member_ids:
+            c = sim.citizens.get(cid)
+            if c is None or not c.alive:
+                problems.append(f"{inst.name} lists {cid} who is not alive")
+            elif not c.is_adult:
+                problems.append(f"{inst.name} has a minor as a member")
+        if inst.leader_id is not None and inst.leader_id not in inst.member_ids:
+            problems.append(f"{inst.name}'s leader is not a member")
+        if len({law.rule_type for law in inst.laws}) != len(inst.laws):
+            problems.append(f"{inst.name} has two laws of the same type")
+    for drive in sim.state.drives:
+        for cid in drive.signer_ids:
+            c = sim.citizens.get(cid)
+            if c is None or not c.alive:
+                problems.append(f"drive {drive.id} lists {cid} who is not alive")
     return problems
 
 

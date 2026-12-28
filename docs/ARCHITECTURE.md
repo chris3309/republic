@@ -36,14 +36,19 @@ republic/
                      social interaction, multi-turn and group conversations
       cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
-      economy/       ledger (money + resources), businesses, market rules
+      economy/       ledger (money + resources), businesses, market rules,
+                     citizen-run businesses (founding, ownership, closure)
       memory/        memories and beliefs (subjective agent knowledge)
       demographics/  aging and life stages, old-age mortality, attachment and
                      partnerships, family planning, pregnancy and birth,
                      household care for children, estates
       agreements/    promises, deals and meetings: terms, offers made in
                      conversation, keeping and breaking, word of mouth
-      institutions/  Organization base type (Business is the first kind)
+      housing/       property records and leases, rent and evictions, the
+                     housing market (listings, renting, buying), sleeping rough
+      institutions/  Organization base type (Business is the first kind),
+                     councils founded by citizens: civic views, founding
+                     drives, meetings, votes and pluggable law types
       events/        event model, event log, human-readable messages
       analytics/     aggregate metrics (Gini, unemployment, ...)
       persistence/   SQLAlchemy models, repository, database setup
@@ -75,6 +80,8 @@ needed to continue a run:
 - the town (grid, locations)
 - citizens (identity, personality, needs, economy, cognition, social state)
 - businesses
+- housing: one property record per house (owner, title history, lease,
+  asking rent and price) and the market's runtime rules
 - ledger counters and the tail of recent transactions
 - cognition budgets and the cognition recording
 - RNG stream states
@@ -133,7 +140,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `agreements`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -160,6 +167,30 @@ inventory, employees, a wage and prices. They follow transparent rules (price
 moves with stock, wages move with cash runway, hiring and layoffs follow cash),
 documented in `SIMULATION_RULES.md`. Nothing guarantees they stay solvent.
 
+Citizens can found their own (`economy/founding.py`): a daily decision, then
+an action the engine validates at the site. Start-up capital moves from the
+founder's savings into the business's account; building on an empty lot buys
+raw materials from a workshop and uses them up, and the engine rewrites those
+map tiles (`Simulation.build_premises`; the API sends the new map with the
+next tick). Owners (`economy/ownership.py`) price, invest, draw and owe
+arrears; `economy/closure.py` winds a business down and hands it to an heir.
+Closed businesses stay in `WorldState.businesses` for history;
+`Simulation.open_businesses` lists the trading ones.
+
+**Hooks for institutions.** A town council or similar acts on businesses
+without touching their code:
+
+- `market.clamp_price` and `market.wage_floor` are the one place prices and
+  wages meet the laws in force (`institutions/rules.py`: a council's price cap
+  and minimum wage). Every pricing and wage rule goes through them, owners'
+  included.
+- `DailyStats.profit` (revenue − wages − purchases) on `biz.yesterday`, and
+  `biz.owner_id`, `capital_invested`, `owner_drawn`, for a profit tax or
+  dividends tax. A tax is a `ledger.transfer` to the institution's account.
+- `BusinessesConfig` holds the knobs experiments need (start-up capital,
+  bankruptcy threshold, whether founding businesses can fail, draw shares,
+  `enabled`).
+
 ### Agreements
 
 `agreements/` holds promises and deals as data the engine checks: an
@@ -168,19 +199,43 @@ somewhere, in a window; optionally repeating). Conversations only propose
 offers built by `agreements/offers.py`; `keeping.make_agreement` forms them
 (immediate parts through the ledger, all or nothing) and `keeping.tick`
 resolves them. Other systems can create agreements directly with
-`make_agreement`: a lease is a repeating credits delivery, a job offer a
-repeating wage delivery against attendance. Open agreements and the
+`make_agreement`: a repeating credits delivery is a private loan repayment
+or rent, a repeating wage delivery against attendance a job offer. (The
+housing market keeps its own leases in `housing/`.) Open agreements and the
 counters live in `WorldState.agreements`, so snapshots carry them.
 
 ## 8. Institutions
 
 `institutions/organization.py` defines `Organization`: members, leadership,
 rules, resources (via the ledger), objectives and a history of records.
-`Business` extends it. Councils, parties, courts or unions will be further
-subclasses with their own decision procedures, created by agent actions (for
-example a future `found_organization` action) rather than scripted. The ledger
-already treats any organization as an account holder, so taxation or dues need
-no ledger changes.
+`Business` extends it, and so does `Institution` (`institutions/models.py`):
+an organization with a decision procedure (majority vote or decree), a
+leader, laws, a treasury and a history of votes. The first kind is the town
+council (SIMULATION_RULES.md §9):
+
+- `civics.py` is the only module that founds institutions, changes their
+  membership or holds meetings. Citizens reach it through three new Tier 2
+  intentions (found, join, attend) and actions (`found`, `join`, `attend`)
+  that the engine validates like any other; the engine calls `civics.daily`
+  at 06:00 and `civics.after_actions` at the end of phase 7.
+- `rules.py` holds the law types. Each `RuleType` says which variants a
+  citizen might propose, how a citizen judges it (named factors from their
+  own beliefs and situation) and how the engine enforces it: daily through the
+  ledger, at enactment, and through two market hooks
+  (`adjust_price`, `adjust_wage`) that `economy/market.py` calls. New law
+  types (rent control, business licences, ...) register with `register_rule`.
+- The treasury is the institution's ledger account; taxes and aid are named
+  transfers, and invariants count institutions as holders.
+
+The housing market (`housing/`) leaves hooks for institutions and
+agreements: `housing.rules.set_rent_cap` and `set_evictions` change rules
+stored in the world state (a council can pass a rent cap or ban evictions);
+rent and sales are ledger transfers with reasons `rent` and
+`house_purchase` and the house as `ref`, so a tax can be computed from the
+ledger; and `Lease.origin` records how a lease began, so a lease agreed in
+conversation can be created and later checked. Houses are not ledger
+resources (they are never created or destroyed); ownership is a title record
+per house with its history, checked by the invariants.
 
 ## 9. Persistence
 
@@ -213,7 +268,8 @@ transactions and metrics in batches, saves a snapshot every simulated day, and
 pushes a compact per-tick delta to WebSocket subscribers.
 
 - REST: list/create simulations, world map, citizen detail, events with
-  filters, metrics history, controls (pause, resume, step, speed), snapshots.
+  filters, metrics history, controls (pause, resume, step, speed), snapshots,
+  councils, drives and votes (`GET /api/simulations/{id}/civics`).
 - WebSocket `/ws/simulations/{id}`: an initial full state, then one message per
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.

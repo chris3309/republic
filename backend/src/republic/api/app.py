@@ -22,6 +22,7 @@ from republic.api.manager import ManagedSimulation, SimulationManager
 from republic.api.schemas import (
     AgreementView,
     CitizenDetail,
+    CivicOverview,
     ControlRequest,
     CreateSimulation,
     RelationshipGraph,
@@ -32,11 +33,17 @@ from republic.api.schemas import (
     WorldView,
 )
 from republic.api.settings import Settings
-from republic.api.views import agreement_view, citizen_detail, relationship_graph, world_view
+from republic.api.views import (
+    agreement_view,
+    citizen_detail,
+    civic_overview,
+    relationship_graph,
+    world_view,
+)
 from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
-from republic.simulation.config import SimulationConfig
+from republic.simulation.config import SimulationConfig, government_preset
 
 log = logging.getLogger("republic.api")
 ALEMBIC_DIR = Path(__file__).resolve().parents[3] / "alembic"
@@ -97,6 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/simulations", status_code=201)
     async def create_simulation(body: CreateSimulation) -> SimulationSummary:
         config = SimulationConfig(name=body.name, seed=body.seed, population=body.population)
+        config.institutions = government_preset(body.government)
         try:
             m = manager.create(config, speed=body.speed, running=body.start)
         except ProviderConfigError as exc:
@@ -127,6 +135,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         found = [a for a in sim.state.agreements.agreements if a.open or not open_only]
         found.sort(key=lambda a: (-a.made_tick, a.id))
         return [agreement_view(sim, a) for a in found[:200]]
+
+    @app.get("/api/simulations/{sim_id}/civics")
+    async def get_civics(sim_id: str) -> CivicOverview:
+        return civic_overview(managed(sim_id).sim)
 
     @app.get("/api/simulations/{sim_id}/relationships")
     async def get_relationships(sim_id: str) -> RelationshipGraph:

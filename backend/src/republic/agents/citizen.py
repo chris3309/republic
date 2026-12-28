@@ -6,6 +6,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from republic.housing.models import HousingPlan
+from republic.institutions.models import CivicView
 from republic.memory.models import Belief, Memory
 from republic.world.grid import Tile
 
@@ -75,6 +77,7 @@ class Activity(StrEnum):
     FORAGING = "foraging"
     SEEKING_WORK = "seeking_work"
     READING_BOARD = "reading_board"
+    ATTENDING_MEETING = "attending_meeting"
     DEAD = "dead"
 
 
@@ -92,6 +95,11 @@ class IntentionKind(StrEnum):
     QUIT_JOB = "quit_job"
     WANDER = "wander"
     APPOINTMENT = "appointment"  # go where a promise or deal is to be kept
+    FOUND_BUSINESS = "found_business"  # go to a site and set up a business
+    # Civic life (institutions/civics.py).
+    FOUND_INSTITUTION = "found_institution"
+    JOIN_INSTITUTION = "join_institution"
+    ATTEND_MEETING = "attend_meeting"
 
 
 class IntentionSource(StrEnum):
@@ -110,6 +118,8 @@ class Intention(BaseModel):
     quantity: int = 0
     # The agreement term this intention serves (APPOINTMENT only).
     term_id: str | None = None
+    # A council or founding drive; for FOUND_INSTITUTION, the kind to found.
+    institution_id: str | None = None
     source: IntentionSource
     started_tick: int
     expires_tick: int
@@ -136,6 +146,8 @@ class Relationship(BaseModel):
     # Promises the other made to this citizen and kept or broke (agreements/).
     promises_kept: int = 0
     promises_broken: int = 0
+    # They were partners once and separated (not set when a partner dies).
+    former_partner: bool = False
     interactions: int = 0
     last_interaction_tick: int | None = None
 
@@ -189,6 +201,26 @@ class FamilyPlan(BaseModel):
     factors: dict[str, float] = {}
 
 
+class VenturePlan(BaseModel):
+    """A citizen's decision, made today, to found a business at a site."""
+
+    day: int
+    business_kind: str  # "grocery" | "farm" | "workshop"
+    site_id: str
+
+
+class VentureDecision(BaseModel):
+    """An adult's latest daily decision about founding a business."""
+
+    day: int
+    wants_venture: bool
+    probability: float
+    business_kind: str
+    site_id: str
+    funds_needed: int
+    factors: dict[str, float] = {}
+
+
 class ActionRecord(BaseModel):
     tick: int
     action: str
@@ -216,6 +248,9 @@ class Citizen(BaseModel):
     partner_id: str | None = None
     partnered_tick: int | None = None
     family_plan: FamilyPlan | None = None
+    housing_plan: HousingPlan | None = None
+    # Latest daily view on having a council (adults; see institutions/civics.py).
+    civic: CivicView | None = None
 
     personality: Personality
     needs: Needs = Field(default_factory=Needs)
@@ -231,6 +266,10 @@ class Citizen(BaseModel):
     spent_today: int = 0
     days_employed: int = 0
     days_unemployed: int = 0
+    # Enterprise (see economy/enterprise.py).
+    venture: VenturePlan | None = None
+    venture_decision: VentureDecision | None = None
+    ventures_failed: int = 0
 
     # Physical state.
     position: Tile

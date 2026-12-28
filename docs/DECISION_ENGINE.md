@@ -46,15 +46,16 @@ recorded:
 |-----------|--------------|
 | Sleep (home) | fatigue `1.7 (1−e)^1.5`, night `0.9`, evening `0.35`, routine `0.3 × conscientiousness` at night; only at night or when energy < 45 |
 | Eat (own food) | hunger `2.1 h^1.3`, restraint `−0.25 × conscientiousness`, children first `−0.35 (0.5 + empathy)` when a parent holds no more food than they have dependent children |
-| Buy food | shortage `0.9 × (1 − food/target)` with target `6 + 3 × dependent children`, quantity `2 + 4 × conscientiousness + 2 × dependent children`, hunger `0.8 h × shortage + 2.2 h² if no food`, planning, affordability (`−2` if they believe they cannot afford it), believed out of stock, shop hours, found closed recently, closing before arrival |
+| Buy food (one per known shop) | shortage `0.9 × (1 − food/target)` with target `6 + 3 × dependent children`, quantity `2 + 4 × conscientiousness + 2 × dependent children`, hunger `0.8 h × shortage + 2.2 h² if no food`, planning, affordability (`−2` if they believe they cannot afford it), believed out of stock, shop hours, found closed recently, closing before arrival; with several known shops, price `−1.2 × (price ÷ cheapest − 1)` |
 | Work shift | duty `0.5 + 1.1 × conscientiousness`, loyalty, money need, purpose, fatigue `−0.9 (1−e)²`, hunger `−0.9 h²`, unpaid wages |
 | Quit job | grievance from unpaid wages, minus loyalty and risk aversion |
 | Seek job | ambition, money need, purpose, confidence in the opening belief, wage; skipped if the believed wage is below the citizen's reservation wage (greed-dependent) |
-| Read notice board | job search (more when job beliefs are stale), curiosity |
+| Read notice board | job search (more when job beliefs are stale), curiosity, house hunting (`+0.6` when the citizen decided today to look for a place and knows of nothing they could take, `+0.25` otherwise) |
 | Socialise (park, square) | loneliness `1.4 s^1.2 (0.5 + extraversion)`, evening, crowd size |
 | Visit a friend | loneliness, affinity, family; needs a fresh belief about where the friend is |
 | Forage (wilds) | hunger (+`1.6 h²` with no food), money need, temperament, effort `−0.75`, food already held, believed scarcity; at night only when desperate |
-| Keep an appointment | only near and during an agreement's window (SIMULATION_RULES.md §9). Debtors who meant it: promise `0.7 + 0.8 × honesty + 0.2 × loyalty`, reputation `0.25 × status desire` (0 if reputation-immune), window open `0.3`, company `0.3 × affinity` (meetings), missing goods `−0.9`. Beneficiaries collecting a delivery: expected `0.3 + 0.6 × trust`, value `0.4 × min(1, worth / 2 portions)`, window open `0.3`. Insincere debtors get no candidate. At the place they talk to the other party if present, otherwise wait |
+| Keep an appointment | only near and during an agreement's window (SIMULATION_RULES.md §12). Debtors who meant it: promise `0.7 + 0.8 × honesty + 0.2 × loyalty`, reputation `0.25 × status desire` (0 if reputation-immune), window open `0.3`, company `0.3 × affinity` (meetings), missing goods `−0.9`. Beneficiaries collecting a delivery: expected `0.3 + 0.6 × trust`, value `0.4 × min(1, worth / 2 portions)`, window open `0.3`. Insincere debtors get no candidate. At the place they talk to the other party if present, otherwise wait |
+| Found a business (site) | only with today's plan (below): plan `1.3`, ambition `0.3`, hunger `−0.9 h²`, fatigue `−0.6 (1−e)²`, own shift `−1.0` |
 | Rest (home), wander (park) | tiredness, introversion, children `0.12 × min(children, 3) × (0.5 + empathy)` by day for parents; curiosity, openness |
 
 **Minors** (under the adult age) get no work, quit, job-search or shopping
@@ -88,6 +89,121 @@ time left `+0.15` within 5 years of the end of the fertile window. The draw
 and its factors are stored as the citizen's `family_plan`. A child is
 conceived only when both partners say yes on the same day (§8 of the rules).
 Prices come from the citizen's beliefs, not from the world.
+
+### Housing decisions
+
+Once a day (06:00, after rent is collected) every adult household that could
+move decides whether to look for another place:
+`P(look) = sigmoid(Σ factors / 0.3)`. The question does not arise for owners
+living in their own house, nor for someone whose partner lives elsewhere
+(partners move in together instead, SIMULATION_RULES.md §8). A couple living
+together decides once and moves together with their children. Factors:
+
+| Factor | Value |
+|--------|-------|
+| baseline | `−0.8` |
+| homeless | `+2.5` (then only money need `−0.3 ×` applies) |
+| independence | `0.3 + 0.4 × mean(openness, ambition)` when a parent lives in the same house |
+| former partner | `+1.5` when an ex-partner lives in the same house |
+| crowding | `0.8 × crowding` |
+| rent burden (tenants) | `1.2 × max(0, rent share / yesterday's income − 0.35)`, burden 1 with no income |
+| arrears (tenants) | `+0.6` after a short payment |
+| own a home | `0.4 × mean(ambition, conscientiousness) + 0.3 × status desire` when they know of a house for sale they could buy |
+| settled | `−0.3 × conscientiousness − 0.2 × (1 − openness)` |
+| money need | `−0.8 ×` |
+
+Those who look rank the listings **they believe in** (notice board,
+hearsay, what they have seen) that fit the household's adults: claiming an
+abandoned house scores `0.9`; renting scores `0.4 − 0.4 × rent / starting
+rent`, `−0.3` more when they cannot pay the first rent upfront (only a
+landlord whose house has stood empty a week takes them); buying, if they can
+afford it,
+`0.6 + 0.4 × mean(ambition, conscientiousness) + 0.2 × status desire −
+0.3 × price / starting price`. They try their three best in order; a
+listing that turns out to be taken, or dearer than they thought, updates the
+belief and moves them on to the next. Households take turns in a random order
+drawn from the `housing` stream, so nobody is always first to the best house.
+
+An adult who is not moving and could buy a house they know is for sale while
+keeping three purchase reserves decides whether to buy it to let:
+`P = sigmoid(Σ / 0.3)` with baseline `−1.4`, greed `0.7 ×`, ambition
+`0.5 ×`, risk tolerance `0.2 ×`, surplus `0.6 × min(1, (balance − price) /
+price)` and `−0.35` per house already owned.
+
+Both decisions, their factors, the options considered and the outcome are
+stored as the citizen's `housing_plan` and shown in the inspector.
+
+### Civic life
+
+Adults get up to three more candidates (`institutions/civics.py`, numbers in
+SIMULATION_RULES.md §9), all depending on their daily civic view (`p`, the
+probability they want a council, drawn at 06:00 with recorded factors):
+
+| Intention | When offered | Factors |
+|---|---|---|
+| Found a council (start a drive at the square) | supports today, no council and no drive, 08:00–19:00, not organised one in 4 days | conviction `1.2 (p − 0.5)`, initiative, effort `−0.55` |
+| Join (sign the drive, or join the council) | supports today and knows of it | conviction, liking for the organiser or friends inside, effort |
+| Attend the meeting | member, in the two hours before 18:00 | duty, grievance, stake, status, leader, election due, fatigue, hunger, effort |
+
+At a meeting, members do not pick from a list: each attendee's support for
+each possible law is a sum of named factors from their own beliefs and
+situation (`institutions/rules.py`), the same numbers they vote with, and
+every cast vote is stored with its factors (`civic.recent_votes`, shown in
+the citizen inspector).
+### Starting a business
+
+Once a day each adult who could afford a business (SIMULATION_RULES.md §11)
+decides whether to start one today: `P(yes) = sigmoid(Σ factors / 0.25)`
+(`venture_temperature`), drawn from the `business` stream. Factors:
+
+| Factor | Value |
+|---|---|
+| baseline | `−1.9` (`venture_baseline`) |
+| ambition | `1.1 × ambition` |
+| risk | `0.7 × (risk tolerance − 0.5)` |
+| status | `0.3 × status desire` |
+| greed | `0.25 × greed` |
+| savings | `0.3 × min(1, savings ÷ funds needed − 1)` |
+| unemployed | `0.4` after a day without work, `0.6` after four |
+| secure job | `−0.3` if employed and paid |
+| opportunity | `0.8 × opportunity` of the chosen kind (below) |
+| skill | `0.4 × (relevant skill − 0.5)` |
+| past failures | `−0.5` per earlier bankruptcy |
+| children | `−0.12` per dependent child |
+| hunger, health | `−1.0 × max(0, h − 0.5)`, `−0.6 × (1 − health)` |
+
+The kind is the one with the highest relevant skill + opportunity among those
+they can afford. Opportunity (0..1) comes from the citizen's own beliefs: for
+a grocery `0.6 × scarcity + 0.4 ÷ shops they know of`, where scarcity is the
+share of known shops they last found empty or closed; for a market garden
+`(0.1 + 0.5 × scarcity + 0.3 if they believe the wild food is nearly gone) ÷
+open farms`; for a joinery `(0.15 + 0.35 if their own farm has run out of raw
+materials) ÷ open workshops`. The decision and its factors are stored as the
+citizen's `venture_decision`; a "yes" becomes a plan and the found-a-business
+intention above. Tier 3 can see that option too: when a long-unemployed
+citizen with a plan escalates, the mock provider picks it for citizens with
+ambition ≥ 0.55.
+
+### Owners' pricing
+
+Instead of the stock rule, an owner chooses each morning among **hold**,
+**raise** and **cut** (one price step, 6%), and **undercut** (one step below
+the cheapest rival they know of, when a rival is cheaper). Grocers know rival
+shops' prices only from their own beliefs; producers see rivals' wholesale
+prices. Options below cost (the floors in SIMULATION_RULES.md §4) are dropped.
+Utilities:
+
+| Option | Factors |
+|---|---|
+| hold | steady `0.3` when stock is 0.5–1.5 × target; patience `0.15 × patience` |
+| raise | short stock `0.6` (< 0.5 × target); selling well `0.4 × trend`; greed `0.3 × greed`; losing money `0.25`; dearer than rivals `−0.8 × gap`; cheapest in town `0.3` (gap < −10%); baseline `−0.2` |
+| cut | overstocked `0.6` (> 1.5 × target); sales falling `−0.4 × trend`; greed `−0.2 × greed`; dearer than rivals `0.8 × gap`; baseline `−0.2` |
+| undercut | dearer than rivals `0.5 + gap`; risk `0.4 × (risk tolerance − 0.5)`; greed `−0.2 × greed`; baseline `−0.35` |
+
+`trend = (units sold yesterday − smoothed demand) ÷ smoothed demand`, clipped
+to ±1; `gap = (own price − cheapest rival) ÷ cheapest rival`. The choice is a
+softmax at `pricing_temperature` = 0.15 from the `business` stream, recorded
+on the business as `pricing` with every option's utility.
 
 ### Selection: bounded rationality
 
@@ -169,7 +285,7 @@ person addressed then sees only `accept` and `decline` for that offer. An
 accepted offer becomes an agreement only if its immediate parts can be
 handed over then, and whether a promise is later kept is decided by the
 engine from the debtor's personality and situation (SIMULATION_RULES.md
-§9), never by what anyone said.
+§12), never by what anyone said.
 
 A conversation is planned first and applied afterwards. Planning reads the
 world without changing it, so model-voiced conversations of the same tick are

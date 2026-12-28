@@ -16,7 +16,7 @@ Offers (all between adults, one per pair per conversation):
 - **meeting**: meet a friend at the park in the handover window.
 
 Prices come from the speaker's own belief about the grocery price.
-Formulas are in docs/SIMULATION_RULES.md §9.
+Formulas are in docs/SIMULATION_RULES.md §12.
 """
 
 from __future__ import annotations

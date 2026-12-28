@@ -9,6 +9,10 @@ export type Overlay = "none" | "hunger" | "energy" | "social" | "wealth";
 
 interface Props {
   world: WorldView;
+  /** The current map; it changes when a business is built or closes. */
+  rows: string[];
+  locations: Location[];
+  mapVersion: number;
   citizens: CitizenView[];
   identities: Map<string, CitizenIdentity>;
   summary: SimulationSummary | null;
@@ -19,6 +23,32 @@ interface Props {
   showLabels: boolean;
   onSelectCitizen: (id: string | null) => void;
   onSelectLocation: (id: string | null) => void;
+}
+
+// Draw (or redraw) the terrain, buildings and their invisible hit areas.
+function paintMap(
+  L: { container: Container; hits: Container },
+  width: number,
+  height: number,
+  rows: string[],
+  locations: Location[],
+  onTap: (id: string) => void,
+) {
+  L.container.cacheAsTexture(false); // drop the old cached picture first
+  for (const child of L.container.removeChildren()) child.destroy();
+  for (const child of L.hits.removeChildren()) child.destroy();
+  const map = new Graphics();
+  drawMap(map, { width, height, rows, locations });
+  L.container.addChild(map);
+  L.container.cacheAsTexture(true);
+  for (const loc of locations) {
+    const h = new Graphics();
+    h.rect(loc.x * TILE, loc.y * TILE, loc.width * TILE, loc.height * TILE).fill({ color: 0xffffff, alpha: 0.001 });
+    h.eventMode = "static";
+    h.cursor = "pointer";
+    h.on("pointertap", () => onTap(loc.id));
+    L.hits.addChild(h);
+  }
 }
 
 interface Sprite {
@@ -42,6 +72,7 @@ const ACTIVITY_COLOURS: Record<string, number> = {
   foraging: 0xa98154,
   seeking_work: 0xd4d4d4,
   reading_board: 0xc6b7e8,
+  attending_meeting: 0xe8935a,
 };
 
 function hex(c: string): number {
@@ -124,6 +155,17 @@ export function TownCanvas(props: Props) {
   });
 
   const { world } = props;
+  const mapLayers = useRef<{ container: Container; hits: Container } | null>(null);
+
+  // A building went up or a shop closed: redraw the map, keeping pan and zoom.
+  const { rows, locations, mapVersion } = props;
+  useEffect(() => {
+    const L = mapLayers.current;
+    if (!L || mapVersion === 0 || !rows.length) return;
+    paintMap(L, world.width, world.height, rows, locations, (id) => {
+      if (!dragged.current) latest.current.onSelectLocation(id);
+    });
+  }, [mapVersion, rows, locations, ready, world.width, world.height]);
 
   // Create the Pixi application and draw the static town once per world.
   useEffect(() => {
@@ -144,26 +186,15 @@ export function TownCanvas(props: Props) {
 
       const worldLayer = new Container();
       app.stage.addChild(worldLayer);
-      const map = new Graphics();
-      drawMap(map, world);
       const mapContainer = new Container();
-      mapContainer.addChild(map);
       worldLayer.addChild(mapContainer);
-      mapContainer.cacheAsTexture(true);
-
       // Invisible hit areas for selecting buildings and places.
       const hits = new Container();
-      for (const loc of world.locations) {
-        const h = new Graphics();
-        h.rect(loc.x * TILE, loc.y * TILE, loc.width * TILE, loc.height * TILE).fill({ color: 0xffffff, alpha: 0.001 });
-        h.eventMode = "static";
-        h.cursor = "pointer";
-        h.on("pointertap", () => {
-          if (!dragged.current) latest.current.onSelectLocation(loc.id);
-        });
-        hits.addChild(h);
-      }
       worldLayer.addChild(hits);
+      mapLayers.current = { container: mapContainer, hits };
+      paintMap(mapLayers.current, world.width, world.height, world.rows, world.locations, (id) => {
+        if (!dragged.current) latest.current.onSelectLocation(id);
+      });
 
       const selection = new Graphics();
       worldLayer.addChild(selection);
@@ -249,7 +280,7 @@ export function TownCanvas(props: Props) {
             L.selection.circle(sel.display[0], sel.display[1] + 5, 6).stroke({ width: 1.2, color: 0xffffff, alpha: 0.9 });
           }
           const locId = latest.current.selectedLocationId;
-          const loc = locId ? latest.current.world.locations.find((l) => l.id === locId) : undefined;
+          const loc = locId ? latest.current.locations.find((l) => l.id === locId) : undefined;
           if (loc) {
             L.selection
               .rect(loc.x * TILE - 1, loc.y * TILE - 1, loc.width * TILE + 2, loc.height * TILE + 2)
@@ -275,9 +306,9 @@ export function TownCanvas(props: Props) {
     const L = layers.current;
     if (!L) return;
     const byLoc = new Map<string, string[]>();
-    const locations = new Map<string, Location>(world.locations.map((l) => [l.id, l]));
+    const locById = new Map<string, Location>(locations.map((l) => [l.id, l]));
     for (const c of citizens) {
-      if (c.alive && c.location_id && locations.get(c.location_id)?.is_building) {
+      if (c.alive && c.location_id && locById.get(c.location_id)?.is_building) {
         const list = byLoc.get(c.location_id) ?? [];
         list.push(c.id);
         byLoc.set(c.location_id, list);
@@ -286,7 +317,7 @@ export function TownCanvas(props: Props) {
     for (const list of byLoc.values()) list.sort();
 
     const target = (c: CitizenView): [number, number] => {
-      const loc = c.location_id ? locations.get(c.location_id) : undefined;
+      const loc = c.location_id ? locById.get(c.location_id) : undefined;
       if (loc?.is_building) {
         const list = byLoc.get(loc.id) ?? [];
         const i = list.indexOf(c.id);
@@ -344,7 +375,7 @@ export function TownCanvas(props: Props) {
       s.last = c;
 
       s.root.visible = c.alive;
-      const inside = c.location_id ? locations.get(c.location_id)?.is_building : false;
+      const inside = c.location_id ? locById.get(c.location_id)?.is_building : false;
       s.root.alpha = inside ? 0.6 : 1;
       // Children are drawn smaller, by life stage.
       const stage = identities.get(c.id)?.life_stage ?? "adult";
@@ -376,7 +407,7 @@ export function TownCanvas(props: Props) {
         sprites.current.delete(id);
       }
     }
-  }, [citizens, identities, summary, tickArrivedAt, overlay, showLabels, world, ready]);
+  }, [citizens, identities, summary, tickArrivedAt, overlay, showLabels, world, locations, ready]);
 
   return <div ref={host} className="absolute inset-0 touch-none select-none" />;
 }

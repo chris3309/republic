@@ -188,9 +188,195 @@ class DemographicsConfig(BaseModel):
     trait_noise_sd: float = 0.12
 
 
+class BusinessesConfig(BaseModel):
+    """Citizen-founded businesses. Documented in SIMULATION_RULES.md §9.
+
+    `enabled = False` turns founding, owner decisions and bankruptcy off; the
+    run is then identical to the engine without them.
+    """
+
+    enabled: bool = True
+    # Start-up capital the founder moves from their savings into the
+    # business's account, by kind of business.
+    capital_grocery: int = Field(default=1200, ge=0)
+    capital_farm: int = Field(default=1200, ge=0)
+    capital_workshop: int = Field(default=900, ge=0)
+    # Building on an empty lot uses raw materials bought from a workshop
+    # (and consumed). Vacant premises need none.
+    construction_raw_materials: int = Field(default=20, ge=0)
+    # Founders keep at least this many days of food money after paying.
+    founder_reserve_days: float = Field(default=7.0, ge=0.0)
+    # Daily venture decision: P(yes) = sigmoid(sum of factors / temperature).
+    venture_baseline: float = -1.9
+    venture_temperature: float = Field(default=0.25, gt=0.0)
+    # A founded business's staff limit (including the owner).
+    max_employees: int = Field(default=4, ge=1)
+    # 0 = no limit beyond the number of free sites.
+    max_owned_businesses: int = Field(default=0, ge=0)
+    # Owner pricing: base retail markup scaled by greed, and the softmax
+    # temperature of the daily pricing choice.
+    owner_markup_greed: float = 0.5
+    pricing_temperature: float = Field(default=0.15, gt=0.0)
+    # Owner draws: once cash covers `draw_reserve_days` of payroll and
+    # restocking, the owner takes `draw_share_base + draw_share_greed * greed`
+    # of the excess.
+    draw_reserve_days: float = Field(default=6.0, ge=0.0)
+    draw_share_base: float = Field(default=0.15, ge=0.0, le=1.0)
+    draw_share_greed: float = Field(default=0.35, ge=0.0, le=1.0)
+    # Owners may put their own savings in when the business cannot cover a
+    # day of payroll (willingness depends on loyalty, risk tolerance, greed).
+    owner_injections: bool = True
+    # Bankruptcy: an owned business that is insolvent (unpaid wages, or cash
+    # below a day of payroll while losing money) on this many consecutive
+    # days is wound down. New businesses get a grace period.
+    bankruptcy_after_days: int = Field(default=3, ge=1)
+    grace_days: int = Field(default=2, ge=0)
+    # Whether the town's founding businesses (no owner) can go bankrupt too.
+    founding_businesses_can_fail: bool = False
+    # Stock sold off in a wind-down fetches this share of the buyer's
+    # reference price; what nobody buys goes to the owner.
+    liquidation_price_factor: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+class HousingConfig(BaseModel):
+    """Home ownership, rent, sales and evictions. Documented in SIMULATION_RULES.md §10.
+
+    `enabled = False` turns the housing market off; runs are then identical to
+    the engine without it (houses have no owners, nobody pays rent).
+    Money amounts are credits; rents are per house per simulated day.
+    """
+
+    enabled: bool = True
+    # Empty houses built at the start, as a share of the houses the founders
+    # need (rounded up). They give the market room to move.
+    vacant_house_share: float = Field(default=0.25, ge=0.0, le=2.0)
+    # Share of occupied houses owned by someone who lives there; the rest
+    # belong to a landlord among the founders, drawn by wealth.
+    owner_occupier_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    initial_rent_per_day: int = Field(default=30, ge=0)
+    min_rent_per_day: int = Field(default=5, ge=0)
+    initial_house_price: int = Field(default=2400, ge=1)
+    min_house_price: int = Field(default=600, ge=1)
+    # Rent falls by this share each day a house stands empty for rent, and
+    # rises by it when more people looked for a place yesterday than there
+    # were empty houses.
+    rent_adjust_rate: float = Field(default=0.05, ge=0.0, le=0.5)
+    # Asking prices fall by this share each day a house is unsold.
+    price_adjust_rate: float = Field(default=0.03, ge=0.0, le=0.5)
+    # Rent is paid every `rent_period_days`, the first period on moving in.
+    rent_period_days: int = Field(default=7, ge=1, le=60)
+    # Tenants keep this many days of food money before paying rent.
+    rent_food_reserve_days: float = Field(default=2.0, ge=0.0)
+    # Buyers keep this many days of food money after paying for a house.
+    purchase_reserve_days: float = Field(default=5.0, ge=0.0)
+    # After this many short payments in a row the landlord may evict.
+    missed_payments_before_eviction: int = Field(default=2, ge=1)
+    # Initial value of the runtime rules (HousingRules): None = no cap.
+    rent_cap_per_day: int | None = Field(default=None, ge=0)
+    evictions: bool = True
+    # A landlord lists an empty house for sale after this many days unlet.
+    vacant_days_before_sale: int = Field(default=14, ge=1)
+    # After this many days empty, a landlord lets a house without the first
+    # period's rent upfront (it is then due one period after moving in).
+    upfront_waived_after_days: int = Field(default=7, ge=0)
+    # Sleeping rough (no house): energy recovers at this fraction of the
+    # normal rate and health falls by this much per tick asleep.
+    rough_sleep_energy_factor: float = Field(default=0.7, ge=0.0, le=1.0)
+    rough_sleep_health_loss: float = Field(default=0.03, ge=0.0)
+
+
+class RulerMode(StrEnum):
+    NONE = "none"
+    # The adult with the highest mean of wisdom (openness, conscientiousness,
+    # curiosity) and benevolence (empathy, honesty, agreeableness).
+    PHILOSOPHER_KING = "philosopher_king"
+    # The founding citizen at `ruler_index` (in generation order).
+    CITIZEN = "citizen"
+
+
+class InstitutionsConfig(BaseModel):
+    """Councils founded by citizens. Documented in SIMULATION_RULES.md §9.
+
+    `enabled = False` removes the whole system (no civic views, candidates or
+    draws): runs are then identical to the engine without it.
+    `founding_allowed = False` keeps every other rule but nobody can found a
+    council (a world where no government can form). A `ruler` installs a
+    council with one ruler deciding by decree at the start (experiments).
+    """
+
+    enabled: bool = True
+    founding_allowed: bool = True
+    ruler: RulerMode = RulerMode.NONE
+    ruler_index: int = 0
+    # A founding drive needs max(min_founders, ceil(founders_share x adults))
+    # signatures within drive_days, or it lapses.
+    min_founders: int = Field(default=3, ge=1)
+    founders_share: float = Field(default=0.1, ge=0.0, le=1.0)
+    drive_days: float = Field(default=3.0, gt=0.0)
+    # Days a citizen waits after organising a drive before organising another.
+    organise_cooldown_days: int = 4
+    # Daily civic view: P(supports) = sigmoid(sum of factors / temperature).
+    view_temperature: float = Field(default=0.25, gt=0.0)
+    # Members whose support probability falls below this leave.
+    leave_below: float = Field(default=0.15, ge=0.0, le=1.0)
+    # Meetings: daily at the institution's place, at this minute of the day.
+    meeting_minute: int = Field(default=18 * 60, ge=0, lt=24 * 60)
+    # Members may set out this many minutes before the meeting.
+    meeting_call_minutes: int = 120
+    # At least max(2, ceil(quorum_share x members)) members must attend.
+    quorum_share: float = Field(default=0.3, ge=0.0, le=1.0)
+    # A proposal passes with more than this share of the votes cast.
+    pass_share: float = Field(default=0.5, ge=0.0, lt=1.0)
+    proposals_per_meeting: int = Field(default=1, ge=0, le=5)
+    # A member tables a proposal only if their support for it exceeds this.
+    propose_threshold: float = 0.2
+    # Noise on each vote (standard deviation, in support units).
+    vote_noise: float = Field(default=0.12, ge=0.0)
+    # Supports this close to zero abstain.
+    abstain_band: float = Field(default=0.03, ge=0.0)
+    # Days a law stays in force before anyone may propose to change or repeal it.
+    revisit_days: int = Field(default=5, ge=0)
+    # Days between leadership elections (majority procedure).
+    term_days: int = Field(default=10, ge=1)
+    # Law types that may be proposed (see institutions/rules.py).
+    rule_types: list[str] = [
+        "food_tax",
+        "income_tax",
+        "price_cap",
+        "minimum_wage",
+        "poor_relief",
+        "food_aid",
+    ]
+
+
+GOVERNMENTS: tuple[str, ...] = ("free", "forbidden", "off", "philosopher_king", "ruler")
+
+
+def government_preset(name: str) -> InstitutionsConfig:
+    """Named starting conditions for government (CLI `--government`, API `government`).
+
+    - free: no government at the start; citizens may found a council (default).
+    - forbidden: nobody can found one (every other rule unchanged).
+    - off: the institutions system is removed entirely.
+    - philosopher_king: the wisest, most benevolent adult rules by decree.
+    - ruler: the first founding citizen rules by decree.
+    """
+    if name == "free":
+        return InstitutionsConfig()
+    if name == "forbidden":
+        return InstitutionsConfig(founding_allowed=False)
+    if name == "off":
+        return InstitutionsConfig(enabled=False)
+    if name == "philosopher_king":
+        return InstitutionsConfig(ruler=RulerMode.PHILOSOPHER_KING)
+    if name == "ruler":
+        return InstitutionsConfig(ruler=RulerMode.CITIZEN, ruler_index=0)
+    raise ValueError(f"unknown government preset {name!r}; choose from {', '.join(GOVERNMENTS)}")
+
+
 class AgreementsConfig(BaseModel):
     """Promises, deals and appointments made in conversation (agreements/).
-    Documented in SIMULATION_RULES.md §9. `enabled = False` turns the whole
+    Documented in SIMULATION_RULES.md §12. `enabled = False` turns the whole
     section off; runs are then identical to the engine without it."""
 
     enabled: bool = True
@@ -248,6 +434,9 @@ class SimulationConfig(BaseModel):
     cognition: CognitionConfig = CognitionConfig()
     world: WorldConfig = WorldConfig()
     demographics: DemographicsConfig = DemographicsConfig()
+    businesses: BusinessesConfig = BusinessesConfig()
+    housing: HousingConfig = HousingConfig()
+    institutions: InstitutionsConfig = InstitutionsConfig()
     agreements: AgreementsConfig = AgreementsConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0

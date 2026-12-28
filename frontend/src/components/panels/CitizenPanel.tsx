@@ -7,11 +7,15 @@ import { Meter, Trait } from "@/components/ui/meter";
 import { api } from "@/lib/api";
 import type {
   AgreementView,
+  BusinessRef,
   CitizenDetail,
+  CivicView,
   DecisionRecord,
   FamilyView,
+  HousingView,
   PersonRef,
   PromiseRecord,
+  VentureView,
 } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
 
@@ -119,6 +123,196 @@ function Family({ f }: { f: FamilyView }) {
             </div>
             <div className="mt-0.5 flex flex-wrap gap-1">
               {Object.entries(plan.factors)
+                .filter(([, v]) => Math.abs(v) >= 0.01)
+                .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+                .map(([k, v]) => (
+                  <span key={k} className={`text-[10px] ${v >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+                    {humanize(k)} {v >= 0 ? "+" : ""}
+                    {v.toFixed(2)}
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function FactorList({ factors }: { factors: Record<string, number> }) {
+  return (
+    <div className="mt-0.5 flex flex-wrap gap-1">
+      {Object.entries(factors)
+        .filter(([, v]) => Math.abs(v) >= 0.01)
+        .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+        .map(([k, v]) => (
+          <span key={k} className={`text-[10px] ${v >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
+            {humanize(k)} {v >= 0 ? "+" : ""}
+            {v.toFixed(2)}
+          </span>
+        ))}
+    </div>
+  );
+}
+
+function Civic({ civic, roles }: { civic: CivicView | null; roles: string[] }) {
+  if (!civic && roles.length === 0) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Civic life</CardTitle>
+        {civic && (
+          <span className="text-[10px] text-stone-500">
+            day {civic.day + 1}: {civic.supports ? "wants a council" : "not interested"} (p{" "}
+            {civic.probability.toFixed(2)})
+          </span>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        {roles.map((r) => (
+          <div key={r} className="text-orange-200">
+            {r}
+          </div>
+        ))}
+        {civic && <FactorList factors={civic.factors} />}
+        {civic && civic.recent_votes.length > 0 && (
+          <div className="space-y-1 pt-1">
+            {[...civic.recent_votes].reverse().map((v, i) => (
+              <div key={i} className="rounded border border-stone-800 p-1.5">
+                <div className="text-stone-300">
+                  {v.title}:{" "}
+                  <span className={v.vote === "no" ? "text-rose-300" : "text-emerald-300"}>
+                    {["yes", "no", "abstain", "decree"].includes(v.vote) ? v.vote : "voted"}
+                  </span>{" "}
+                  <span className="text-stone-500">(support {v.support.toFixed(2)})</span>
+                </div>
+                <FactorList factors={v.factors} />
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+const TENURE_LABELS: Record<string, string> = {
+  owner: "Owns their home",
+  tenant: "Rents",
+  household: "Lives with family or a partner",
+  homeless: "Sleeps rough",
+};
+
+function Housing({ h }: { h: HousingView }) {
+  if (h.tenure === null) return null;
+  const plan = h.plan;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Housing</CardTitle>
+        <span className={`text-[10px] ${h.tenure === "homeless" ? "text-rose-300" : "text-stone-500"}`}>
+          {TENURE_LABELS[h.tenure]}
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        <div className="text-stone-400">
+          Home: <span className="text-stone-200">{h.home_name}</span>
+        </div>
+        {h.landlord && (
+          <div className="text-stone-400">
+            Rent: <span className="tabular-nums text-stone-200">{h.house_rent_per_day} cr / day</span> to{" "}
+            <Person p={h.landlord} />
+            <span className="text-stone-500"> · their share {h.rent_share_per_day} cr / day</span>
+            {h.next_rent_day !== null && <span className="text-stone-500"> · due day {h.next_rent_day + 1}</span>}
+          </div>
+        )}
+        {h.arrears > 0 && (
+          <div className="text-rose-300">
+            Owes {credits(h.arrears)} in rent ({h.missed_payments} short payment{h.missed_payments === 1 ? "" : "s"})
+          </div>
+        )}
+        {h.owned.length > 0 && (
+          <div className="space-y-0.5">
+            <div className="text-stone-400">Owns:</div>
+            {h.owned.map((p) => (
+              <div key={p.house_id} className="flex justify-between pl-2 text-stone-300">
+                <span>{p.name}</span>
+                <span className="text-stone-500">
+                  {p.owner_lives_here
+                    ? "lives here"
+                    : p.rented
+                      ? `let at ${p.rent_per_day} cr / day`
+                      : p.vacant
+                        ? `empty, asking ${p.asking_rent_per_day} cr / day`
+                        : "occupied, no lease"}
+                  {p.for_sale && ` · for sale at ${credits(p.asking_price)}`}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {plan && (plan.move_probability > 0 || plan.invest_probability > 0) && (
+          <div className="rounded border border-stone-800 p-1.5">
+            {plan.move_probability > 0 && (
+              <>
+                <div className="text-stone-300">
+                  Day {plan.day + 1}: {plan.wants_move ? "looked for a new place" : "stayed put"}{" "}
+                  <span className="text-stone-500">(p {plan.move_probability.toFixed(2)})</span>
+                  {plan.outcome && <span className="text-amber-100"> · {plan.outcome}</span>}
+                </div>
+                <FactorList factors={plan.move_factors} />
+              </>
+            )}
+            {plan.invest_probability > 0 && (
+              <>
+                <div className="mt-1 text-stone-300">
+                  {plan.wants_investment ? "Decided to buy a house to let" : "Considered buying a house to let"}{" "}
+                  <span className="text-stone-500">(p {plan.invest_probability.toFixed(2)})</span>
+                </div>
+                <FactorList factors={plan.invest_factors} />
+              </>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Enterprise({ owns, venture }: { owns: BusinessRef[]; venture: VentureView | null }) {
+  if (owns.length === 0 && !venture) return null;
+  const d = venture?.decision;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Enterprise</CardTitle>
+        {venture && venture.ventures_failed > 0 && (
+          <span className="text-[10px] text-rose-300">
+            {venture.ventures_failed} failed venture{venture.ventures_failed === 1 ? "" : "s"}
+          </span>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        {owns.map((b) => (
+          <div key={b.id} className="text-stone-400">
+            {b.owner ? (b.open ? "Owns " : "Owned ") : "Founded "}
+            <span className={b.open ? "text-stone-200" : "text-stone-500"}>{b.name}</span>
+            {!b.open && " (closed)"}
+          </div>
+        ))}
+        {venture?.plan && (
+          <div className="text-amber-100">Plans to open a {humanize(venture.plan.business_kind)} today</div>
+        )}
+        {d && (
+          <div className="rounded border border-stone-800 p-1.5">
+            <div className="text-stone-300">
+              Day {d.day + 1}: {d.wants_venture ? "decided to start" : "did not start"} a {humanize(d.business_kind)}{" "}
+              <span className="text-stone-500">
+                (p {d.probability.toFixed(2)}, needs {d.funds_needed.toLocaleString()} cr)
+              </span>
+            </div>
+            <div className="mt-0.5 flex flex-wrap gap-1">
+              {Object.entries(d.factors)
                 .filter(([, v]) => Math.abs(v) >= 0.01)
                 .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
                 .map(([k, v]) => (
@@ -250,6 +444,9 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
       </Card>
 
       <Family f={d.family} />
+      <Enterprise owns={d.owns} venture={d.venture} />
+      {d.housing && <Housing h={d.housing} />}
+      <Civic civic={d.civic} roles={d.roles} />
 
       <Promises agreements={d.agreements} record={d.promises} />
 

@@ -65,7 +65,20 @@ from republic.memory.store import believe, remember
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
 
-SHAREABLE_PREFIXES = ("price:food:", "opening:", "wage:", "stock:food:", "wild_food:")
+SHAREABLE_PREFIXES = (
+    "price:food:",
+    "opening:",
+    "wage:",
+    "stock:food:",
+    "wild_food:",
+    "rent:",  # housing listings (only exist with the housing market on)
+    "sale:",
+    "free:",
+    # Civic news: founding drives, councils and laws (institutions/civics.py).
+    "drive:",
+    "council:",
+    "law:",
+)
 MAX_FACT_MOVES = 3
 MAX_OPINION_MOVES = 2
 HUNGRY = 60.0

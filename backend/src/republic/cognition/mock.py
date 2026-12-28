@@ -57,6 +57,9 @@ class MockCognitionProvider:
             if forage is not None:
                 return forage, "I will look for food in the woods."
         elif request.trigger == "long_unemployed":
+            venture = first("found_business")
+            if venture is not None and p.get("ambition", 0.5) >= 0.55:
+                return venture, "Nobody is hiring me, but I have savings and a plan of my own."
             job = first("seek_job")
             if job is not None:
                 return job, "There is an opening I know about. I should apply."

@@ -10,15 +10,14 @@ import re
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
-from republic.agents.utility import Scored
+from republic.agents.utility import Scored, believed_food_price
 from republic.cognition.provider import (
     AllowedAction,
     CitizenContext,
     CognitionRequest,
     KnownPerson,
 )
-from republic.economy.business import BusinessKind
-from republic.memory.store import belief_int, retrieve
+from republic.memory.store import retrieve
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -32,8 +31,7 @@ def check_trigger(sim: Simulation, c: Citizen) -> str | None:
     if not cfg.enabled or c.cognition_calls_today >= cfg.per_agent_daily_budget:
         return None
     day = sim.clock.day
-    grocery = sim.first_business(BusinessKind.GROCERY)
-    price = belief_int(c, f"price:food:{grocery.id}", grocery.price)
+    price = believed_food_price(sim, c)
     minute = sim.clock.minute_of_day
     trigger: str | None = None
     if c.food == 0 and c.balance < price and c.needs.hunger >= 55:
@@ -71,6 +69,10 @@ def describe(sc: Scored, sim: Simulation) -> str:
         "forage": "Forage for wild food in the woods",
         "quit_job": "Quit your job",
         "wander": f"Take a walk to {where}",
+        "found_business": f"Go to {where} and start your own business there",
+        "found_institution": "Gather signatures in the town square to found a town council",
+        "join_institution": f"Sign up for the town council at {where}",
+        "attend_meeting": f"Attend the town council meeting at {where}",
     }
     return labels.get(sc.kind.value, sc.kind.value)
 
@@ -118,7 +120,13 @@ def citizen_context(sim: Simulation, c: Citizen, tags: list[str]) -> CitizenCont
     return CitizenContext(
         name=c.name,
         age=c.age,
-        occupation=employer.name if employer else "unemployed",
+        occupation=(
+            f"owner of {employer.name}"
+            if employer is not None and employer.owner_id == c.id
+            else employer.name
+            if employer
+            else "unemployed"
+        ),
         personality=c.personality.model_dump(),
         needs={k: round(v, 1) for k, v in c.needs.model_dump().items()},
         emotion={k: round(v, 2) for k, v in c.emotion.model_dump().items()},

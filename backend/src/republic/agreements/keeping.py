@@ -18,7 +18,7 @@ Agreements are formed by `make_agreement` (conversations call it through
    they remember it, and they come to believe something about the debtor's
    word (`word:<id>`) that they can pass on in conversation.
 
-Formulas are in docs/SIMULATION_RULES.md §9; keep the two in sync.
+Formulas are in docs/SIMULATION_RULES.md §12; keep the two in sync.
 """
 
 from __future__ import annotations
@@ -34,10 +34,9 @@ from republic.agreements.models import (
     TermKind,
     TermStatus,
 )
-from republic.economy.business import BusinessKind
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
-from republic.memory.store import belief_int, believe, remember
+from republic.memory.store import believe, remember
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -60,8 +59,10 @@ def is_immune(sim: Simulation, citizen_id: str) -> bool:
 
 
 def believed_food_price(sim: Simulation, c: Citizen) -> int:
-    grocery = sim.first_business(BusinessKind.GROCERY)
-    return max(1, belief_int(c, f"price:food:{grocery.id}", grocery.price))
+    """The cheapest food price the citizen believes they can get."""
+    from republic.agents.utility import believed_food_price as cheapest  # avoid an import cycle
+
+    return max(1, cheapest(sim, c))
 
 
 def handover_window(sim: Simulation) -> tuple[int, int]:

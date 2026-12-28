@@ -21,14 +21,18 @@ Generated from the seed (`world/generation.py`):
 
 - A grid of road blocks. The central block is the **town square** (with the
   notice board), beside it the **grocery** and the **park**. A block on the west
-  edge holds the **workshop**. Other blocks hold four 3×3 **houses** each, or
-  stay **empty land**.
+  edge holds the **workshop**. Other blocks hold four 3×3 **houses** each.
+  House lots left over (in the last housing block and the unused blocks) are
+  **empty lots**: building land where a citizen can found a business (§11).
+  Lots are placed without random draws, so the rest of the town is the same
+  with or without them.
 - West of town: **the Old Wood** (woodland, trees, a pond): wild food and
   timber. East of town: **farm fields** with the **barn** on the east road.
-- Houses: `ceil(population / 3)`; each holds up to 3 residents. Housemates who
-  share a surname are family. House capacity counts adults only: children born
-  into a house live there even when it is full (there is no housing market
-  yet), which makes the house count as crowded (§8).
+- Houses: `ceil(population / 3)` for the founders, plus
+  `ceil(that × 0.25)` empty houses when the housing market is on (§10).
+  Each holds up to 3 adults. Housemates who share a surname are family.
+  House capacity counts adults only: children born into a house live there
+  even when it is full, which makes the house count as crowded (§8).
 
 Movement:
 
@@ -110,6 +114,9 @@ Per tick:
   grievance memory. Payment order follows the tick's priority permutation.
 - The grocery is **open** only while one of its employees is on the premises
   during shift hours.
+- There can be several businesses of each kind once citizens found their own
+  (§11). Everything below applies to each of them; "the farm price" means the
+  cheapest open farm's price, and so on.
 
 Daily at 06:00, in this order:
 
@@ -126,9 +133,10 @@ Daily at 06:00, in this order:
    - Grocery: cost-plus. It moves towards wholesale × (1 + 0.6 markup), +0.3
      when shelves are short and −0.25 when they overflow, never below 1.1 ×
      wholesale.
-5. Wholesale restocking (between businesses, no travel needed): the farm buys
-   raw materials for two days of expected production; the grocery buys food up
-   to 1.25 × its target. Buyers keep one day of payroll in reserve.
+5. Wholesale restocking (between businesses, no travel needed): each farm buys
+   raw materials for two days of expected production, then each grocery buys
+   food up to 1.25 × its target, each from the cheapest seller that has stock
+   (then the next cheapest). Buyers keep one day of payroll in reserve.
 6. Wages: cut 5% when cash covers less than 2 days of payroll; raised 5% when
    it covers more than 10 days and yesterday's revenue exceeded wages plus
    purchases.
@@ -138,14 +146,24 @@ Daily at 06:00, in this order:
    and (producers) output is below demand or stock is low, or (grocery) sales
    need more staff. A business with no staff and 3 days of one wage always
    opens one position.
-8. The notice board in the square is rewritten with every business's openings,
-   wage and the grocery's food price.
+8. The notice board in the square is rewritten with every open business's
+   openings and wage, every grocery's food price, and the businesses that
+   closed in the last three days.
+
+A council's price cap and minimum wage (§9) apply to every price and wage
+rule above, and to the owners' own pricing in §11 (`market.clamp_price` and
+`market.wage_floor` are the one place both pass through).
 
 Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
 (30 per citizen) regrows 3 per citizen.
 
 ### Citizens in the market
 
+- Choosing a shop: citizens consider every grocery they know of (the town's
+  founding grocery is known to all; others are learned from the notice board,
+  conversation or walking in) and do not believe has closed down. With more
+  than one, a dearer shop scores `−1.2 × (price ÷ cheapest believed price − 1)`
+  (DECISION_ENGINE.md §3); travel and opening hours count as usual.
 - Buying food: at the open grocery, a citizen buys up to the quantity they
   planned (2 + 4 × conscientiousness), limited by stock and by what they can
   afford at the current price, which may differ from what they believed.
@@ -181,7 +199,7 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
   food, once), offer one portion of food (to someone who asked them, if they
   have ≥ 1, or to someone visibly starving, hunger ≥ 80, if they have ≥ 2),
   propose a deal, promise or meeting, answer one (accept or decline), say
-  how someone absent kept or broke their word (all three in §9), or leave
+  how someone absent kept or broke their word (all three in §12), or leave
   (from the second line). Each line also has an addressee (one
   person or everyone), a tone and text.
 - **Who writes the lines.** The rule-based speaker (default) picks the move
@@ -261,7 +279,33 @@ knowing before reading results:
   citizens for 270 days with 9 births and 6 children coming of age, until the
   businesses lost their last workers and starvation returned.
 
-- Promises and deals (§9) are made several times a day. In the 100-citizen
+- With citizen-run businesses, the council and housing all on (seed 7, 40
+  citizens), 25 businesses were founded and 14 closed in 60 days, food stayed
+  cheap (15–24 credits) and 32 citizens were alive at day 60, against 5 with
+  businesses switched off (where most starved around day 30). The figures
+  below were measured before the council and housing existed.
+- With citizen-run businesses (§11, on by default) the richer founders open
+  shops and market gardens within days, so food becomes cheaper and more
+  shops compete. In the 40-citizen town (seed 7) 9 businesses were founded
+  in 180 days and 3 failed; 29 citizens were alive at day 180 against 15
+  without businesses. Owners pull ahead: their mean savings were about twice
+  other adults' by day 60, and in seed 3 owners ended with nearly all the
+  money (other adults about 100 credits each, Gini 0.82) and the town ended
+  smaller (12 against 16). In 100-citizen towns (60 days) the result was 58
+  against 49 alive (seed 7) and 54 against 54 (seed 11).
+- Competition drives prices down towards cost, and cost falls with it because
+  short-funded businesses cut wages: over long runs the retail food price
+  sinks to a few credits. Founding businesses are exempt from bankruptcy and
+  can sit with no staff and no cash once rivals take their customers.
+- With the housing market on (§10), the 360-day run of 40 citizens (seed 7)
+  follows the same starvation-driven decline (20 starved, 7 alive at the end,
+  against 19 and 11 without it). Along the way 23 households were evicted,
+  17 people slept rough for a while, 33 houses changed hands and 77 leases
+  were signed; by day 210 nobody was renting any more, because the surviving
+  citizens owned, inherited or claimed the houses they lived in. In the
+  100-citizen benchmark rents moved little (30 to 32 a day) and the market
+  had no empty house left by day 30.
+- Promises and deals (§12) are made several times a day. In the 100-citizen
   benchmark (seed 7, 30 days) citizens made 546 agreements, mostly meetings,
   food trades and food on credit; 63% of the promises falling due were kept.
   Credit is the weak spot: with most of the town unemployed, borrowers
@@ -273,7 +317,7 @@ knowing before reading results:
   without agreements (21.1 against 20.0 on average): deals move food to the
   hungry, and a request to sell can be answered with a gift.
 
-Future systems (taxation, more goods, housing costs, charity institutions,
+Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
 
 ## 8. Life course and families
@@ -321,11 +365,14 @@ engine without it. Draws use the `demographics` RNG stream.
   proposer passes the same thresholds; otherwise they decline, and the
   proposer's attachment drops by 0.15 and affinity by 0.05.
 - **Moving in**: a new couple moves into whichever of their two houses has
-  more room for another adult (the mover's own minor children come along).
+  more room for another adult (the mover's own minor children come along);
+  with the housing market on, a house one of them owns comes first, and
+  nobody moves in with a partner who sleeps rough.
   If neither has room they live apart and try again each day.
 - **Separation**: a partnership ends when either side's attachment falls below
-  0.1 or their affinity below −0.1. Former partners keep their homes (there is
-  no housing market to move out into). A partner's death ends it too.
+  0.1 or their affinity below −0.1. Former partners keep their homes; with
+  the housing market on (§10), a former partner living in the same house wants
+  to move out. A partner's death ends it too.
 - Housemates at home and awake (idle, resting or eating) talk with chance
   `0.05 × (0.5 + extraversion)` per tick, using the usual conversation rules.
 
@@ -368,7 +415,415 @@ engine without it. Draws use the `demographics` RNG stream.
 `households`, `mean_household_size`, `deaths_old_age` (old age and natural
 causes) and `deaths_starvation`. `unemployment_rate` counts adults only.
 
-## 9. Promises, deals and appointments
+## 9. Institutions and government
+
+All numbers are fields of `InstitutionsConfig` (`config.institutions`), except
+the law formulas (`institutions/rules.py`). Code: `institutions/civics.py`.
+Draws use the `civics` RNG stream.
+
+Nothing creates a government by itself. The town starts with none; the
+engine only offers citizens civic actions and enforces what they decide.
+
+- `enabled = False` removes the system: no civic views, candidates or draws.
+- `founding_allowed = False` keeps everything else but nobody can found a
+  council. Because civic draws have their own stream, such a run is identical
+  to one with the system switched off (tested).
+- `ruler` = `philosopher_king` or `citizen` installs a council at the start
+  that decides by decree (experiments, see below).
+- Presets: `--government free|forbidden|off|philosopher_king|ruler` on the
+  CLI, `"government"` in `POST /api/simulations`.
+
+### Civic views (daily, 06:00)
+
+Every adult decides whether they want a council:
+`P(supports) = sigmoid(Σ factors / 0.25)`, drawn daily and stored with its
+factors as the citizen's `civic` view.
+
+| Factor | Value |
+|---|---|
+| baseline | −0.7 |
+| grievance | 0.9 × g, where g = 0.4 × money need + 0.3 × max(0, (hunger − 40) / 60) + 0.2 if unemployed a day or more + 0.1 × min(1, unpaid ticks / 16) |
+| status | 0.3 × status desire |
+| civic duty | 0.2 × conscientiousness |
+| sociability | 0.12 × extraversion |
+| compassion | 0.15 × empathy |
+| distrust | −0.3 × (1 − agreeableness) |
+| self-interest | −0.45 × greed × (1 − money need) |
+| approval (council exists) | 0.2 × r, where r = Σ over the laws they *believe* are in force of their support for that law (each clipped to ±1) |
+| stake (council exists) | 0.5 × min(1, \|r\|): anyone the laws touch, for good or ill, wants a say |
+| friends inside | 0.3 × share of their friends, family and partner who are members |
+| member / leader | +0.1 / +0.4 |
+
+Members whose probability falls below `leave_below` (0.15) leave.
+
+### Founding
+
+- An adult who supports a council today, when the town has none and no drive
+  is open, may choose (Tier 2) to go to the town square between 08:00 and
+  19:00 and start a **founding drive**: conviction `1.2 × (p − 0.5)`,
+  initiative `0.4 × mean(ambition, status desire, extraversion)`, effort
+  `−0.55`, plus travel. One drive per citizen every 4 days
+  (`organise_cooldown_days`).
+- The drive needs `max(3, ceil(0.1 × adults))` signatures within 3 days
+  (`min_founders`, `founders_share`, `drive_days`), or it lapses. It is posted
+  on the notice board, seen by anyone at the square and passed on in
+  conversation like other facts (beliefs `drive:<id>`).
+- Supporters who know of the drive may go and sign: conviction
+  `1.0 × (p − 0.4)`, liking for the organiser `0.35 × affinity`, effort
+  `−0.35`. Two citizens trying to found one in the same tick: the first in
+  the tick's priority order starts the drive, the second signs it.
+- At the last signature the council is founded with the signers as members;
+  the founders remember it.
+- Once there is a council, supporters who know of it may join at the square
+  (conviction `0.9 × (p − 0.45)`, friends inside, effort `−0.4`). One council
+  per town; minors can neither sign nor join.
+
+### Meetings
+
+- Daily at 18:00 (`meeting_minute`) at the square. From two hours before,
+  members may choose to attend: duty `0.25 + 0.35 × conscientiousness`,
+  grievance `0.4 × g`, stake `0.6 ×` their stake factor, status `0.25 ×
+  status desire`, leader `0.35`, election due `0.2 × ambition`, fatigue
+  `−0.6 (1 − e)²`, hunger `−0.7 h²`, effort `−0.25`, plus travel. Members
+  present and awake at 18:00 attend; nobody else counts.
+- Quorum: `max(2, ceil(0.3 × members))` (`quorum_share`). Without it the
+  meeting fails.
+- **Elections** when there is no leader or the term (10 days, `term_days`)
+  is over. Candidates: attendees with `0.5 × ambition + 0.5 × status desire +
+  0.15 × extraversion ≥ 0.55`, and the incumbent; if nobody stands, the most
+  willing attendee. Each attendee votes for the candidate with the highest
+  `affinity + 0.5 × (trust − 0.5) + 0.3 × familiarity` (`0.3 + 0.4 × status
+  desire` for themselves, `+0.1 × loyalty` for the incumbent) plus noise
+  N(0, 0.12). Most votes wins; ties go to the earlier attendee in the tick's
+  priority order.
+- **Agenda**: each attendee finds the option they support most (every law
+  type, each with the variants they would propose from their own beliefs, a
+  change to a law in force, or its repeal; options rejected in the last 3
+  days and laws younger than 5 days, `revisit_days`, are left out). Those
+  whose best support exceeds 0.2 (`propose_threshold`) want to table it; one
+  is drawn, weighted by `support × (0.5 + 0.5 × extraversion + 0.5 ×
+  ambition)`, doubled for the leader. One proposal per meeting
+  (`proposals_per_meeting`).
+- **Votes**: each attendee's support for the proposal, `+0.2 × affinity to
+  the proposer`, plus noise N(0, 0.12): yes above 0.03, no below −0.03,
+  abstain between. The proposer votes yes. It passes with more than half the
+  votes cast (`pass_share`).
+- Laws that pass take effect at once; attendees learn the laws in force and
+  the treasury. Laws are posted on the notice board (`law:<council>:<type>`
+  beliefs) and spread in conversation; income-tax payers learn of the tax when
+  it is deducted. Citizens judge laws as they *believe* them to be.
+
+### Laws and how they are enforced
+
+A citizen's **support** for a law is the sum of named factors. A personal
+gain or loss of credits per day counts as
+`1.5 × (0.5 + money need) × credits / believed daily food cost`, so the same
+sum weighs more for the poor. All prices and wages are what the citizen
+believes.
+
+| Law | Proposed variants | Support factors | Enforcement |
+|---|---|---|---|
+| Food tax | 5, 10, 20% | own food bill (half the tax passed on in prices), solidarity, funds my aid | at 06:00 the grocery pays the rate × yesterday's revenue into the treasury (as much as it has) |
+| Income tax | 5, 10, 20% | own tax bill (rate × wage income), solidarity, funds my aid | at 06:00 every citizen pays the rate × yesterday's wage income (as much as they have) |
+| Price cap | 90% and 80% of the food price they believe | cheaper food (saving × meals a day), shortage risk (`−0.8 × prudence × cut − 0.5` once they have seen empty shelves), job risk for grocery staff, fairness | the grocery's daily price rule may not go above the cap; applied at once when passed |
+| Minimum wage | the best wage they know of + 1 or + 3 | own wage (employed: the raise × shift; unemployed: 0.2 × that if they know of an opening, else nothing), job risk (`−0.8`, unemployed `−1.6`, `−2.4` with no opening known, × prudence × relative raise), fairness | no business's daily wage rule may go below it; applied at once |
+| Poor relief | 1 or 2 days of food (3 meals) a day, for adults with under 3 days' worth | own relief, compassion, funding (doubted by the conscientious when no tax is known and the treasury is low), tax payer (greedy, not needy) | at 06:00 the treasury pays the amount to each eligible adult, poorest first, until it runs out |
+| Food aid | a meal a day for up to a sixth or a third of the town | own meals, compassion, funding, tax payer | at 06:00 the treasury buys food from the farm (or, if it has none, the grocery) and hands one meal to each citizen without food, hungriest first |
+
+With `prudence = 0.3 + 0.4 × conscientiousness + 0.3 × (1 − risk
+tolerance)`, `solidarity = (0.3 × empathy + 0.1 × agreeableness − 0.3 ×
+greed − 0.05) × rate / 10` (× 0.4 when no aid law is known) and `compassion
+= 0.35 × empathy + 0.1 × agreeableness − 0.15 × greed − 0.08`. "Funds my
+aid": citizens who expect aid from a law they believe in want the taxes that
+pay for it, `personal(0.4 × expected aid × min(1, rate / 10))`, halved when
+the treasury they know of could already pay a day of it.
+
+Taxes are collected before aid is paid. Every movement goes through the
+ledger with a named reason (`food_tax`, `income_tax`, `poor_relief`,
+`food_aid_purchase`, `food_aid`); the treasury is an ordinary account
+holder, included in every conservation check. The treasury starts empty: a
+council has only the money it raises.
+
+### Decree (config-assigned rulers)
+
+- `philosopher_king`: the adult with the highest mean of wisdom
+  (openness, conscientiousness, curiosity) and benevolence (empathy,
+  honesty, agreeableness); `citizen`: the founding citizen at `ruler_index`.
+- The ruler is the council's only member; it takes no members and holds no
+  elections. Each day at the meeting hour the ruler hears every adult's
+  support for each option and weighs it against their own:
+  `support = (1 − b) × own + b × mean(everyone else's)`, with `b` the ruler's
+  benevolence. Above the proposal threshold, the best option is decreed.
+- When the ruler dies the council switches to majority rule and opens to
+  members.
+
+### What emerges in the default world
+
+In the hungry, jobless default towns (half the adults unemployed by day 2),
+councils are usually founded within the first week; drives also lapse.
+Unemployed citizens have the most grievance and free evenings, so they
+dominate meetings. In the 40-citizen trial runs (seeds 7 and 42) their
+councils passed poor relief, income and food taxes, food aid and a price cap,
+tightened the cap until the grocery could not stock its shelves, repealed it
+once members had found the shelves empty, and voted down repeals of the
+income tax pushed by the few employed members; minimum wages were proposed
+and both passed and failed.
+
+In the 100-citizen 30-day benchmark (seed 7) the council and a philosopher
+king both lowered inequality (Gini 0.70 and 0.62 against 0.76 with no
+government) but left fewer people in work when the wild food ran out (5 and
+1 employed against 20). The README has the table. Nothing here is a target:
+these are results of the rules above and are worth reading before using
+councils in experiments.
+
+## 10. Housing
+
+All numbers are fields of `HousingConfig` (`config.housing`).
+`enabled = False` turns the market off; runs are then identical to the engine
+without it. Draws use the `housing` RNG stream. Code: `housing/`.
+
+### Ownership
+
+- Every house has one owner, recorded with its full title history
+  (founding, sale, inheritance). Houses are never created or destroyed, so
+  they are not ledger resources; every credit paid for a house still moves
+  through the ledger.
+- At the start, each occupied house is owned by its wealthiest adult
+  resident with chance `owner_occupier_share` = 0.5, otherwise by a landlord
+  among the other founders drawn in proportion to wealth. The empty houses go
+  to founders drawn the same way. Every house starts valued at
+  `initial_house_price` = 2,400 and asking `initial_rent_per_day` = 30.
+- **Tenure** follows from who lives where: an *owner* lives in a house they
+  own; *household* members live rent-free with an owner (or are minors);
+  *tenants* are the adults of a house whose owner lives elsewhere; people
+  with no house are *homeless* and sleep rough in the park.
+
+### Leases and rent
+
+- A house whose owner does not live there and that has adult residents has
+  one lease. The tenants are all its adults; the landlord is the owner, so a
+  lease passes with the house when it is sold or inherited. When the owner
+  moves out, the adults who stay become tenants; when the owner moves back
+  in, or the last adult leaves, the lease ends.
+- Rent falls due every `rent_period_days` = 7 (the founding leases' rent days
+  are spread over the first week). The tenants pay together: each pays an
+  equal share from money above `rent_food_reserve_days` = 2 days of their own
+  food costs, then whoever has money left covers the rest. Rent goes to the
+  owner (ledger reason `rent`), or to their estate if they have died.
+- What cannot be paid becomes **arrears** and a missed payment. Paying in
+  full clears both. After `missed_payments_before_eviction` = 2 short
+  payments in a row the landlord decides whether to evict, with chance
+  `0.35 + 0.5 × (1 − empathy) + 0.3 × greed − 0.4 × max(0, mean affinity to
+  the tenants)` (clamped 0.05–0.95; an estate always evicts). Evicted
+  households leave that day and their arrears are written off (debt is not
+  modelled yet). Each household first asks family: a relative whose house has
+  room takes them in with chance `0.35 + 0.45 × empathy + 0.35 × affinity −
+  0.25 × greed`; otherwise they sleep rough.
+- **Sleeping rough**: sleep recovers energy at `rough_sleep_energy_factor` =
+  0.7 of the normal rate and costs `rough_sleep_health_loss` = 0.03 health per
+  tick asleep.
+
+### The market, each day at 06:00
+
+After the economy's daily rules and the demographic ones, in this order:
+
+1. Rent that is due is paid or missed; evictions (above).
+2. **Landlords' rules.** An empty house's asking rent rises 5% when more
+   households looked for a place yesterday than there were empty houses, and
+   falls 5% a day once it has stood empty two days (never below
+   `min_rent_per_day` = 5). A house for sale loses 3% of its asking price each
+   day unsold (never below `min_house_price` = 600). An owner lists an empty
+   house for sale after `vacant_days_before_sale` = 14 days empty if short of
+   money (money need > 0.3), or after twice that anyway. An owner with money
+   need ≥ 0.8 sells a house they do not live in; one with money need ≥ 0.95,
+   no food and only their home sells their home and stays on as a tenant of
+   the buyer. An estate with no heirs sells its houses.
+3. **Households decide** whether to look for another place, and those who
+   look try to rent, buy or claim (DECISION_ENGINE.md §3, housing decisions).
+   Moving needs no travel. Renting needs the first period's rent upfront from
+   money above the food reserve, unless the house has stood empty for
+   `upfront_waived_after_days` = 7 days (the rent is then first due a period
+   after moving in); buying needs the price from money above
+   `purchase_reserve_days` = 5 days of food costs; claiming an abandoned house
+   (below) costs nothing. The whole household moves:
+   a cohabiting partner and their minor children, and any other minors who
+   would be left with no adult.
+4. Wealthy adults may buy a house to let (sitting tenants stay and rent from
+   the new owner).
+5. Every empty house (to let) and every house for sale is posted on the
+   notice board.
+
+### Information
+
+Listings are known only from the notice board (beliefs `rent:<house>`,
+`sale:<house>` and `free:<house>`), from conversation (listings are shareable facts, §5) and
+from trying a house. A citizen can set out to rent a house that was let
+yesterday; they learn it is taken and try their next option. People looking
+for a place who know of nothing they can take are drawn to the notice board.
+
+### Death and estates
+
+A dead owner's houses pass to their heirs (the same heirs as their money,
+§8), one house each in turn, recorded as inheritance. With no heirs (or
+inheritance off), a house that adults live in passes to its first adult
+resident (recorded as possession); an empty one stays with the estate, which
+puts it up for sale, and it is posted on the board as **abandoned**
+(belief `free:<house>`): anyone who knows of it may move in and claim it
+(recorded as claimed). People sleeping rough are not each other's housemates
+for inheritance.
+
+### Runtime rules and hooks
+
+`HousingRules` in the world state holds a rent cap (`rent_cap_per_day`,
+none by default) and whether evictions are allowed. They start from the
+config and can be changed during a run with `housing.rules.set_rent_cap` and
+`set_evictions` (for a council, or an experiment's intervention). A cap
+lowers asking rents at once and agreed rents on their next rent day.
+
+### Metrics
+
+`houses`, `vacant_houses`, `rented_houses`, `houses_for_sale`,
+`homeowners`, `tenants`, `household_members`, `homeless`,
+`home_ownership_rate`, `landlords`, `mean_rent`, `mean_asking_rent`,
+`mean_house_value`, `rent_arrears`, `rent_paid_today`, `rent_paid_total`,
+`evictions`, `house_sales` and `gini_net_worth` (money plus the value of
+houses owned). `households` counts each person sleeping rough as their own
+household.
+
+### Invariants
+
+Every house has exactly one property record and an owner who exists; the
+title history ends with the current owner; a house has a lease exactly when
+adults live there and its owner does not; no negative rents or arrears; no
+asking rent above the cap; every citizen lives in a house or sleeps rough in
+the park.
+
+## 11. Citizen-run businesses
+
+All numbers are fields of `BusinessesConfig` (`config.businesses`). With
+`enabled = False` nobody founds anything and runs are identical to the engine
+without this section (a test checks it). Draws use the `business` RNG stream.
+Code: `economy/founding.py`, `economy/ownership.py`, `economy/closure.py`.
+
+### Sites
+
+- A business needs a **site**: an empty lot (§2) or **vacant premises** left by
+  a business that closed. Each holds one business.
+- Building on an empty lot takes `construction_raw_materials` = 20 raw
+  materials, bought at its price from the cheapest workshop that has them all,
+  and used up (ledger reason `construction`). With no workshop able to supply
+  them, lots cannot be built on that day. Vacant premises need no building.
+- The building is a 3×3 shop with its door where the lot's entrance was. The
+  map changes: those tiles become walls, anyone standing there steps out to
+  the door and walks that crossed the plot are re-planned. When a business
+  closes, its building stays and becomes vacant premises.
+
+### Deciding to found one
+
+Once a day at 06:00, every adult who does not already own a business, can
+reach a free site and could afford one, decides whether to start one today
+(DECISION_ENGINE.md §3). They consider the nearest free site (vacant premises
+count as 4 ticks nearer) and the kind that appeals most: relevant skill +
+opportunity. Affording one means savings of at least the start-up capital
+(`capital_grocery` 1,200, `capital_farm` 1,200, `capital_workshop` 900), plus
+the building cost on a lot, plus `founder_reserve_days` = 7 days of their own
+food money.
+
+A "yes" is a plan for that day. The citizen goes to the site when it suits
+them (founding competes with work, meals and sleep like any intention, and
+scores lower during their own shift) and founds the business there. The
+engine validates it on the spot: still adult, still has the plan, standing on
+the site, the site still free, money for the capital and the building, and
+building materials still for sale. When two founders reach one site in the
+same tick, the tick's priority order decides; the other is turned away. A plan
+not carried out by the next morning lapses.
+
+### Founding
+
+In one step, all through the ledger:
+
+1. If the founder has a job, they quit it.
+2. The capital moves from the founder to the new business's account
+   (`founding_capital`); on a lot, the founder buys the materials and they are
+   used up.
+3. The business is named after the founder ("Varga's Market Garden",
+   "Quarles's Grocer", "Marlow's Joinery"), sells what its kind sells (groceries
+   retail food bought wholesale; market gardens grow food like the farm, at
+   the same rates; joineries turn timber from the wilds into raw materials) and
+   keeps that kind's shift hours. It can have `max_employees` = 4 staff,
+   owner included.
+4. Opening prices: a grocer marks up the going wholesale food price by
+   `retail_markup × (0.75 + 0.5 × greed)` (never under 1.1 × wholesale);
+   producers start at the going price of their product. The wage is the mean
+   wage the founder believes others pay, × `(1.15 − 0.3 × greed)`.
+5. The founder is the business's owner and first worker.
+
+### Running it
+
+The owner works shifts like any employee and is paid the wage when the
+business can pay it. Hiring, layoffs, wages, restocking and spoilage follow
+§4 for every business, with these differences for owned ones:
+
+- The owner is never fired for missing shifts, never laid off, and does not
+  quit through the unpaid-wages rule. An owner's own unpaid wage is owed to
+  nobody.
+- **Wage arrears**: wages an owned business cannot pay its staff are recorded
+  as owed. Each morning it pays arrears back (oldest creditor first) before
+  anything else. Arrears owed to someone who has died are written off.
+- **Owner investment**: when the business cannot cover a day of payroll, an
+  owner whose willingness `0.4 + 0.4 × loyalty + 0.3 × risk tolerance −
+  0.4 × greed` is above 0.5 puts in savings to bring it to two days of
+  payroll, keeping 7 days of their own food money (`owner_investment`).
+- **Pricing** is the owner's daily choice (DECISION_ENGINE.md §3) instead of
+  the rule in §4, never below cost (the floors in §4) and within any cap.
+- **Owner draws**: after restocking, if no arrears are owed, the owner takes
+  `draw_share_base + draw_share_greed × greed` (0.15 + 0.35 × greed) of the
+  cash above `draw_reserve_days` = 6 days of payroll (counting one more
+  worker while there is room to hire, so the business can grow) plus a
+  restock's cost (`owner_draw`).
+
+### Bankruptcy
+
+Each morning, after `grace_days` = 2 days of trading, an owned business is
+**insolvent** that day if yesterday it left wages unpaid, or its cash is below
+a day of payroll while it lost money, or its cash is below a day of payroll
+and it has no stock and sold nothing, or it is **dormant**: nobody works there
+and it sold nothing (for example after its owner died and the heir has a job
+elsewhere). After `bankruptcy_after_days` = 3
+insolvent days in a row it is wound down. The town's founding businesses are
+exempt unless `founding_businesses_can_fail` is set.
+
+The wind-down, each step a recorded transaction or event:
+
+1. Staff are laid off (the owner just stops working there).
+2. Stock is sold off at `liquidation_price_factor` = half the going wholesale
+   price: food to open groceries, raw materials to open farms, as far as each
+   can pay (keeping a day of payroll). What nobody buys goes to the owner.
+3. Cash pays wage arrears first, shared out in proportion if it falls short;
+   the shortfall is written off. Whatever is left goes to the owner.
+4. The business closes (it stays in the records with its history) and its
+   building becomes vacant premises. The notice board lists the closure for
+   three days; people who go there see it is gone.
+5. A bankrupt owner remembers it, their mood drops by 0.3 and their count of
+   failed ventures goes up (which weighs on any later decision to try again).
+
+### Owners who die
+
+A dead owner's business passes to their heir in the estate order of §8:
+partner, else the oldest adult child, else the oldest adult housemate. The
+heir owns it and takes draws; an heir without a job comes to work there, one
+with a job keeps it and the business hires as usual. With no heir
+it is wound down as above, and the proceeds become part of the estate.
+
+### Metrics
+
+`businesses` (open), `owned_businesses`, `groceries`, `businesses_founded`,
+`bankruptcies`, `business_closures`, `owners`, `owner_mean_balance`,
+`nonowner_mean_balance` (other adults), `owned_business_money` and
+`food_price_min` (the cheapest open grocery; `food_price` stays the town's
+founding grocery's price).
+
+## 12. Promises, deals and appointments
 
 All numbers are fields of `AgreementsConfig` (`config.agreements`), except
 the weights marked *fixed* (`agreements/`). `enabled = False` turns the

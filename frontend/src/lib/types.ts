@@ -18,7 +18,16 @@ export interface SimulationSummary {
   cognition_provider: string;
 }
 
-export type LocationKind = "house" | "grocery" | "farm" | "workshop" | "park" | "square" | "wilds";
+export type LocationKind =
+  | "house"
+  | "grocery"
+  | "farm"
+  | "workshop"
+  | "park"
+  | "square"
+  | "wilds"
+  | "lot"
+  | "vacant";
 
 export interface Location {
   id: string;
@@ -32,6 +41,8 @@ export interface Location {
   is_building: boolean;
   capacity: number;
   business_id: string | null;
+  /** Street address of a building plot (lots and premises built on them). */
+  address: string | null;
 }
 
 export interface Appearance {
@@ -87,9 +98,55 @@ export interface BusinessView {
   shift_start_minute: number;
   shift_end_minute: number;
   staffed: boolean;
+  status: "open" | "closed";
+  owner_id: string | null;
+  owner_name: string | null;
+  founder_name: string | null;
+  founded_day: number | null;
+  closed_day: number | null;
+  closure_reason: string | null;
+  capital_invested: number;
+  owner_drawn: number;
+  arrears: number;
+  insolvent_days: number;
+  profit_yesterday: number;
+  pricing: PricingChoice | null;
+}
+
+export interface PricingChoice {
+  day: number;
+  choice: "hold" | "raise" | "cut" | "undercut";
+  old_price: number;
+  new_price: number;
+  options: Record<string, number>;
+  factors: Record<string, number>;
 }
 
 export type Metrics = Record<string, number>;
+
+/** One house on the housing market (mirrors PropertyView). */
+export interface PropertyView {
+  house_id: string;
+  name: string;
+  owner_id: string;
+  owner_name: string;
+  owner_alive: boolean;
+  owner_lives_here: boolean;
+  residents: number;
+  adults: number;
+  capacity: number;
+  vacant: boolean;
+  rented: boolean;
+  /** Agreed rent of the current lease, or the asking rent when not let. */
+  rent_per_day: number;
+  asking_rent_per_day: number;
+  arrears: number;
+  missed_payments: number;
+  for_sale: boolean;
+  asking_price: number;
+  value: number;
+  sales: number;
+}
 
 export interface WorldView {
   simulation: SimulationSummary;
@@ -100,6 +157,7 @@ export interface WorldView {
   identities: CitizenIdentity[];
   citizens: CitizenView[];
   businesses: BusinessView[];
+  properties: PropertyView[];
   metrics: Metrics;
 }
 
@@ -269,6 +327,60 @@ export interface PromiseRecord {
   reputation_immune: boolean;
 }
 
+export interface BusinessRef {
+  id: string;
+  name: string;
+  open: boolean;
+  /** False when they founded it but it passed to someone else or closed. */
+  owner: boolean;
+}
+
+export interface VentureDecision {
+  day: number;
+  wants_venture: boolean;
+  probability: number;
+  business_kind: string;
+  site_id: string;
+  funds_needed: number;
+  factors: Record<string, number>;
+}
+
+export interface VentureView {
+  decision: VentureDecision | null;
+  plan: { day: number; business_kind: string; site_id: string } | null;
+  ventures_failed: number;
+}
+
+export type Tenure = "owner" | "tenant" | "household" | "homeless";
+
+export interface HousingPlan {
+  day: number;
+  tenure: Tenure;
+  wants_move: boolean;
+  move_probability: number;
+  move_factors: Record<string, number>;
+  options: Record<string, number>;
+  choice: string | null;
+  outcome: string | null;
+  wants_investment: boolean;
+  invest_probability: number;
+  invest_factors: Record<string, number>;
+}
+
+export interface HousingView {
+  /** null when the housing market is off. */
+  tenure: Tenure | null;
+  home_name: string;
+  landlord: PersonRef | null;
+  house_rent_per_day: number;
+  rent_share_per_day: number;
+  arrears: number;
+  missed_payments: number;
+  next_rent_day: number | null;
+  owned: PropertyView[];
+  plan: HousingPlan | null;
+}
+
 export interface CitizenDetail {
   identity: CitizenIdentity;
   biography: string;
@@ -298,6 +410,125 @@ export interface CitizenDetail {
   family: FamilyView;
   agreements: AgreementView[];
   promises: PromiseRecord;
+  owns: BusinessRef[];
+  venture: VentureView | null;
+  housing: HousingView;
+  civic: CivicView | null;
+  /** e.g. "Leader of the Town Council". */
+  roles: string[];
+}
+
+// -- Civic life (backend/src/republic/institutions/) -------------------------
+
+export interface CastVote {
+  tick: number;
+  title: string;
+  /** "yes" | "no" | "abstain" | "decree", or the chosen candidate's id in an election. */
+  vote: string;
+  support: number;
+  factors: Record<string, number>;
+}
+
+export interface CivicView {
+  day: number;
+  supports: boolean;
+  probability: number;
+  factors: Record<string, number>;
+  recent_votes: CastVote[];
+  organised_day: number;
+}
+
+export interface Law {
+  id: string;
+  rule_type: string;
+  params: Record<string, number>;
+  title: string;
+  enacted_tick: number;
+  proposer_id: string | null;
+  votes_for: number;
+  votes_against: number;
+  collected: number;
+  paid_out: number;
+  repealed_tick: number | null;
+}
+
+export interface VoteView {
+  tick: number;
+  day: number;
+  kind: "law" | "repeal" | "election" | "decree";
+  title: string;
+  proposer: PersonRef | null;
+  rule_type: string | null;
+  yes: PersonRef[];
+  no: PersonRef[];
+  abstained: number;
+  attendance: number;
+  members: number;
+  passed: boolean;
+  tally: { person: PersonRef; votes: number }[];
+  winner: PersonRef | null;
+  factors: Record<string, number>;
+}
+
+export interface InstitutionView {
+  id: string;
+  name: string;
+  kind: string;
+  procedure: "majority" | "decree";
+  location_id: string;
+  location_name: string;
+  founded_tick: number;
+  founded_day: number;
+  founders: PersonRef[];
+  members: PersonRef[];
+  leader: PersonRef | null;
+  leader_since_tick: number | null;
+  next_election_day: number;
+  quorum: number;
+  treasury: number;
+  treasury_food: number;
+  laws: Law[];
+  repealed: Law[];
+  votes: VoteView[];
+  meetings_held: number;
+  meetings_failed: number;
+  records: string[];
+}
+
+export interface DriveView {
+  id: string;
+  kind: string;
+  organizer: PersonRef;
+  signers: PersonRef[];
+  needed: number;
+  started_tick: number;
+  expires_tick: number;
+}
+
+export interface CivicStats {
+  drives_started: number;
+  drives_lapsed: number;
+  institutions_founded: number;
+  votes_held: number;
+  laws_enacted: number;
+  laws_repealed: number;
+  taxes_collected: number;
+  aid_paid: number;
+  food_aid_units: number;
+  taxes_today: number;
+  aid_today: number;
+}
+
+export interface CivicOverview {
+  enabled: boolean;
+  founding_allowed: boolean;
+  ruler_mode: string;
+  meeting_minute: number;
+  needed_signatures: number;
+  institutions: InstitutionView[];
+  drives: DriveView[];
+  stats: CivicStats;
+  rule_types: Record<string, string>;
 }
 
 export interface RelationshipGraph {
@@ -318,9 +549,13 @@ export type ServerMessage =
       simulation: SimulationSummary;
       citizens: CitizenView[];
       businesses: BusinessView[];
+      properties: PropertyView[];
       events: SimEvent[];
       metrics: Metrics;
       /** Citizens born this tick or whose age, stage or home changed. */
       identities: CitizenIdentity[];
+      /** Sent when the map changed (a business was built or closed). */
+      rows: string[] | null;
+      locations: Location[] | null;
     }
   | { type: "status"; simulation: SimulationSummary };

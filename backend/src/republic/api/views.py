@@ -7,21 +7,45 @@ from republic.agreements.keeping import describe_term, is_immune
 from republic.agreements.models import Agreement
 from republic.api.schemas import (
     AgreementView,
+    BusinessRef,
     BusinessView,
     CitizenDetail,
     CitizenIdentity,
     CitizenView,
+    CivicOverview,
+    DriveView,
     FamilyView,
     GraphEdge,
     GraphNode,
+    HousingView,
+    InstitutionView,
     PersonRef,
     PromiseRecord,
+    PropertyView,
     RelationshipGraph,
     RelationshipView,
     SimulationSummary,
+    TallyEntry,
     TermView,
+    VentureView,
+    VoteView,
     WorldView,
 )
+from republic.economy.ledger import FOOD
+from republic.housing.models import Property
+from republic.housing.registry import (
+    adult_residents,
+    housing_on,
+    is_vacant,
+    owned_by,
+    owner_lives_in,
+    rent_share_per_day,
+    residents,
+    tenure,
+)
+from republic.institutions import civics
+from republic.institutions.models import Institution, Procedure
+from republic.institutions.rules import REGISTRY
 from republic.simulation.engine import Simulation
 
 PATH_PREVIEW = 16
@@ -80,6 +104,12 @@ def identity(c: Citizen) -> CitizenIdentity:
 
 
 def business_views(sim: Simulation) -> list[BusinessView]:
+    """Every business, open or closed (closed ones are kept for history)."""
+    tpd = sim.clock.ticks_per_day
+
+    def day(tick: int | None) -> int | None:
+        return None if tick is None else tick // tpd
+
     return [
         BusinessView(
             id=b.id,
@@ -97,9 +127,86 @@ def business_views(sim: Simulation) -> list[BusinessView]:
             shift_start_minute=b.shift_start_minute,
             shift_end_minute=b.shift_end_minute,
             staffed=sim.is_staffed(b),
+            status=b.status.value,
+            owner_id=b.owner_id,
+            owner_name=sim.name_of(b.owner_id) if b.owner_id else None,
+            founder_name=sim.name_of(b.founder_id) if b.founder_id else None,
+            founded_day=day(b.founded_tick),
+            closed_day=day(b.closed_tick),
+            closure_reason=b.closure_reason,
+            capital_invested=b.capital_invested,
+            owner_drawn=b.owner_drawn,
+            arrears=sum(b.arrears.values()),
+            insolvent_days=b.insolvent_days,
+            profit_yesterday=b.yesterday.profit,
+            pricing=b.pricing,
         )
         for b in sim.state.businesses
     ]
+
+
+def property_view(sim: Simulation, p: Property) -> PropertyView:
+    owner = sim.citizens.get(p.owner_id)
+    lease = p.lease
+    return PropertyView(
+        house_id=p.house_id,
+        name=sim.locations[p.house_id].name,
+        owner_id=p.owner_id,
+        owner_name=sim.name_of(p.owner_id),
+        owner_alive=owner is not None and owner.alive,
+        owner_lives_here=owner_lives_in(sim, p),
+        residents=len(residents(sim, p.house_id)),
+        adults=len(adult_residents(sim, p.house_id)),
+        capacity=sim.locations[p.house_id].capacity,
+        vacant=is_vacant(sim, p),
+        rented=lease is not None,
+        rent_per_day=lease.rent_per_day if lease else p.rent_per_day,
+        asking_rent_per_day=p.rent_per_day,
+        arrears=lease.arrears if lease else 0,
+        missed_payments=lease.missed_payments if lease else 0,
+        for_sale=p.for_sale,
+        asking_price=p.asking_price,
+        value=p.value,
+        sales=sum(1 for t in p.history if t.reason == "sale"),
+    )
+
+
+def property_views(sim: Simulation) -> list[PropertyView]:
+    if not housing_on(sim):
+        return []
+    return [property_view(sim, p) for p in sim.state.housing.properties]
+
+
+def housing_view(sim: Simulation, c: Citizen) -> HousingView:
+    home_name = sim.locations[c.home_id].name
+    if not housing_on(sim):
+        return HousingView(
+            tenure=None,
+            home_name=home_name,
+            landlord=None,
+            house_rent_per_day=0,
+            rent_share_per_day=0,
+            arrears=0,
+            missed_payments=0,
+            next_rent_day=None,
+            owned=[],
+            plan=None,
+        )
+    prop = sim.properties.get(c.home_id)
+    lease = prop.lease if prop else None
+    landlord = person_ref(sim, prop.owner_id) if prop and lease else None
+    return HousingView(
+        tenure=tenure(sim, c).value,
+        home_name=home_name,
+        landlord=landlord,
+        house_rent_per_day=lease.rent_per_day if lease else 0,
+        rent_share_per_day=rent_share_per_day(sim, c),
+        arrears=lease.arrears if lease else 0,
+        missed_payments=lease.missed_payments if lease else 0,
+        next_rent_day=lease.next_due_tick // sim.clock.ticks_per_day if lease else None,
+        owned=[property_view(sim, p) for p in owned_by(sim, c.id)],
+        plan=c.housing_plan,
+    )
 
 
 def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
@@ -113,6 +220,7 @@ def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
         identities=[identity(c) for c in sim.state.citizens],
         citizens=[citizen_view(c) for c in sim.state.citizens],
         businesses=business_views(sim),
+        properties=property_views(sim),
         metrics=sim.metrics,
     )
 
@@ -212,7 +320,9 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
     return CitizenDetail(
         identity=identity(c),
         biography=c.biography,
-        occupation=employer.name
+        occupation=f"Owner, {employer.name}"
+        if employer and employer.owner_id == c.id
+        else employer.name
         if employer
         else ("Unemployed" if c.is_adult else STAGE_LABELS[c.life_stage.value]),
         view=citizen_view(c),
@@ -240,6 +350,116 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         family=family_view(sim, c),
         agreements=citizen_agreements(sim, c),
         promises=promise_record(sim, c),
+        owns=[
+            BusinessRef(id=b.id, name=b.name, open=b.is_open, owner=b.owner_id == c.id)
+            for b in sim.state.businesses
+            if b.owner_id == c.id or b.founder_id == c.id
+        ],
+        venture=VentureView(
+            decision=c.venture_decision, plan=c.venture, ventures_failed=c.ventures_failed
+        )
+        if c.venture_decision or c.venture or c.ventures_failed
+        else None,
+        housing=housing_view(sim, c),
+        civic=c.civic,
+        roles=civic_roles(sim, c),
+    )
+
+
+def civic_roles(sim: Simulation, c: Citizen) -> list[str]:
+    roles: list[str] = []
+    for inst in sim.state.institutions:
+        if inst.leader_id == c.id:
+            title = "Ruler" if inst.procedure == Procedure.DECREE else "Leader"
+            roles.append(f"{title} of the {inst.name}")
+        elif c.id in inst.member_ids:
+            roles.append(f"Member of the {inst.name}")
+    for drive in sim.state.drives:
+        if drive.organizer_id == c.id:
+            roles.append("Organising a drive to found a council")
+        elif c.id in drive.signer_ids:
+            roles.append("Signed the drive to found a council")
+    return roles
+
+
+def institution_view(sim: Simulation, inst: Institution) -> InstitutionView:
+    def refs(ids: list[str]) -> list[PersonRef]:
+        return [person_ref(sim, cid) for cid in ids if cid in sim.citizens]
+
+    votes: list[VoteView] = []
+    for v in reversed(inst.votes[-15:]):
+        kind = "decree" if inst.procedure == Procedure.DECREE and v.kind != "election" else v.kind
+        votes.append(
+            VoteView(
+                tick=v.tick,
+                day=v.day,
+                kind=kind,
+                title=v.title,
+                proposer=person_ref(sim, v.proposer_id) if v.proposer_id else None,
+                rule_type=v.rule_type,
+                yes=refs(v.yes_ids),
+                no=refs(v.no_ids),
+                abstained=v.abstained,
+                attendance=v.attendance,
+                members=v.members,
+                passed=v.passed,
+                tally=[
+                    TallyEntry(person=person_ref(sim, cid), votes=n)
+                    for cid, n in sorted(v.tally.items(), key=lambda kv: (-kv[1], kv[0]))
+                ],
+                winner=person_ref(sim, v.winner_id) if v.winner_id else None,
+                factors=v.factors,
+            )
+        )
+    return InstitutionView(
+        id=inst.id,
+        name=inst.name,
+        kind=inst.institution_kind.value,
+        procedure=inst.procedure.value,
+        location_id=inst.location_id,
+        location_name=sim.locations[inst.location_id].name,
+        founded_tick=inst.founded_tick,
+        founded_day=inst.founded_tick // sim.clock.ticks_per_day,
+        founders=refs(inst.founder_ids),
+        members=refs(inst.member_ids),
+        leader=person_ref(sim, inst.leader_id) if inst.leader_id else None,
+        leader_since_tick=inst.leader_since_tick,
+        next_election_day=inst.next_election_day,
+        quorum=civics.quorum(sim, inst),
+        treasury=inst.balance,
+        treasury_food=inst.inventory.get(FOOD, 0),
+        laws=inst.laws,
+        repealed=list(reversed(inst.repealed[-10:])),
+        votes=votes,
+        meetings_held=inst.meetings_held,
+        meetings_failed=inst.meetings_failed,
+        records=[r.text for r in reversed(inst.records[-15:])],
+    )
+
+
+def civic_overview(sim: Simulation) -> CivicOverview:
+    cfg = sim.cfg.institutions
+    return CivicOverview(
+        enabled=cfg.enabled,
+        founding_allowed=cfg.founding_allowed,
+        ruler_mode=cfg.ruler.value,
+        meeting_minute=cfg.meeting_minute,
+        needed_signatures=civics.needed_signatures(sim),
+        institutions=[institution_view(sim, i) for i in sim.state.institutions],
+        drives=[
+            DriveView(
+                id=d.id,
+                kind=d.kind.value,
+                organizer=person_ref(sim, d.organizer_id),
+                signers=[person_ref(sim, cid) for cid in d.signer_ids],
+                needed=d.needed,
+                started_tick=d.started_tick,
+                expires_tick=d.expires_tick,
+            )
+            for d in sim.state.drives
+        ],
+        stats=sim.civic_stats,
+        rule_types={name: REGISTRY[name].label for name in cfg.rule_types if name in REGISTRY},
     )
 
 
