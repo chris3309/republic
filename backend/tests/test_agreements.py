@@ -515,9 +515,14 @@ def test_a_hungry_citizen_buys_food_in_conversation() -> None:
     conversation.run_all(sim, [convo])
     moves = [t.move for t in convo.turns]
     assert moves[:2] == [MoveKind.PROPOSE, MoveKind.ACCEPT]
-    # The responder answers the proposal, and can only accept or decline it.
+    # The responder answers the proposal: accept, decline, or (asked to sell
+    # food they have) simply give it.
     answer = provider.requests[1]
-    assert {m.kind for m in answer.moves} == {MoveKind.ACCEPT, MoveKind.DECLINE}
+    assert {m.kind for m in answer.moves} == {
+        MoveKind.ACCEPT,
+        MoveKind.DECLINE,
+        MoveKind.OFFER_FOOD,
+    }
     made = [e for e in events if e.type == EventType.AGREEMENT_MADE]
     assert made and made[0].data["kind"] == AgreementKind.TRADE.value
     assert a.food == 1 and b.food == 5

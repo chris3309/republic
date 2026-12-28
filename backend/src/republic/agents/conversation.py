@@ -222,6 +222,16 @@ def available_moves(
         proposer = sim.name_of(offer.proposer_id)
         add(MoveKind.ACCEPT, f"Accept {proposer}'s offer: {offer.summary}", ref=offer.id)
         add(MoveKind.DECLINE, f"Turn down {proposer}'s offer", ref=offer.id)
+        wants_food = any(t.from_id == c.id and t.resource == FOOD for t in offer.terms)
+        if wants_food and plan.food[c.id] >= 1:
+            # Asked to sell or lend food, they can also simply give it.
+            add(
+                MoveKind.OFFER_FOOD,
+                f"Give {proposer} one portion of your food for nothing "
+                f"(you have {plan.food[c.id]})",
+                ref=offer.proposer_id,
+                target=proposer,
+            )
         return moves
     if c.id not in plan.spoken:
         add(MoveKind.GREET, "Greet the others (introduce yourself to anyone new)")
@@ -353,6 +363,8 @@ def _rule_turn(
         elif m.kind == MoveKind.OFFER_FOOD:
             receiver = sim.citizens[m.ref or ""]
             w = 3.0 * max(0.0, willingness(speaker, receiver))
+            if speaker.id in plan.pending:
+                w *= 0.5  # asked to sell, giving it away is less expected
         elif m.kind == MoveKind.PROPOSE:
             w = convo.offers[m.ref or ""].weight
         elif m.kind in (MoveKind.ACCEPT, MoveKind.DECLINE):
@@ -609,6 +621,7 @@ def plan(sim: Simulation, convo: Conversation) -> None:
             state.food[speaker.id] -= 1
             state.food[move.ref] += 1
             state.asked_by.pop(move.ref, None)
+            state.pending.pop(speaker.id, None)  # a gift answers a request to sell
         elif move.kind == MoveKind.LEAVE:
             state.present.remove(speaker.id)
 

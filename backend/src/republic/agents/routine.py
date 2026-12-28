@@ -32,6 +32,8 @@ LEISURE = (
     IntentionKind.READ_BOARD,
     IntentionKind.FORAGE,
     IntentionKind.VISIT,
+    # Waiting for someone at an agreed place: hunger can still call them away.
+    IntentionKind.APPOINTMENT,
 )
 
 

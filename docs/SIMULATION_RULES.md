@@ -261,6 +261,18 @@ knowing before reading results:
   citizens for 270 days with 9 births and 6 children coming of age, until the
   businesses lost their last workers and starvation returned.
 
+- Promises and deals (§9) are made several times a day. In the 100-citizen
+  benchmark (seed 7, 30 days) citizens made 546 agreements, mostly meetings,
+  food trades and food on credit; 63% of the promises falling due were kept.
+  Credit is the weak spot: with most of the town unemployed, borrowers
+  rarely have the money when the handover comes, so lenders lose food and
+  trust. Broken promises and word of them cost affinity, so there were
+  fewer friendships than without agreements (501 against about 675 in the
+  same run with `agreements.enabled = false`). Across eight 40-citizen
+  towns over 90 days, starvation deaths were about the same with and
+  without agreements (21.1 against 20.0 on average): deals move food to the
+  hungry, and a request to sell can be answered with a gift.
+
 Future systems (taxation, more goods, housing costs, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
 
@@ -400,8 +412,11 @@ belief about the grocery price *P*:
 
 urgency = `max(0, (hunger − 40) / 60) + 0.5 if no food` (only when holding
 at most 1 portion). The person addressed speaks next and can only **accept**
-or **decline**. The rule-based speaker accepts with probability
-`sigmoid(2.5 x + 0.4 affinity + kindness − 0.2)`, where `x` is the deal's
+or **decline**, or, when asked to sell or lend food they have, give a
+portion for nothing (the usual food gift, at half its usual weight). The
+rule-based speaker weighs accepting with the probability
+`sigmoid(2.5 x + 0.4 affinity + kindness − 0.2)` and declining with its
+complement, where `x` is the deal's
 net worth to them in portions of food at their believed price:
 
 - food received is worth `P (0.6 + 0.8 hunger) (× 1.4 if they have none)`;
