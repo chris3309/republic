@@ -113,6 +113,13 @@ def test_events_citizen_detail_and_metrics(client: TestClient) -> None:
     assert detail["decisions"]
     family = detail["family"]
     assert family["life_stage"] == "adult" and family["home_name"]
+    housing = detail["housing"]
+    assert housing["tenure"] in ("owner", "tenant", "household", "homeless")
+    assert housing["home_name"]
+    assert len(world["properties"]) == sum(
+        1 for loc in world["locations"] if loc["kind"] == "house"
+    )
+    assert all(p["owner_name"] for p in world["properties"])
     assert detail["identity"]["life_stage"] == "adult"
     mine = client.get(f"/api/simulations/{sim_id}/events", params={"citizen_id": cid}).json()
     assert all(cid in e["actor_ids"] for e in mine)
@@ -161,6 +168,7 @@ def test_websocket_streams_ticks(client: TestClient) -> None:
             if msg["type"] == "tick":
                 ticks.append(msg["simulation"]["tick"])
                 assert isinstance(msg["identities"], list)
+                assert msg["properties"]
             if len(ticks) >= 3:
                 break
         assert len(ticks) >= 3
