@@ -159,3 +159,31 @@ def test_hearsay_does_not_override_fresher_observation() -> None:
     )
     assert not changed
     assert c.beliefs["price:food:biz-grocery"].value == 70
+
+
+def test_a_slow_call_times_out_without_holding_up_the_batch() -> None:
+    import time
+
+    from republic.cli import sample_request
+    from republic.cognition.service import CognitionService, CognitionState
+    from republic.simulation.config import CognitionConfig
+
+    class Slow:
+        name = "slow"
+
+        def decide(self, request: CognitionRequest) -> ProviderResult:
+            if request.citizen_id == "slow":
+                time.sleep(1.5)
+            return ProviderResult(raw_text='{"action_id": "a1", "rationale": "ok"}')
+
+    cfg = CognitionConfig(max_concurrency=2, timeout_seconds=0.2)
+    service = CognitionService(Slow(), cfg, CognitionState())
+    requests = [
+        sample_request().model_copy(update={"citizen_id": cid}) for cid in ("a", "slow", "b")
+    ]
+    started = time.monotonic()
+    outcomes = service.decide_batch(requests)
+    assert time.monotonic() - started < 1.0  # did not wait for the slow call
+    assert [o.request.citizen_id for o in outcomes] == ["a", "slow", "b"]  # request order
+    assert outcomes[0].response is not None and outcomes[2].response is not None
+    assert outcomes[1].response is None and outcomes[1].error == "provider timed out"

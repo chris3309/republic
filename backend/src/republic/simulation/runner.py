@@ -7,13 +7,22 @@ full event and transaction streams to JSON Lines files.
 resume, single-step and speed (ticks per real second). It is an asyncio
 object; the engine itself stays synchronous.
 
+Each tick runs on a worker thread (`asyncio.to_thread`), so a tick that waits
+on a slow model does not freeze the server: the API and WebSocket keep
+answering. Only one tick runs at a time, and anything that reads or writes the
+world outside a tick takes `controller.lock` first (see `api/app.py`), so it
+never sees a half-finished tick. The engine runs exactly the same code as
+before, so runs stay deterministic.
+
 Python notes: `asyncio.Event` is like a resettable promise; `await
-event.wait()` suspends until someone calls `event.set()`.
+event.wait()` suspends until someone calls `event.set()`. `asyncio.to_thread`
+is like handing a blocking function to a worker and awaiting its promise.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from pathlib import Path
@@ -126,7 +135,11 @@ def run_headless(
 
 
 class SimulationController:
-    """Paces one simulation in real time. Not thread-safe; use from one event loop."""
+    """Paces one simulation in real time. Use from one event loop.
+
+    `lock` is held for the whole of every tick. Code on the event loop that
+    touches the simulation's state takes it with `async with controller.lock:`.
+    """
 
     def __init__(self, sim: Simulation, speed: float = 1.0, running: bool = True) -> None:
         self.sim = sim
@@ -135,7 +148,7 @@ class SimulationController:
         if running:
             self._running.set()
         self._stopped = False
-        self._lock = asyncio.Lock()
+        self.lock = asyncio.Lock()
 
     @property
     def running(self) -> bool:
@@ -158,19 +171,35 @@ class SimulationController:
 
     async def step(self) -> TickResult:
         """Advance exactly one tick (works while paused)."""
-        async with self._lock:
-            return self.sim.step()
+        async with self.lock:
+            return await self._tick()
+
+    async def _tick(self) -> TickResult:
+        """Run one tick on a worker thread. Call with `lock` held.
+
+        A thread cannot be interrupted, so if this coroutine is cancelled
+        (shutdown, restore) it still waits for the tick to finish before the
+        lock is released: nothing else may touch the world mid-tick.
+        """
+        work = asyncio.ensure_future(asyncio.to_thread(self.sim.step))
+        try:
+            # `shield` keeps a cancellation from reaching the work itself.
+            return await asyncio.shield(work)
+        except asyncio.CancelledError:
+            with contextlib.suppress(Exception):
+                await work
+            raise
 
     async def run_forever(self) -> None:
         while not self._stopped:
             await self._running.wait()
             started = time.perf_counter()
-            async with self._lock:
+            async with self.lock:
                 # Re-check under the lock: a pause may have arrived while waiting.
                 if self._stopped:
                     break
                 if not self.running:
                     continue
-                self.sim.step()
+                await self._tick()
             delay = max(0.0, 1.0 / self.speed - (time.perf_counter() - started))
             await asyncio.sleep(delay)

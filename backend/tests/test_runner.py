@@ -60,3 +60,61 @@ def test_long_run_is_stable() -> None:
     assert report.invariant_violations == []
     assert report.final_metrics["population"] > 0
     assert report.event_count > 1000
+
+
+def test_a_slow_tick_does_not_freeze_the_event_loop() -> None:
+    """A tick waiting on a slow model runs on a thread; the loop keeps going."""
+    import time
+
+    async def scenario() -> None:
+        sim = make_sim(population=8)
+        real_step = sim.step
+
+        def slow_step():  # type: ignore[no-untyped-def]
+            time.sleep(0.6)  # stands in for a model call
+            return real_step()
+
+        sim.step = slow_step  # type: ignore[method-assign]
+        ctl = SimulationController(sim, speed=64.0, running=True)
+        task = asyncio.create_task(ctl.run_forever())
+        beats = 0
+        started = time.monotonic()
+        while time.monotonic() - started < 0.5:
+            await asyncio.sleep(0.02)
+            beats += 1
+        assert beats > 10  # the loop answered all along (frozen, it would be 1)
+        assert sim.clock.tick == 0  # the first tick is still running
+        # A reader waits for the tick to finish, then sees it whole.
+        async with ctl.lock:
+            assert sim.clock.tick >= 1
+        ctl.stop()
+        await asyncio.wait_for(task, 3.0)
+
+    asyncio.run(scenario())
+
+
+def test_stopping_mid_tick_waits_for_the_tick() -> None:
+    import time
+
+    async def scenario() -> None:
+        sim = make_sim(population=8)
+        real_step = sim.step
+
+        def slow_step():  # type: ignore[no-untyped-def]
+            time.sleep(0.4)
+            return real_step()
+
+        sim.step = slow_step  # type: ignore[method-assign]
+        ctl = SimulationController(sim, speed=64.0, running=True)
+        task = asyncio.create_task(ctl.run_forever())
+        await asyncio.sleep(0.1)
+        ctl.stop()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        # Cancelling did not abandon the tick halfway: it finished and the
+        # lock is free again.
+        assert sim.clock.tick == 1
+        assert not ctl.lock.locked()
+
+    asyncio.run(scenario())

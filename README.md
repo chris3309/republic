@@ -88,6 +88,65 @@ elsewhere. With Docker Compose the backend reaches Ollama on the host at
 it with `OLLAMA_HOST=0.0.0.0` (on a systemd install:
 `sudo systemctl edit ollama`, add `Environment="OLLAMA_HOST=0.0.0.0"`, restart).
 
+#### Ollama on another computer
+
+Republic can use Ollama running on a different machine on your network, for
+example a laptop with a better GPU, while Docker runs on this one.
+
+1. On the Ollama machine, make it listen on the network, not just on itself:
+   - macOS app: `launchctl setenv OLLAMA_HOST 0.0.0.0`, then quit and reopen
+     Ollama. (Or run `OLLAMA_HOST=0.0.0.0 ollama serve` in a terminal.)
+   - Linux (systemd): `sudo systemctl edit ollama`, add
+     `Environment="OLLAMA_HOST=0.0.0.0"`, then `sudo systemctl restart ollama`.
+   - Windows: set a user environment variable `OLLAMA_HOST=0.0.0.0` and
+     restart Ollama.
+
+   Ollama uses port 11434; allow it through that machine's firewall. Find its
+   address (for example `192.168.1.50`) in its network settings.
+2. Check it from the Docker machine: `curl http://192.168.1.50:11434/api/tags`
+   should list the models you pulled.
+3. In the root `.env` next to `docker-compose.yml`:
+
+   ```bash
+   COGNITION_PROVIDER=ollama
+   COGNITION_MODEL=llama3.2:3b             # exactly as `ollama list` shows it
+   OLLAMA_BASE_URL=http://192.168.1.50:11434
+   ```
+
+4. `docker compose up --build`.
+
+#### Slow machines
+
+While a tick waits on the model, the page, controls and live feed keep
+answering; panels such as a citizen's details load when that tick ends. A tick
+waits for its model calls (up to the timeout, after which those citizens fall
+back to their usual rules), so on a slow machine the town moves slowly. A
+smaller model is the biggest speed-up. These settings in `.env` also help:
+
+```bash
+OLLAMA_THINK=false                 # default: models that can "think" first answer straight away
+COGNITION_MAX_CONCURRENCY=1        # one call at a time (a laptop serves one at a time anyway)
+COGNITION_MAX_OUTPUT_TOKENS=200    # answers are short JSON; default 300
+COGNITION_TIMEOUT_SECONDS=90       # per call; default 60 for Ollama
+```
+
+The last three are saved with each town when it is created, so they apply to
+new towns. To start over with a new town under Docker, `docker compose down -v`
+deletes the saved towns (and everything they recorded).
+
+#### Opening the app from another computer
+
+The page calls the API at the address it was built with
+(`http://localhost:8000`). To open it from another machine, set in `.env`,
+with the Docker machine's address:
+
+```bash
+NEXT_PUBLIC_API_URL=http://192.168.1.20:8000
+CORS_ORIGINS=http://192.168.1.20:3000,http://localhost:3000
+```
+
+and rebuild with `docker compose up --build`.
+
 ### OpenAI
 
 ```bash

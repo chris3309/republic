@@ -15,7 +15,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from republic.api.manager import ManagedSimulation, SimulationManager
@@ -38,7 +38,6 @@ from republic.api.views import (
     citizen_detail,
     civic_overview,
     relationship_graph,
-    world_view,
 )
 from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
@@ -59,6 +58,39 @@ def run_migrations(database_url: str) -> None:
     command.upgrade(cfg, "head")
 
 
+MIGRATION_ATTEMPTS = 15
+MIGRATION_RETRY_SECONDS = 2.0
+
+
+async def migrate_when_ready(
+    database_url: str,
+    attempts: int = MIGRATION_ATTEMPTS,
+    wait_seconds: float = MIGRATION_RETRY_SECONDS,
+) -> None:
+    """Run migrations, retrying while the database is still starting up.
+
+    A database that has just been created may refuse connections for a few
+    seconds. Errors other than a refused or failed connection are raised at
+    once.
+    """
+    from sqlalchemy.exc import OperationalError
+
+    for attempt in range(1, attempts + 1):
+        try:
+            await asyncio.to_thread(run_migrations, database_url)
+            return
+        except OperationalError:
+            if attempt == attempts:
+                raise
+            log.warning(
+                "database not ready (attempt %d of %d); retrying in %.0f s",
+                attempt,
+                attempts,
+                wait_seconds,
+            )
+            await asyncio.sleep(wait_seconds)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     engine = make_engine(settings.database_url)
@@ -70,7 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.run_migrations and ALEMBIC_DIR.exists():
-            await asyncio.to_thread(run_migrations, settings.database_url)
+            await migrate_when_ready(settings.database_url)
         else:
             create_schema(engine)
         await manager.start()
@@ -115,34 +147,47 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def get_simulation(sim_id: str) -> SimulationSummary:
         return managed(sim_id).summary()
 
-    @app.get("/api/simulations/{sim_id}/world")
-    async def get_world(sim_id: str) -> WorldView:
+    # Handlers that read the world take `m.lock`, so they wait for a running
+    # tick to finish instead of reading it half-done. Ticks run on a worker
+    # thread, so waiting here does not stop the server answering other calls.
+    # The world itself is served from the end of the last tick when a model
+    # makes ticks slow (see `ManagedSimulation.world_json`).
+
+    @app.get("/api/simulations/{sim_id}/world", response_model=WorldView)
+    async def get_world(sim_id: str) -> Response:
         m = managed(sim_id)
-        return world_view(m.sim, m.summary())
+        return Response(content=await m.world_json(), media_type="application/json")
 
     @app.get("/api/simulations/{sim_id}/citizens/{citizen_id}")
     async def get_citizen(sim_id: str, citizen_id: str) -> CitizenDetail:
         m = managed(sim_id)
-        c = m.sim.citizens.get(citizen_id)
-        if c is None:
-            raise HTTPException(status_code=404, detail="citizen not found")
-        return citizen_detail(m.sim, c)
+        async with m.lock:
+            c = m.sim.citizens.get(citizen_id)
+            if c is None:
+                raise HTTPException(status_code=404, detail="citizen not found")
+            return citizen_detail(m.sim, c)
 
     @app.get("/api/simulations/{sim_id}/agreements")
     async def get_agreements(sim_id: str, open_only: bool = False) -> list[AgreementView]:
         """Open agreements and those closed in the last few days, newest first."""
-        sim = managed(sim_id).sim
-        found = [a for a in sim.state.agreements.agreements if a.open or not open_only]
-        found.sort(key=lambda a: (-a.made_tick, a.id))
-        return [agreement_view(sim, a) for a in found[:200]]
+        m = managed(sim_id)
+        async with m.lock:
+            sim = m.sim
+            found = [a for a in sim.state.agreements.agreements if a.open or not open_only]
+            found.sort(key=lambda a: (-a.made_tick, a.id))
+            return [agreement_view(sim, a) for a in found[:200]]
 
     @app.get("/api/simulations/{sim_id}/civics")
     async def get_civics(sim_id: str) -> CivicOverview:
-        return civic_overview(managed(sim_id).sim)
+        m = managed(sim_id)
+        async with m.lock:
+            return civic_overview(m.sim)
 
     @app.get("/api/simulations/{sim_id}/relationships")
     async def get_relationships(sim_id: str) -> RelationshipGraph:
-        return relationship_graph(managed(sim_id).sim)
+        m = managed(sim_id)
+        async with m.lock:
+            return relationship_graph(m.sim)
 
     @app.get("/api/simulations/{sim_id}/events")
     async def get_events(
@@ -155,7 +200,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     ) -> list[Event]:
         m = managed(sim_id)
-        m.flush()
+        async with m.lock:
+            m.flush()
         rows = m.repo.query_events(
             sim_id,
             citizen_id=citizen_id,
@@ -187,7 +233,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sim_id: str, limit: Annotated[int, Query(ge=1, le=5000)] = 720
     ) -> list[dict[str, float]]:
         m = managed(sim_id)
-        m.flush()
+        async with m.lock:
+            m.flush()
         return m.repo.metrics_history(sim_id, limit=limit)
 
     @app.post("/api/simulations/{sim_id}/control")
@@ -195,6 +242,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         m = managed(sim_id)
         ctl = m.controller
         if body.action == "pause":
+            # Answers at once; a tick already running finishes first.
             ctl.pause()
         elif body.action == "resume":
             ctl.resume()
@@ -202,6 +250,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ctl.pause()
             for _ in range(body.steps):
                 await ctl.step()
+            async with m.lock:
+                m.flush()
         elif body.action == "speed":
             if body.speed is None:
                 raise HTTPException(status_code=422, detail="speed is required")
@@ -209,7 +259,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ctl.set_speed(body.speed)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from None
-        m.flush()
+        m.save_status()
         m.broadcast_status()
         return m.summary()
 
@@ -224,9 +274,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/simulations/{sim_id}/snapshots", status_code=201)
     async def save_snapshot(sim_id: str, body: SnapshotRequest) -> SnapshotInfo:
         m = managed(sim_id)
-        m.flush()
-        snap_id = m.save_snapshot(body.label)
-        return SnapshotInfo(id=snap_id, tick=m.sim.clock.tick, label=body.label)
+        async with m.lock:
+            m.flush()
+            snap_id = m.save_snapshot(body.label)
+            tick = m.sim.clock.tick
+        return SnapshotInfo(id=snap_id, tick=tick, label=body.label)
 
     @app.post("/api/simulations/{sim_id}/restore")
     async def restore(sim_id: str, body: RestoreRequest) -> SimulationSummary:
@@ -254,11 +306,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except KeyError:
             await websocket.close(code=4404)
             return
+        # Take the world and subscribe with no `await` in between, so the
+        # first tick message is the one right after the world we send.
+        # (Mid-tick, `world_json` gives the world from the end of the last
+        # tick at once, and the running tick's message follows.)
+        world = await m.world_json()
         queue = m.subscribe()
+        hello = '{"type":"hello","world":' + world + "}"
         try:
-            await websocket.send_text(
-                '{"type":"hello","world":' + world_view(m.sim, m.summary()).model_dump_json() + "}"
-            )
+            await websocket.send_text(hello)
             receiver = asyncio.create_task(_drain(websocket))
             while not receiver.done():
                 getter = asyncio.create_task(queue.get())

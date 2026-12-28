@@ -33,6 +33,7 @@ class OllamaCognitionProvider:
         timeout_seconds: float = 60.0,
         max_retries: int = 1,
         keep_alive: str = "10m",
+        think: bool | None = False,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.model = model
@@ -41,6 +42,10 @@ class OllamaCognitionProvider:
         self.max_output_tokens = max_output_tokens
         self.max_retries = max_retries
         self.keep_alive = keep_alive
+        # False asks models that can reason step by step ("think") to answer
+        # straight away; None leaves it to Ollama. Not saved in snapshots: it
+        # changes speed, and recorded runs replay without a model anyway.
+        self.think = think
         self._url = base_url.rstrip("/") + "/api/chat"
         self._client = httpx.Client(timeout=timeout_seconds, transport=transport)
 
@@ -50,7 +55,7 @@ class OllamaCognitionProvider:
         options: dict[str, object] = {"num_predict": self.max_output_tokens, "seed": seed}
         if self.temperature is not None:
             options["temperature"] = self.temperature
-        return {
+        body: dict[str, object] = {
             "model": self.model,
             "messages": messages,
             "stream": False,
@@ -59,6 +64,9 @@ class OllamaCognitionProvider:
             # Keep the model loaded between ticks instead of reloading it.
             "keep_alive": self.keep_alive,
         }
+        if self.think is not None:
+            body["think"] = self.think
+        return body
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
         return self.complete(
@@ -84,6 +92,11 @@ class OllamaCognitionProvider:
                 retries=self.max_retries,
             )
         except ProviderError as exc:
+            if self.think is not None and "support thinking" in str(exc):
+                # Some Ollama versions refuse the flag for models that cannot
+                # think at all. Stop sending it and ask again.
+                self.think = None
+                return self.complete(messages, schema, seed)
             if "not found" in str(exc):
                 raise ProviderError(
                     f"{exc}. Run `ollama pull {self.model}` on the Ollama machine."
