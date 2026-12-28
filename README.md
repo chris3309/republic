@@ -20,6 +20,9 @@ in it. Nothing in the town (friendships, inequality, a famine) is scripted.
 - **Conversations**: citizens talk in pairs and groups of up to five, over
   several turns; what they say passes on facts and opinions, asks for and
   offers food, and is remembered.
+- **Families and housing**: citizens partner, have children and grow old;
+  they own or rent their homes, pay rent, buy and sell houses, get evicted
+  and sometimes sleep rough.
 - **Headless first**: runs from the command line; the web app is a client.
 
 Results are outputs of explicit, configurable assumptions. They are not
@@ -121,6 +124,7 @@ uv run republic run --citizens 50 --days 7 --out runs/demo   # also writes event
                                                              # transactions.jsonl, snapshot.json
 uv run republic replay runs/demo/snapshot.json --days 2      # continue from a snapshot
 uv run republic benchmark                                    # 100 citizens, 30 days
+uv run republic benchmark --no-housing                       # the same without the housing market
 ```
 
 ### Benchmark: 100 citizens, 30 simulated days, seed 7

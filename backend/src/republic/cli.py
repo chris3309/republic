@@ -86,6 +86,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     config.cognition = _cognition_config(args)
     if args.no_cognition:
         config.cognition.enabled = False
+    if getattr(args, "no_housing", False):
+        config.housing.enabled = False
     try:
         sim = Simulation.create(config)
     except ProviderConfigError as exc:
@@ -202,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--name", default="Republic")
     run.add_argument("--out", help="directory for events.jsonl, transactions.jsonl, snapshot")
     run.add_argument("--no-cognition", action="store_true", help="disable Tier 3 entirely")
+    run.add_argument("--no-housing", action="store_true", help="turn the housing market off")
     _provider_args(run)
     run.add_argument("--json", action="store_true", help="print the report as JSON")
     run.add_argument("--quiet", action="store_true")
@@ -213,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--seed", type=int, default=7)
     bench.add_argument("--out")
     bench.add_argument("--json", action="store_true")
+    bench.add_argument("--no-housing", action="store_true", help="turn the housing market off")
     _provider_args(bench)
     bench.set_defaults(func=cmd_benchmark)
 
