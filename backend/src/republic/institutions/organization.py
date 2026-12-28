@@ -1,10 +1,12 @@
 """Organizations: the common base for businesses and future institutions.
 
 An organization has members, optional leadership, rules, resources (a ledger
-account), objectives and a record of what it has done. The MVP has one kind,
-`Business` (see republic.economy.business). Councils, parties, courts, unions
-or newspapers will be further subclasses with their own decision procedures,
-created by citizen actions rather than scripted into the world.
+account), objectives and a record of what it has done. Two kinds exist:
+`Business` (republic.economy.business) and `Institution`
+(republic.institutions.models), whose first kind is the town council that
+citizens found themselves (republic.institutions.civics). Parties, courts,
+unions or newspapers would be further institution kinds with their own
+decision procedures, created by citizen actions rather than scripted.
 """
 
 from __future__ import annotations

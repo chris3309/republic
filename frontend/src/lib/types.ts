@@ -263,6 +263,122 @@ export interface CitizenDetail {
   reputation: number;
   died_tick: number | null;
   family: FamilyView;
+  civic: CivicView | null;
+  /** e.g. "Leader of the Town Council". */
+  roles: string[];
+}
+
+// -- Civic life (backend/src/republic/institutions/) -------------------------
+
+export interface CastVote {
+  tick: number;
+  title: string;
+  /** "yes" | "no" | "abstain" | "decree", or the chosen candidate's id in an election. */
+  vote: string;
+  support: number;
+  factors: Record<string, number>;
+}
+
+export interface CivicView {
+  day: number;
+  supports: boolean;
+  probability: number;
+  factors: Record<string, number>;
+  recent_votes: CastVote[];
+  organised_day: number;
+}
+
+export interface Law {
+  id: string;
+  rule_type: string;
+  params: Record<string, number>;
+  title: string;
+  enacted_tick: number;
+  proposer_id: string | null;
+  votes_for: number;
+  votes_against: number;
+  collected: number;
+  paid_out: number;
+  repealed_tick: number | null;
+}
+
+export interface VoteView {
+  tick: number;
+  day: number;
+  kind: "law" | "repeal" | "election" | "decree";
+  title: string;
+  proposer: PersonRef | null;
+  rule_type: string | null;
+  yes: PersonRef[];
+  no: PersonRef[];
+  abstained: number;
+  attendance: number;
+  members: number;
+  passed: boolean;
+  tally: { person: PersonRef; votes: number }[];
+  winner: PersonRef | null;
+  factors: Record<string, number>;
+}
+
+export interface InstitutionView {
+  id: string;
+  name: string;
+  kind: string;
+  procedure: "majority" | "decree";
+  location_id: string;
+  location_name: string;
+  founded_tick: number;
+  founded_day: number;
+  founders: PersonRef[];
+  members: PersonRef[];
+  leader: PersonRef | null;
+  leader_since_tick: number | null;
+  next_election_day: number;
+  quorum: number;
+  treasury: number;
+  treasury_food: number;
+  laws: Law[];
+  repealed: Law[];
+  votes: VoteView[];
+  meetings_held: number;
+  meetings_failed: number;
+  records: string[];
+}
+
+export interface DriveView {
+  id: string;
+  kind: string;
+  organizer: PersonRef;
+  signers: PersonRef[];
+  needed: number;
+  started_tick: number;
+  expires_tick: number;
+}
+
+export interface CivicStats {
+  drives_started: number;
+  drives_lapsed: number;
+  institutions_founded: number;
+  votes_held: number;
+  laws_enacted: number;
+  laws_repealed: number;
+  taxes_collected: number;
+  aid_paid: number;
+  food_aid_units: number;
+  taxes_today: number;
+  aid_today: number;
+}
+
+export interface CivicOverview {
+  enabled: boolean;
+  founding_allowed: boolean;
+  ruler_mode: string;
+  meeting_minute: number;
+  needed_signatures: number;
+  institutions: InstitutionView[];
+  drives: DriveView[];
+  stats: CivicStats;
+  rule_types: Record<string, string>;
 }
 
 export interface RelationshipGraph {

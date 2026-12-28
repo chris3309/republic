@@ -16,6 +16,7 @@ class EventCategory(StrEnum):
     MOVEMENT = "movement"
     COGNITION = "cognition"
     LIFE = "life"
+    POLITICS = "politics"
 
 
 class EventType(StrEnum):
@@ -66,6 +67,20 @@ class EventType(StrEnum):
     LIFE_STAGE_CHANGED = "life_stage_changed"
     CAME_OF_AGE = "came_of_age"
     INHERITED = "inherited"
+    DRIVE_STARTED = "drive_started"
+    DRIVE_SIGNED = "drive_signed"
+    DRIVE_LAPSED = "drive_lapsed"
+    INSTITUTION_FOUNDED = "institution_founded"
+    MEMBER_JOINED = "member_joined"
+    MEMBER_LEFT = "member_left"
+    MEETING_HELD = "meeting_held"
+    MEETING_FAILED = "meeting_failed"
+    LEADER_ELECTED = "leader_elected"
+    LAW_ENACTED = "law_enacted"
+    LAW_REPEALED = "law_repealed"
+    PROPOSAL_REJECTED = "proposal_rejected"
+    TAX_COLLECTED = "tax_collected"
+    AID_PAID = "aid_paid"
 
 
 class Event(BaseModel):

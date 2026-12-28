@@ -48,6 +48,18 @@
 - [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
 - [x] Family card in the citizen inspector, families chart, children drawn smaller
 
+## Milestone 3: Institutions (in progress)
+
+- [x] Institution framework: `Institution` organizations with members, leader, procedure (majority or decree), laws, treasury, objectives, vote history and records
+- [x] Daily civic views per adult with recorded factors (grievance, personality, how the laws treat them, friends inside)
+- [x] Founding drives at the town square: started, signed and spread by citizens' own choices; lapse without enough signatures
+- [x] Town council: joining and leaving, daily meetings with quorum, elections, proposals and votes from each member's own interests
+- [x] Pluggable law types enforced by the engine through the ledger: food tax, income tax, food price cap, minimum wage, poor relief, food aid
+- [x] Switchable government for experiments: free (default), forbidden, off, philosopher king, config-assigned ruler by decree
+- [x] Government tab (council, laws, votes, treasury, support), civic card in the citizen inspector, politics events
+- [ ] More institution kinds (parties, unions, charities, courts) and law types from other systems (rent, business licences)
+- [ ] Councils that can be dissolved, recalled or overthrown; competing councils
+
 ## Next
 
 1. **Agreements in conversation**: promises, deals and plans as moves, stored
@@ -57,10 +69,9 @@
 3. **Private businesses**: citizens found businesses (Tier 3), own them, set
    prices and hire. Bankruptcy. (Estates already pass to families; see
    SIMULATION_RULES.md §8.)
-4. **Banking and loans**, then taxation and public budgets.
-5. **Institutions**: councils, parties, unions, charities and courts as
-   `Organization` subclasses with members, rules and decision procedures,
-   created by citizen actions.
+4. **Banking and loans**; public budgets beyond the council's treasury.
+5. **More institutions**: parties, unions, charities and courts as
+   `Institution` kinds with their own decision procedures (see Milestone 3).
 6. **Experiments**: a config-diff runner for batches of seeds, comparison
    reports, dataset export (Parquet), interventions mid-run (shocks, new
    rules), and branching from the UI.
@@ -78,6 +89,10 @@
 - Food is the only consumer good, so money accumulates with workers and
   unemployment settles high (see SIMULATION_RULES.md §7).
 - One business of each kind; no competition yet.
+- Council members do not learn from consequences beyond what they observe
+  (empty shelves, no openings): a council of the unemployed can keep
+  tightening a price cap or raising a minimum wage. Meetings are only at the
+  town square; there is one council per town.
 - The UI shows the first simulation on the server; creating or switching
   simulations is API-only for now (`POST /api/simulations`).
 - Docker images are defined but were not built in the development

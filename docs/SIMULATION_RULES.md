@@ -353,3 +353,164 @@ engine without it. Draws use the `demographics` RNG stream.
 `births`, `children`, `adults`, `partnerships`, `pregnancies`, `mean_age`,
 `households`, `mean_household_size`, `deaths_old_age` (old age and natural
 causes) and `deaths_starvation`. `unemployment_rate` counts adults only.
+
+## 9. Institutions and government
+
+All numbers are fields of `InstitutionsConfig` (`config.institutions`), except
+the law formulas (`institutions/rules.py`). Code: `institutions/civics.py`.
+Draws use the `civics` RNG stream.
+
+Nothing creates a government by itself. The town starts with none; the
+engine only offers citizens civic actions and enforces what they decide.
+
+- `enabled = False` removes the system: no civic views, candidates or draws.
+- `founding_allowed = False` keeps everything else but nobody can found a
+  council. Because civic draws have their own stream, such a run is identical
+  to one with the system switched off (tested).
+- `ruler` = `philosopher_king` or `citizen` installs a council at the start
+  that decides by decree (experiments, see below).
+- Presets: `--government free|forbidden|off|philosopher_king|ruler` on the
+  CLI, `"government"` in `POST /api/simulations`.
+
+### Civic views (daily, 06:00)
+
+Every adult decides whether they want a council:
+`P(supports) = sigmoid(Σ factors / 0.25)`, drawn daily and stored with its
+factors as the citizen's `civic` view.
+
+| Factor | Value |
+|---|---|
+| baseline | −0.7 |
+| grievance | 0.9 × g, where g = 0.4 × money need + 0.3 × max(0, (hunger − 40) / 60) + 0.2 if unemployed a day or more + 0.1 × min(1, unpaid ticks / 16) |
+| status | 0.3 × status desire |
+| civic duty | 0.2 × conscientiousness |
+| sociability | 0.12 × extraversion |
+| compassion | 0.15 × empathy |
+| distrust | −0.3 × (1 − agreeableness) |
+| self-interest | −0.45 × greed × (1 − money need) |
+| approval (council exists) | 0.2 × r, where r = Σ over the laws they *believe* are in force of their support for that law (each clipped to ±1) |
+| stake (council exists) | 0.5 × min(1, \|r\|): anyone the laws touch, for good or ill, wants a say |
+| friends inside | 0.3 × share of their friends, family and partner who are members |
+| member / leader | +0.1 / +0.4 |
+
+Members whose probability falls below `leave_below` (0.15) leave.
+
+### Founding
+
+- An adult who supports a council today, when the town has none and no drive
+  is open, may choose (Tier 2) to go to the town square between 08:00 and
+  19:00 and start a **founding drive**: conviction `1.2 × (p − 0.5)`,
+  initiative `0.4 × mean(ambition, status desire, extraversion)`, effort
+  `−0.55`, plus travel. One drive per citizen every 4 days
+  (`organise_cooldown_days`).
+- The drive needs `max(3, ceil(0.1 × adults))` signatures within 3 days
+  (`min_founders`, `founders_share`, `drive_days`), or it lapses. It is posted
+  on the notice board, seen by anyone at the square and passed on in
+  conversation like other facts (beliefs `drive:<id>`).
+- Supporters who know of the drive may go and sign: conviction
+  `1.0 × (p − 0.4)`, liking for the organiser `0.35 × affinity`, effort
+  `−0.35`. Two citizens trying to found one in the same tick: the first in
+  the tick's priority order starts the drive, the second signs it.
+- At the last signature the council is founded with the signers as members;
+  the founders remember it.
+- Once there is a council, supporters who know of it may join at the square
+  (conviction `0.9 × (p − 0.45)`, friends inside, effort `−0.4`). One council
+  per town; minors can neither sign nor join.
+
+### Meetings
+
+- Daily at 18:00 (`meeting_minute`) at the square. From two hours before,
+  members may choose to attend: duty `0.25 + 0.35 × conscientiousness`,
+  grievance `0.4 × g`, stake `0.6 ×` their stake factor, status `0.25 ×
+  status desire`, leader `0.35`, election due `0.2 × ambition`, fatigue
+  `−0.6 (1 − e)²`, hunger `−0.7 h²`, effort `−0.25`, plus travel. Members
+  present and awake at 18:00 attend; nobody else counts.
+- Quorum: `max(2, ceil(0.3 × members))` (`quorum_share`). Without it the
+  meeting fails.
+- **Elections** when there is no leader or the term (10 days, `term_days`)
+  is over. Candidates: attendees with `0.5 × ambition + 0.5 × status desire +
+  0.15 × extraversion ≥ 0.55`, and the incumbent; if nobody stands, the most
+  willing attendee. Each attendee votes for the candidate with the highest
+  `affinity + 0.5 × (trust − 0.5) + 0.3 × familiarity` (`0.3 + 0.4 × status
+  desire` for themselves, `+0.1 × loyalty` for the incumbent) plus noise
+  N(0, 0.12). Most votes wins; ties go to the earlier attendee in the tick's
+  priority order.
+- **Agenda**: each attendee finds the option they support most (every law
+  type, each with the variants they would propose from their own beliefs, a
+  change to a law in force, or its repeal; options rejected in the last 3
+  days and laws younger than 5 days, `revisit_days`, are left out). Those
+  whose best support exceeds 0.2 (`propose_threshold`) want to table it; one
+  is drawn, weighted by `support × (0.5 + 0.5 × extraversion + 0.5 ×
+  ambition)`, doubled for the leader. One proposal per meeting
+  (`proposals_per_meeting`).
+- **Votes**: each attendee's support for the proposal, `+0.2 × affinity to
+  the proposer`, plus noise N(0, 0.12): yes above 0.03, no below −0.03,
+  abstain between. The proposer votes yes. It passes with more than half the
+  votes cast (`pass_share`).
+- Laws that pass take effect at once; attendees learn the laws in force and
+  the treasury. Laws are posted on the notice board (`law:<council>:<type>`
+  beliefs) and spread in conversation; income-tax payers learn of the tax when
+  it is deducted. Citizens judge laws as they *believe* them to be.
+
+### Laws and how they are enforced
+
+A citizen's **support** for a law is the sum of named factors. A personal
+gain or loss of credits per day counts as
+`1.5 × (0.5 + money need) × credits / believed daily food cost`, so the same
+sum weighs more for the poor. All prices and wages are what the citizen
+believes.
+
+| Law | Proposed variants | Support factors | Enforcement |
+|---|---|---|---|
+| Food tax | 5, 10, 20% | own food bill (half the tax passed on in prices), solidarity, funds my aid | at 06:00 the grocery pays the rate × yesterday's revenue into the treasury (as much as it has) |
+| Income tax | 5, 10, 20% | own tax bill (rate × wage income), solidarity, funds my aid | at 06:00 every citizen pays the rate × yesterday's wage income (as much as they have) |
+| Price cap | 90% and 80% of the food price they believe | cheaper food (saving × meals a day), shortage risk (`−0.8 × prudence × cut − 0.5` once they have seen empty shelves), job risk for grocery staff, fairness | the grocery's daily price rule may not go above the cap; applied at once when passed |
+| Minimum wage | the best wage they know of + 1 or + 3 | own wage (employed: the raise × shift; unemployed: 0.2 × that if they know of an opening, else nothing), job risk (`−0.8`, unemployed `−1.6`, `−2.4` with no opening known, × prudence × relative raise), fairness | no business's daily wage rule may go below it; applied at once |
+| Poor relief | 1 or 2 days of food (3 meals) a day, for adults with under 3 days' worth | own relief, compassion, funding (doubted by the conscientious when no tax is known and the treasury is low), tax payer (greedy, not needy) | at 06:00 the treasury pays the amount to each eligible adult, poorest first, until it runs out |
+| Food aid | a meal a day for up to a sixth or a third of the town | own meals, compassion, funding, tax payer | at 06:00 the treasury buys food from the farm (or, if it has none, the grocery) and hands one meal to each citizen without food, hungriest first |
+
+With `prudence = 0.3 + 0.4 × conscientiousness + 0.3 × (1 − risk
+tolerance)`, `solidarity = (0.3 × empathy + 0.1 × agreeableness − 0.3 ×
+greed − 0.05) × rate / 10` (× 0.4 when no aid law is known) and `compassion
+= 0.35 × empathy + 0.1 × agreeableness − 0.15 × greed − 0.08`. "Funds my
+aid": citizens who expect aid from a law they believe in want the taxes that
+pay for it, `personal(0.4 × expected aid × min(1, rate / 10))`, halved when
+the treasury they know of could already pay a day of it.
+
+Taxes are collected before aid is paid. Every movement goes through the
+ledger with a named reason (`food_tax`, `income_tax`, `poor_relief`,
+`food_aid_purchase`, `food_aid`); the treasury is an ordinary account
+holder, included in every conservation check. The treasury starts empty: a
+council has only the money it raises.
+
+### Decree (config-assigned rulers)
+
+- `philosopher_king`: the adult with the highest mean of wisdom
+  (openness, conscientiousness, curiosity) and benevolence (empathy,
+  honesty, agreeableness); `citizen`: the founding citizen at `ruler_index`.
+- The ruler is the council's only member; it takes no members and holds no
+  elections. Each day at the meeting hour the ruler hears every adult's
+  support for each option and weighs it against their own:
+  `support = (1 − b) × own + b × mean(everyone else's)`, with `b` the ruler's
+  benevolence. Above the proposal threshold, the best option is decreed.
+- When the ruler dies the council switches to majority rule and opens to
+  members.
+
+### What emerges in the default world
+
+In the hungry, jobless default towns (half the adults unemployed by day 2),
+councils are usually founded within the first week; drives also lapse.
+Unemployed citizens have the most grievance and free evenings, so they
+dominate meetings. In the 40-citizen trial runs (seeds 7 and 42) their
+councils passed poor relief, income and food taxes, food aid and a price cap,
+tightened the cap until the grocery could not stock its shelves, repealed it
+once members had found the shelves empty, and voted down repeals of the
+income tax pushed by the few employed members; minimum wages were proposed
+and both passed and failed.
+
+In the 100-citizen 30-day benchmark (seed 7) the council and a philosopher
+king both lowered inequality (Gini 0.70 and 0.62 against 0.76 with no
+government) but left fewer people in work when the wild food ran out (5 and
+1 employed against 20). The README has the table. Nothing here is a target:
+these are results of the rules above and are worth reading before using
+councils in experiments.

@@ -13,6 +13,7 @@ const CATEGORY_COLOURS: Record<string, string> = {
   social: "text-emerald-200",
   life: "text-red-300",
   cognition: "text-violet-200",
+  politics: "text-orange-200",
   system: "text-stone-400",
   movement: "text-stone-400",
 };
@@ -37,6 +38,16 @@ const TYPES = [
   "wages_unpaid",
   "stock_depleted",
   "cognition_decision",
+  "drive_started",
+  "institution_founded",
+  "member_joined",
+  "meeting_held",
+  "leader_elected",
+  "law_enacted",
+  "law_repealed",
+  "proposal_rejected",
+  "tax_collected",
+  "aid_paid",
   "day_started",
 ];
 
