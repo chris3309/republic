@@ -54,12 +54,18 @@ recorded:
 | Socialise (park, square) | loneliness `1.4 s^1.2 (0.5 + extraversion)`, evening, crowd size |
 | Visit a friend | loneliness, affinity, family; needs a fresh belief about where the friend is |
 | Forage (wilds) | hunger (+`1.6 h²` with no food), money need, temperament, effort `−0.75`, food already held, believed scarcity; at night only when desperate |
+| Keep an appointment | only near and during an agreement's window (SIMULATION_RULES.md §9). Debtors who meant it: promise `0.7 + 0.8 × honesty + 0.2 × loyalty`, reputation `0.25 × status desire` (0 if reputation-immune), window open `0.3`, company `0.3 × affinity` (meetings), missing goods `−0.9`. Beneficiaries collecting a delivery: expected `0.3 + 0.6 × trust`, value `0.4 × min(1, worth / 2 portions)`, window open `0.3`. Insincere debtors get no candidate. At the place they talk to the other party if present, otherwise wait |
 | Rest (home), wander (park) | tiredness, introversion, children `0.12 × min(children, 3) × (0.5 + empathy)` by day for parents; curiosity, openness |
 
 **Minors** (under the adult age) get no work, quit, job-search or shopping
 candidates, and children under the adolescent age cannot forage. The engine
 also rejects those actions from minors ("too young"), and minors never
 escalate to Tier 3.
+
+A sincere debtor short of promised food also gets `promised_food`
+`0.5 × (0.5 + honesty)` on foraging and `0.4 × (0.5 + honesty)` on buying
+food, and one short of promised credits gets `debt` `0.3 × (0.5 + honesty)`
+on working.
 
 All candidates with a destination pay a travel cost
 `−0.05 × travel ticks × (1.2 − 0.4 × patience)`. Continuing the current
@@ -155,6 +161,15 @@ rule-based speaker. The text is sanitised (control characters removed, 280
 characters) and is only shown and remembered: what changes the world is the
 move, applied by the engine (facts pass on through the gossip rules, food
 moves through the ledger only if the giver has it).
+
+Deals follow the same rule. A `propose` move names one offer the engine
+built, with fixed terms (who gives what, when and where; described in plain
+words in the move list); the model cannot change a price or a date. The
+person addressed then sees only `accept` and `decline` for that offer. An
+accepted offer becomes an agreement only if its immediate parts can be
+handed over then, and whether a promise is later kept is decided by the
+engine from the debtor's personality and situation (SIMULATION_RULES.md
+§9), never by what anyone said.
 
 A conversation is planned first and applied afterwards. Planning reads the
 world without changing it, so model-voiced conversations of the same tick are

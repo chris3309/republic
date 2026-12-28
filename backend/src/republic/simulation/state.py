@@ -9,6 +9,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from republic.agents.citizen import Citizen
+from republic.agreements.models import AgreementsState
 from republic.cognition.service import CognitionState
 from republic.economy.business import Business
 from republic.economy.ledger import LedgerTotals, Transaction
@@ -82,4 +83,5 @@ class WorldState(BaseModel):
     metrics_history: list[dict[str, float]] = []
     pregnancies: list[Pregnancy] = []
     demography: DemographyStats = Field(default_factory=DemographyStats)
+    agreements: AgreementsState = Field(default_factory=AgreementsState)
     last_planning_day: int = -1

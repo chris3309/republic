@@ -5,7 +5,14 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, Trait } from "@/components/ui/meter";
 import { api } from "@/lib/api";
-import type { CitizenDetail, DecisionRecord, FamilyView, PersonRef } from "@/lib/types";
+import type {
+  AgreementView,
+  CitizenDetail,
+  DecisionRecord,
+  FamilyView,
+  PersonRef,
+  PromiseRecord,
+} from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
 
 const RELATION_COLOURS: Record<string, string> = {
@@ -128,6 +135,65 @@ function Family({ f }: { f: FamilyView }) {
   );
 }
 
+const OUTCOME_COLOURS: Record<string, string> = {
+  open: "text-amber-200",
+  kept: "text-emerald-300",
+  broken: "text-rose-300",
+  lapsed: "text-stone-400",
+  void: "text-stone-500",
+};
+
+function dueTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function Promises({ agreements, record }: { agreements: AgreementView[]; record: PromiseRecord }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Promises and deals</CardTitle>
+        <span className="text-[10px] text-stone-500">
+          kept {record.kept} · broken {record.broken} · trusted {record.trustworthiness.toFixed(2)}
+          {record.reputation_immune && <span className="ml-1 text-violet-300">· immune</span>}
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-1.5">
+        {agreements.slice(0, 8).map((a) => (
+          <div key={a.id} className="rounded border border-stone-800 p-1.5 text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <Badge>{humanize(a.kind)}</Badge>
+              <span className={OUTCOME_COLOURS[a.outcome] ?? ""}>{a.outcome}</span>
+              <span className="ml-auto text-[10px] text-stone-500">
+                with {a.parties.map((p) => p.name).join(", ")}
+              </span>
+            </div>
+            <ul className="mt-1 space-y-0.5">
+              {a.terms.map((t, i) => (
+                <li key={i} className="flex gap-1.5 text-[10px]">
+                  <span className={OUTCOME_COLOURS[t.status] ?? ""}>{t.status}</span>
+                  <span className={t.owed_by_citizen ? "text-stone-200" : "text-stone-400"}>
+                    {t.description}
+                    {t.owed_by_citizen && t.sincere === false && (
+                      <span className="ml-1 text-rose-300/80" title="the engine's record of their intent">
+                        (never meant it)
+                      </span>
+                    )}
+                  </span>
+                  {t.due && t.status === "open" && (
+                    <span className="ml-auto shrink-0 text-stone-500">due {dueTime(t.due)}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {agreements.length === 0 && <p className="text-[11px] text-stone-500">No recent promises or deals.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citizenId: string; tick: number }) {
   const [detail, setDetail] = useState<CitizenDetail | null>(null);
   const lastFetch = useRef(0);
@@ -184,6 +250,8 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
       </Card>
 
       <Family f={d.family} />
+
+      <Promises agreements={d.agreements} record={d.promises} />
 
       <Card>
         <CardHeader>

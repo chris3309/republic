@@ -236,6 +236,39 @@ export interface FamilyView {
   family_plan: FamilyPlan | null;
 }
 
+export interface TermView {
+  /** Written by the engine. */
+  description: string;
+  kind: "deliver" | "attend";
+  status: "open" | "kept" | "broken" | "lapsed" | "void";
+  owed_by_citizen: boolean;
+  /** Whether the debtor meant it; only shown for the citizen's own terms. */
+  sincere: boolean | null;
+  /** Simulated time of the deadline, for deferred terms. */
+  due: string | null;
+  place: string | null;
+}
+
+export interface AgreementView {
+  id: string;
+  kind: string;
+  description: string;
+  outcome: "open" | "kept" | "broken" | "lapsed" | "void";
+  made_tick: number;
+  proposer: PersonRef;
+  parties: PersonRef[];
+  terms: TermView[];
+}
+
+export interface PromiseRecord {
+  kept: number;
+  broken: number;
+  /** Mean trust others hold in this citizen. */
+  trustworthiness: number;
+  /** The Ring of Gyges experiment: broken promises cost them nothing. */
+  reputation_immune: boolean;
+}
+
 export interface CitizenDetail {
   identity: CitizenIdentity;
   biography: string;
@@ -263,6 +296,8 @@ export interface CitizenDetail {
   reputation: number;
   died_tick: number | null;
   family: FamilyView;
+  agreements: AgreementView[];
+  promises: PromiseRecord;
 }
 
 export interface RelationshipGraph {

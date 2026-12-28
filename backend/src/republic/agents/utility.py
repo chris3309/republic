@@ -29,8 +29,17 @@ from republic.agents.citizen import (
     IntentionSource,
     LifeStage,
 )
+from republic.agreements.keeping import (
+    appointments,
+    believed_food_price,
+    can_hand_over,
+    is_immune,
+    owed,
+)
+from republic.agreements.models import CREDITS, TermKind
 from republic.demographics.care import dependants
 from republic.economy.business import BusinessKind
+from republic.economy.ledger import FOOD
 from republic.memory.store import belief_int
 from republic.world.grid import LocationKind
 
@@ -48,6 +57,7 @@ class Scored(BaseModel):
     target_citizen_id: str | None = None
     business_id: str | None = None
     quantity: int = 0
+    term_id: str | None = None  # APPOINTMENT: the agreement term it serves
     utility: float = 0.0
     factors: dict[str, float] = {}
     duration_ticks: int = 4
@@ -100,6 +110,9 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
     adult = c.is_adult
     may_forage = c.life_stage in (LifeStage.ADULT, LifeStage.ADOLESCENT)
     kids = len(dependants(sim, c)) if adult else 0
+    # Food and money this citizen has promised and means to hand over.
+    food_short = max(0, owed(sim, c, FOOD) - c.food)
+    money_short = max(0, owed(sim, c, CREDITS) - c.balance)
 
     def travel(loc_id: str) -> float | None:
         if c.location_id == loc_id:
@@ -190,6 +203,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                     if minute + (travel(grocery.location_id) or 0) * sim.clock.tick_minutes
                     >= grocery.shift_end_minute
                     else 0.0,
+                    **({"promised_food": 0.4 * (0.5 + p.honesty)} if food_short else {}),
                 },
                 duration_ticks=sim.clock.ticks_for_minutes(150),
             )
@@ -215,6 +229,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                         "hunger": -0.9 * h**2,
                         "on_time": 0.2 if in_shift else 0.1,
                         "unpaid": -0.05 * min(c.unpaid_wage_ticks, 24),
+                        **({"debt": 0.3 * (0.5 + p.honesty)} if money_short else {}),
                     },
                     duration_ticks=max(1, (end - minute) // sim.clock.tick_minutes),
                 )
@@ -344,6 +359,7 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                     "effort": -0.75,
                     "stocked": -0.12 * min(c.food, 6),
                     "believed_scarcity": -0.4 if wild_belief <= 1 else 0.0,
+                    **({"promised_food": 0.5 * (0.5 + p.honesty)} if food_short else {}),
                 },
                 duration_ticks=sim.clock.ticks_for_minutes(120),
             )
@@ -372,6 +388,47 @@ def score_candidates(sim: Simulation, c: Citizen) -> list[Scored]:
                 location_id=park.id,
                 factors={"curiosity": 0.3 * p.curiosity, "openness": 0.2 * p.openness},
                 duration_ticks=sim.clock.ticks_for_minutes(60),
+            )
+        )
+
+    # Go where a promise, deal or meeting is to be kept (agreements/).
+    lead = sim.clock.ticks_for_minutes(90)
+    now = sim.clock.tick
+    for _ag, term, role in appointments(sim, c):
+        if term.location_id is None or not (term.window_start - lead <= now < term.window_end):
+            continue
+        other_id = term.to_id if role == "owe" else term.from_id
+        other_rel = c.relationships.get(other_id)
+        window_open = 0.3 if now >= term.window_start else 0.0
+        if role == "owe":
+            if not term.sincere:
+                continue  # they never meant it
+            factors = {
+                "promise": 0.7 + 0.8 * p.honesty + 0.2 * p.loyalty,
+                "reputation": 0.0 if is_immune(sim, c.id) else 0.25 * p.status_desire,
+                "window_open": window_open,
+            }
+            if term.kind == TermKind.DELIVER and not can_hand_over(c, term):
+                factors["missing_goods"] = -0.9
+            if term.kind == TermKind.ATTEND and other_rel is not None:
+                factors["company"] = 0.3 * other_rel.affinity
+        else:
+            trust = other_rel.trust if other_rel is not None else 0.5
+            food_price = believed_food_price(sim, c)
+            worth = term.quantity if term.resource == CREDITS else term.quantity * food_price
+            factors = {
+                "expected": 0.3 + 0.6 * trust,
+                "value": 0.4 * min(1.0, worth / (2 * food_price)),
+                "window_open": window_open,
+            }
+        add(
+            Scored(
+                kind=IntentionKind.APPOINTMENT,
+                location_id=term.location_id,
+                target_citizen_id=other_id,
+                term_id=term.id,
+                factors=factors,
+                duration_ticks=max(1, term.window_end - now),
             )
         )
 
@@ -454,6 +511,7 @@ def to_intention(sim: Simulation, sc: Scored, source: IntentionSource) -> Intent
         target_citizen_id=sc.target_citizen_id,
         business_id=sc.business_id,
         quantity=sc.quantity,
+        term_id=sc.term_id,
         source=source,
         started_tick=sim.clock.tick,
         expires_tick=sim.clock.tick + max(1, sc.duration_ticks) + _travel_allowance(sim),

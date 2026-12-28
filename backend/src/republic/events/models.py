@@ -66,6 +66,12 @@ class EventType(StrEnum):
     LIFE_STAGE_CHANGED = "life_stage_changed"
     CAME_OF_AGE = "came_of_age"
     INHERITED = "inherited"
+    AGREEMENT_MADE = "agreement_made"
+    DEAL_DECLINED = "deal_declined"
+    DEAL_FAILED = "deal_failed"
+    PROMISE_KEPT = "promise_kept"
+    PROMISE_BROKEN = "promise_broken"
+    PROMISE_LAPSED = "promise_lapsed"
 
 
 class Event(BaseModel):

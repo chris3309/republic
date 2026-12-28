@@ -52,6 +52,12 @@ def _print_report(report: RunReport) -> None:
     print(f"  food per capita  {m.get('food_per_capita', 0):.1f}")
     print(f"  gini (wealth)    {m.get('gini', 0):.3f}")
     print(f"  friendships      {m.get('friendships', 0):.0f}")
+    print(
+        f"  agreements       {m.get('agreements_made', 0):.0f} made, "
+        f"{m.get('promises_kept', 0):.0f} promises kept, "
+        f"{m.get('promises_broken', 0):.0f} broken "
+        f"({m.get('promise_keep_rate', 0):.0%} kept), mean trust {m.get('mean_trust', 0):.2f}"
+    )
     cost = m.get("cognition_cost_micro_usd", 0) / 1e6
     calls = m.get("cognition_calls", 0)
     tokens = m.get("cognition_tokens", 0)

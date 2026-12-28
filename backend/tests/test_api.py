@@ -123,6 +123,15 @@ def test_events_citizen_detail_and_metrics(client: TestClient) -> None:
     assert metrics[-1]["money_supply"] == metrics[0]["money_supply"]
     graph = client.get(f"/api/simulations/{sim_id}/relationships").json()
     assert graph["nodes"]
+    assert set(detail["promises"]) == {"kept", "broken", "trustworthiness", "reputation_immune"}
+    assert isinstance(detail["agreements"], list)
+    deals = client.get(f"/api/simulations/{sim_id}/agreements").json()
+    assert isinstance(deals, list)
+    for deal in deals:
+        assert deal["terms"] and deal["outcome"] in ("open", "kept", "broken", "lapsed", "void")
+        involved = client.get(f"/api/simulations/{sim_id}/citizens/{deal['proposer']['id']}")
+        assert deal["id"] in [a["id"] for a in involved.json()["agreements"]]
+    assert "promise_keep_rate" in metrics[-1]
     assert client.get(f"/api/simulations/{sim_id}/citizens/nope").status_code == 404
     assert client.get("/api/simulations/nope").status_code == 404
 

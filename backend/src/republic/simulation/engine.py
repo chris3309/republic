@@ -37,6 +37,7 @@ from republic.agents.utility import (
     score_candidates,
     to_intention,
 )
+from republic.agreements import keeping as agreements
 from republic.analytics.metrics import compute_metrics
 from republic.cognition.factory import ProviderConfigError, UnavailableProvider, make_provider
 from republic.cognition.provider import CognitionProvider, CognitionRequest
@@ -110,6 +111,12 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.LIFE_STAGE_CHANGED: EventCategory.LIFE,
     EventType.CAME_OF_AGE: EventCategory.LIFE,
     EventType.INHERITED: EventCategory.ECONOMY,
+    EventType.AGREEMENT_MADE: EventCategory.SOCIAL,
+    EventType.DEAL_DECLINED: EventCategory.SOCIAL,
+    EventType.DEAL_FAILED: EventCategory.SOCIAL,
+    EventType.PROMISE_KEPT: EventCategory.SOCIAL,
+    EventType.PROMISE_BROKEN: EventCategory.SOCIAL,
+    EventType.PROMISE_LAPSED: EventCategory.SOCIAL,
 }
 
 EventValue = int | float | str | bool | None
@@ -595,6 +602,7 @@ class Simulation:
             daily_forgetting(c, tick, self.cfg.memory)
         market.daily_planning(self)
         daily_demographics(self)
+        agreements.daily(self)
         self._update_reputation()
         for c in self.alive:
             self._refresh_goals(c)
@@ -607,13 +615,17 @@ class Simulation:
 
     def _update_reputation(self) -> None:
         sums: dict[str, list[float]] = {}
+        trusts: dict[str, list[float]] = {}
         for c in self.state.citizens:
             for rel in c.relationships.values():
                 if rel.familiarity > 0.05:
                     sums.setdefault(rel.target_id, []).append(rel.affinity)
+                    trusts.setdefault(rel.target_id, []).append(rel.trust)
         for c in self.state.citizens:
             vals = sums.get(c.id, [])
             c.reputation = round(sum(vals) / len(vals), 4) if vals else 0.0
+            tvals = trusts.get(c.id, [])
+            c.trustworthiness = round(sum(tvals) / len(tvals), 4) if tvals else 0.0
 
     def _refresh_goals(self, c: Citizen) -> None:
         p = c.personality
@@ -931,6 +943,21 @@ class Simulation:
             c.beliefs.pop(f"whereabouts:{it.target_citizen_id}", None)
             c.intention = None
             return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
+        if it.kind == IntentionKind.APPOINTMENT:
+            # At the agreed place: talk to the other party if they are here,
+            # otherwise wait for them.
+            other = self.citizens.get(it.target_citizen_id or "")
+            if (
+                other is not None
+                and other.alive
+                and other.activity != Activity.SLEEPING
+                and other.talked_tick != self.clock.tick
+                and self.can_talk(c, other)
+            ):
+                return Action(
+                    citizen_id=c.id, kind=ActionKind.TALK, target_citizen_id=other.id, origin=origin
+                )
+            return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
         if it.kind == IntentionKind.SOCIALIZE:
             partner = self._pick_partner(c)
             if partner is not None:
@@ -1107,6 +1134,8 @@ class Simulation:
         if self.cfg.demographics.enabled:
             after_conversations(self, convos)
             feed_children(self)
+        # Promises and deals: handovers, attendance and deadlines.
+        agreements.tick(self)
 
     def _simple(self, c: Citizen, kind: ActionKind) -> None:
         if kind == ActionKind.SLEEP:

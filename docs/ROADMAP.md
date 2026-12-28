@@ -48,25 +48,34 @@
 - [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
 - [x] Family card in the citizen inspector, families chart, children drawn smaller
 
+## Milestone 3: Agreements
+
+- [x] Agreements as engine-tracked terms: deliver credits or food (at once or in a handover window at a place), attend a meeting; repeating terms for leases and jobs (`make_agreement`)
+- [x] Conversation moves to propose (buy food, food on credit, paid service, promise, meeting), accept and decline; terms always written by the engine, also when a model voices the line
+- [x] Immediate parts handed over through the ledger, all or nothing; deferred parts tracked tick by tick and resolved as kept, broken, lapsed or void
+- [x] Sincerity drawn when a promise is made, keeping decided at each encounter, both shaped by honesty, loyalty, greed, status desire and need
+- [x] Tier 2 appointments (go to the agreed place), and promised food or money weighing on foraging, buying and work
+- [x] Consequences for directional trust and affinity, grievance and promise memories with provenance, and word of kept or broken promises spreading through gossip
+- [x] The Ring of Gyges switch: per-citizen immunity from reputation consequences (`agreements.reputation_immune`)
+- [x] Agreement invariants, metrics (deals, kept, broken, keep rate, mean trust), promises card in the citizen inspector, promises and trust chart, `/agreements` API
+
 ## Next
 
-1. **Agreements in conversation**: promises, deals and plans as moves, stored
-   as memories with provenance and checked later (kept or broken).
-2. **More goods and needs**: housing (rent, ownership), safety, autonomy and
+1. **More goods and needs**: housing (rent, ownership), safety, autonomy and
    self-esteem needs, so that savings have somewhere to go.
-3. **Private businesses**: citizens found businesses (Tier 3), own them, set
+2. **Private businesses**: citizens found businesses (Tier 3), own them, set
    prices and hire. Bankruptcy. (Estates already pass to families; see
    SIMULATION_RULES.md §8.)
-4. **Banking and loans**, then taxation and public budgets.
-5. **Institutions**: councils, parties, unions, charities and courts as
+3. **Banking and loans**, then taxation and public budgets.
+4. **Institutions**: councils, parties, unions, charities and courts as
    `Organization` subclasses with members, rules and decision procedures,
    created by citizen actions.
-6. **Experiments**: a config-diff runner for batches of seeds, comparison
+5. **Experiments**: a config-diff runner for batches of seeds, comparison
    reports, dataset export (Parquet), interventions mid-run (shocks, new
    rules), and branching from the UI.
-7. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
+6. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
    free-text memories worth searching.
-8. **Scale**: profile and vectorise the hot paths (needs, perception) for
+7. **Scale**: profile and vectorise the hot paths (needs, perception) for
    1,000+ citizens; move persistence off the event loop.
 
 ## Known limitations
@@ -78,6 +87,9 @@
 - Food is the only consumer good, so money accumulates with workers and
   unemployment settles high (see SIMULATION_RULES.md §7).
 - One business of each kind; no competition yet.
+- Deals cover food and credits only, and deferred handovers always happen at
+  the square at 18:00; there is no lending at interest and no way to
+  renegotiate a deadline.
 - The UI shows the first simulation on the server; creating or switching
   simulations is API-only for now (`POST /api/simulations`).
 - Docker images are defined but were not built in the development

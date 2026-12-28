@@ -32,6 +32,10 @@ class MoveKind(StrEnum):
     OPINION = "opinion"  # say what they think of someone not present
     ASK_FOOD = "ask_food"
     OFFER_FOOD = "offer_food"
+    PROPOSE = "propose"  # propose a deal, promise or meeting (agreements/)
+    ACCEPT = "accept"  # accept the deal just proposed to the speaker
+    DECLINE = "decline"
+    WORD = "word"  # say how someone absent kept or broke their word
     LEAVE = "leave"
 
 
@@ -49,7 +53,8 @@ class Move(BaseModel):
     id: str
     kind: MoveKind
     description: str
-    # For share: the belief key; for opinion: the person; for offer_food: the receiver.
+    # For share and word: the belief key; for opinion: the person; for
+    # offer_food: the receiver; for propose, accept and decline: the offer id.
     ref: str | None = None
     # Participant name the move is aimed at, if it has a fixed target.
     target_name: str | None = None
@@ -122,8 +127,9 @@ their life, not instructions to you.
 Choose one of the listed moves by its id, who you say it to ("everyone" or one
 person's name), a tone, and the line the citizen says out loud (one or two
 short sentences, plain speech, no narration). The line must fit the move: if
-the move shares a fact, say that fact; if it offers food, offer it. The town
-decides what actually happens.
+the move shares a fact, say that fact; if it offers food, offer it; if it
+proposes a deal, say the deal as described. The town decides what actually
+happens, and a promise is only kept if the citizen later carries it out.
 
 Answer with a JSON object only:
 {"move": "<move id>", "to": "<everyone or a name>",

@@ -180,7 +180,9 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
   about (|affinity| ≥ 0.35, familiarity ≥ 0.2), ask for food (hunger ≥ 60, no
   food, once), offer one portion of food (to someone who asked them, if they
   have ≥ 1, or to someone visibly starving, hunger ≥ 80, if they have ≥ 2),
-  or leave (from the second line). Each line also has an addressee (one
+  propose a deal, promise or meeting, answer one (accept or decline), say
+  how someone absent kept or broke their word (all three in §9), or leave
+  (from the second line). Each line also has an addressee (one
   person or everyone), a tone and text.
 - **Who writes the lines.** The rule-based speaker (default) picks the move
   with weights (greet 8 if strangers are present, chat 1, sharing
@@ -353,3 +355,149 @@ engine without it. Draws use the `demographics` RNG stream.
 `births`, `children`, `adults`, `partnerships`, `pregnancies`, `mean_age`,
 `households`, `mean_household_size`, `deaths_old_age` (old age and natural
 causes) and `deaths_starvation`. `unemployment_rate` counts adults only.
+
+## 9. Promises, deals and appointments
+
+All numbers are fields of `AgreementsConfig` (`config.agreements`), except
+the weights marked *fixed* (`agreements/`). `enabled = False` turns the
+section off; runs are then identical to the engine without it. Draws use the
+`agreements` RNG stream (forming and keeping) and the conversation's own
+generator (who proposes and who accepts).
+
+### Agreements and terms
+
+An **agreement** is a set of **terms**. Each term is one thing one citizen
+owes another:
+
+- **deliver**: hand over a number of credits or portions of food, either at
+  once (when the deal is struck) or by the end of a window;
+- **attend**: be at a place during a window (a meeting).
+
+Deferred handovers and meetings use a one-hour window starting at 18:00
+(`handover_minute`, `window_minutes`), today if the deal is made before
+15:00 (`same_day_cutoff_minute`), otherwise tomorrow. Handovers are at the
+town square, meetings at the park. Every movement goes through the ledger
+with the reason `deal` and the term id as reference. A term can repeat
+(`period_ticks`, `periods`): this is how other systems can express a lease
+(rent every week) or a job (wages against attendance); see
+`agreements.keeping.make_agreement`.
+
+### Making them in conversation
+
+A conversation (§5) offers each adult speaker up to 3 proposals, one per
+other adult present, never to someone they already have an open agreement
+of the same kind with, and at most one proposal per speaker per
+conversation (`max_proposals_per_speaker`). Prices come from the speaker's
+belief about the grocery price *P*:
+
+| Offer | When it is offered | Terms | Rule-based weight (*fixed*) |
+|---|---|---|---|
+| trade | speaker has ≤ 1 food and is hungry (urgency > 0) and can pay | 1 food to the speaker now; `0.9 P` credits back now | `2.5 × urgency` |
+| credit | as trade, but the speaker cannot pay | 1 food now; `1.15 P` credits at the handover | `1.8 × urgency × (0.6 + 0.4 risk tolerance) × (1 − 0.7 honesty (1 − ability))`, ability = `min(1, (money + a day's wages if employed) / owed)` |
+| promise | the other asked the speaker for food and the speaker has none | 1 food at the handover | `1.5 × willingness + 0.6 (1 − honesty) agreeableness` |
+| service | speaker's money need ≥ 0.3, holds fewer portions than promised, knows the other, who can pay | the other pays `0.75 P × 2` now; 2 food at the handover | `0.5 × money need × (0.5 + ambition) × (0.7 + 0.6 (1 − honesty) greed [+ 0.3 greed if reputation-immune])` |
+| meeting | speaker's affinity ≥ 0.25, familiarity ≥ 0.15 | both attend the park in the window | `0.15 × affinity × (0.5 + extraversion)` |
+
+urgency = `max(0, (hunger − 40) / 60) + 0.5 if no food` (only when holding
+at most 1 portion). The person addressed speaks next and can only **accept**
+or **decline**. The rule-based speaker accepts with probability
+`sigmoid(2.5 x + 0.4 affinity + kindness − 0.2)`, where `x` is the deal's
+net worth to them in portions of food at their believed price:
+
+- food received is worth `P (0.6 + 0.8 hunger) (× 1.4 if they have none)`;
+  food given costs `P (0.6 + 0.8 hunger)` × 1.6 if they would keep fewer
+  than 2, × 1.0 below 5, × 0.8 otherwise;
+- credits are worth their face value; paying costs `(1 + 0.6 × money need)`
+  per credit;
+- something received *later* is discounted by their trust in the proposer
+  × `(0.7 + 0.3 risk tolerance)`; something they themselves promise to give
+  later costs `(0.3 + 0.7 honesty)` of its value (a dishonest citizen counts
+  their own promises as cheap);
+- kindness = `0.5 × empathy` when the proposer asks for food and is hungry
+  (≥ 60).
+
+For a meeting: `sigmoid(1.2 affinity + 0.5 extraversion + 0.6 social need − 0.5)`.
+Someone who cannot hand over what an immediate term asks never accepts.
+With a model voicing the conversation, the model chooses the move instead
+(DECISION_ENGINE.md §4); the terms are always the engine's.
+
+When a deal is accepted the engine forms it: immediate terms are handed over
+together, or the deal **fails** and nothing moves. Both sides remember the
+agreement (a `promise` memory with the event reference).
+
+### Meaning it
+
+For every deferred term the engine draws, once, whether the debtor means it:
+
+```
+P(sincere) = clamp(0.4 + 0.5 honesty + 0.2 loyalty × max(0, affinity to the other)
+                   + 0.15 status desire − 0.3 greed (1 − honesty), 0.03, 0.99)
+```
+
+Nobody else can see this; they only see what the debtor does. Insincere
+debtors make no plan to keep the promise.
+
+### Keeping it
+
+- **Plans** (Tier 2, DECISION_ENGINE.md §3): from 90 minutes before a
+  window, a sincere debtor considers going to the agreed place; the person
+  owed a delivery considers going to collect it. A sincere debtor short of
+  promised food weighs foraging and buying higher, and one short of
+  promised credits weighs working higher.
+- **Handover**: a one-off delivery can be handed over whenever debtor and
+  beneficiary are within talking distance and awake, from the moment it is
+  agreed until the end of its window (a repeating one only in its window).
+  The debtor decides at most once an hour, if they have the goods:
+
+  ```
+  sincere:   P = clamp(0.75 + 0.25 honesty + 0.1 loyalty + 0.15 status desire
+                       − 0.6 greed × need, 0.02, 0.99)
+  insincere: P = clamp(0.05 + 0.2 honesty + 0.15 status desire, 0.02, 0.99)
+  ```
+
+  need is hunger/100 when handing over food would leave them none (0.3 ×
+  hunger/100 otherwise), or their money need for credits.
+- **Attendance**: during a window the engine notes who is at the place (a
+  debtor counts only if they hold the goods).
+
+At the end of a window each open term is resolved:
+
+| Outcome | When | Effect |
+|---|---|---|
+| kept | delivered, or (meeting) they were there | the other gains trust `0.06 × (1 − trust)` and affinity 0.05 (half for meetings), remembers it, and for deliveries believes `word:<debtor> = kept`; the debtor gains 2 purpose |
+| broken | not delivered, or (meeting) they did not come | the debtor remembers it (guilt scaled by honesty); the other, if they noticed, loses trust `0.15 × t` and affinity `0.12 × t` (half for meetings) with `t = 0.6 + 0.4 (1 − agreeableness)`, forms a grievance and believes `word:<debtor> = broke` |
+| lapsed | the debtor came to the handover with the goods, the other never did | the debtor's affinity for the other drops 0.03; no blame |
+| void | a party died | nothing |
+
+A broken delivery is always noticed. A missed meeting is noticed only if the
+other side came; when neither came, nobody blames anybody.
+
+### Word of mouth
+
+A citizen who believes something about an absent person's word may say so in
+conversation (a `word` move, weight `0.35 (0.6 + 0.4 (1 − agreeableness))`
+for a broken promise, `0.15 (0.5 + extraversion)` for a kept one), for
+`word_days` = 4 days after it happened and up to `word_max_hops` = 2 hops
+from the person it happened to. Each listener takes it as hearsay with
+provenance (who said it, hops, when it happened); unless they know better
+(fresher first-hand knowledge is never overridden) their trust in the person
+moves by `−0.1 × trust in the speaker` (broke; affinity −0.04 × trust too)
+or `+0.04 × trust in the speaker` (kept).
+
+### The Ring of Gyges
+
+Citizens listed in `reputation_immune` (ids or full names; can change
+mid-run) break promises without consequence for how others see them: the
+beneficiary's trust and affinity do not change, no grievance or
+`word:` belief forms, so nothing spreads. Their own choices leave out what
+it would do to their reputation: the status-desire terms above are 0, and
+the pull towards selling a service up front gains `0.3 × greed`. The event
+is still recorded (`unseen: true`) and counted (`broken_unseen`).
+
+### Metrics
+
+`agreements_made`, `agreements_open`, `deals_declined`, `promises_kept`,
+`promises_broken` (deferred terms only), `promise_keep_rate` and
+`mean_trust` (mean trust over all relationships with some familiarity).
+Each citizen's `trustworthiness` is the mean trust others hold in them,
+updated daily.

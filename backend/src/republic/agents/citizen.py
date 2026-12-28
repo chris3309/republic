@@ -91,6 +91,7 @@ class IntentionKind(StrEnum):
     FORAGE = "forage"
     QUIT_JOB = "quit_job"
     WANDER = "wander"
+    APPOINTMENT = "appointment"  # go where a promise or deal is to be kept
 
 
 class IntentionSource(StrEnum):
@@ -107,6 +108,8 @@ class Intention(BaseModel):
     target_citizen_id: str | None = None
     business_id: str | None = None
     quantity: int = 0
+    # The agreement term this intention serves (APPOINTMENT only).
+    term_id: str | None = None
     source: IntentionSource
     started_tick: int
     expires_tick: int
@@ -130,6 +133,9 @@ class Relationship(BaseModel):
     is_partner: bool = False
     # 0..1: romantic attachment this citizen feels. Grows only between adults.
     attachment: float = 0.0
+    # Promises the other made to this citizen and kept or broke (agreements/).
+    promises_kept: int = 0
+    promises_broken: int = 0
     interactions: int = 0
     last_interaction_tick: int | None = None
 
@@ -243,6 +249,7 @@ class Citizen(BaseModel):
     # Social state.
     relationships: dict[str, Relationship] = {}
     reputation: float = 0.0  # mean affinity others hold towards them (computed)
+    trustworthiness: float = 0.0  # mean trust others hold in them (computed daily)
 
     # Bookkeeping.
     alive: bool = True
