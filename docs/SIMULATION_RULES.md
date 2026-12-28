@@ -305,7 +305,9 @@ knowing before reading results:
   citizens owned, inherited or claimed the houses they lived in. In the
   100-citizen benchmark rents moved little (30 to 32 a day) and the market
   had no empty house left by day 30.
-- Promises and deals (§12) are made several times a day. In the 100-citizen
+- Promises and deals (§12) are made several times a day. The figures in this
+  paragraph were measured before businesses, housing and the council
+  existed. In the 100-citizen
   benchmark (seed 7, 30 days) citizens made 546 agreements, mostly meetings,
   food trades and food on credit; 63% of the promises falling due were kept.
   Credit is the weak spot: with most of the town unemployed, borrowers
@@ -316,6 +318,16 @@ knowing before reading results:
   towns over 90 days, starvation deaths were about the same with and
   without agreements (21.1 against 20.0 on average): deals move food to the
   hungry, and a request to sell can be answered with a gift.
+- With everything on (40 citizens, 90 days), most towns pass a food price
+  cap around day 20 and tighten it to about 18 by day 30, below what farms
+  charge, so shops cannot restock and the town starves unless the council
+  repeals the cap. With agreements off, councils repealed it in 4 of 4 seeds
+  (7, 1, 2, 8) and most of the town survived; with agreements on, the cap
+  stayed in force in all four and the towns starved (8 seeds: whole-town
+  starvation in 6 with agreements, 2 without). Hungry citizens buying food
+  from each other seem to hide the shortage from the council. With the
+  council off, agreements made no difference to survival (140 alive in
+  both cases over the same 4 seeds).
 
 Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
