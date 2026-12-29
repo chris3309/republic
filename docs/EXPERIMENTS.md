@@ -30,10 +30,11 @@ docker compose run --rm -v "$PWD/runs:/app/runs" backend \
   republic experiment run great_reset --out runs/great_reset
 ```
 
-Runs go to a pool of processes (up to 4 by default, `--workers N`). On the
-development machine (4 vCPU) one 40-citizen, 60-day run takes about a minute,
-so a two-arm preset with 5 seeds takes a few minutes and a four-arm one
-about twice that. Shorter tries: `--days 30 --seeds 3`.
+Runs go to a pool of processes (up to 4 by default, `--workers N`). On an
+Apple M1 Pro one 40-citizen, 60-day run takes one to two minutes with several
+going at once; the Great Reset at its default size (2 arms, 5 seeds) took just
+under three minutes with `--workers 5`, and a four-arm preset takes about twice
+that. Shorter tries: `--days 30 --seeds 3`.
 
 `--days` must leave room for the preset's changes: the Great Reset happens on
 day 30, so it needs at least 31 days.
@@ -63,7 +64,9 @@ The report has:
 - **Over time**: the first three metrics day by day.
 - **Divergence**: for each variant and seed, the first day its history
   (every event, leaving out the experiment's own markers) differs from the
-  baseline's. An arm that changes nothing is identical on every seed.
+  baseline's. An arm that changes nothing is identical on every seed. The
+  first difference can be tiny, such as one conversation's recorded quality,
+  so read it together with the results.
 - **Followed citizens**: for experiments about one person (Ring of Gyges,
   Free Will), that founding citizen's fate in each arm.
 - **Ranking**: for experiments with `rank_by` (Veil of Ignorance).
