@@ -415,6 +415,35 @@ class AgreementsConfig(BaseModel):
     reputation_immune: list[str] = []
 
 
+class GoalsConfig(BaseModel):
+    """Goals citizens keep for days or weeks (agents/goals.py). Documented in
+    SIMULATION_RULES.md §13. `enabled = False` turns the section off; runs are
+    then identical to the engine without it."""
+
+    enabled: bool = True
+    # How many goals a citizen pursues at once, and how many of those may be
+    # long-term (savings, a home, a business).
+    max_active: int = Field(default=3, ge=1, le=6)
+    max_long_term: int = Field(default=1, ge=0, le=3)
+    # Daily choice to take a goal on: P(yes) = sigmoid(sum of factors / temperature).
+    adoption_temperature: float = Field(default=0.15, gt=0.0)
+    # Commitment (0..1): where it starts, what a day with headway adds, what a
+    # day without costs (more for impatient, careless people), and the level
+    # below which the goal is given up.
+    initial_commitment: float = Field(default=0.6, gt=0.0, le=1.0)
+    commitment_gain: float = Field(default=0.1, ge=0.0, le=1.0)
+    commitment_loss: float = Field(default=0.08, ge=0.0, le=1.0)
+    abandon_below: float = Field(default=0.2, ge=0.0, lt=1.0)
+    # Days before a citizen takes on a kind of goal they gave up on again.
+    cooldown_days: int = Field(default=4, ge=0)
+    # Scales how strongly goals weigh on decisions. 0 = held, but without effect.
+    influence: float = Field(default=1.0, ge=0.0, le=3.0)
+    # Purpose gained on reaching a goal, and lost on giving one up.
+    purpose_change: float = Field(default=8.0, ge=0.0, le=100.0)
+    # Finished goals each citizen keeps on record.
+    history_kept: int = Field(default=8, ge=1)
+
+
 class WorldConfig(BaseModel):
     movement_points_per_tick: int = 10
     house_capacity: int = 3
@@ -438,6 +467,7 @@ class SimulationConfig(BaseModel):
     housing: HousingConfig = HousingConfig()
     institutions: InstitutionsConfig = InstitutionsConfig()
     agreements: AgreementsConfig = AgreementsConfig()
+    goals: GoalsConfig = GoalsConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).

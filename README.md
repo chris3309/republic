@@ -250,7 +250,8 @@ explains why. These are emergent results of the current rules, not targets.
   step, speed (ticks per real second), settings (name labels; overlays for
   hunger, energy, loneliness and wealth).
 - **Town**: drag to pan, scroll to zoom, click a citizen or a building.
-- **Inspect**: identity, activity, position, needs, finances, goals, recent
+- **Inspect**: identity, activity, position, needs, finances, goals (progress,
+  commitment, and those reached or given up), recent
   decisions with their utility scores and factors, relationships in both
   directions, memories, beliefs with provenance, personality, action history.
   Buildings show their business, its owner, staff, residents and who is
@@ -264,7 +265,8 @@ explains why. These are emergent results of the current rules, not targets.
   prices and wages, food flows, Gini, needs, the wealth distribution,
   businesses (open and closed, with owners), how many are founded and fail,
   owners' savings against everyone else's, and Tier 3 usage.
-- **Society**: the directional relationship graph, friendships and mood.
+- **Society**: the directional relationship graph, goals set, reached and given
+  up, friendships and mood.
 - **Government**: the founding drive or council, its leader, members,
   treasury, laws in force with what they collected or paid, every vote with
   its count and the proposer's reasons, and charts of support, membership,
@@ -282,7 +284,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 166 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 238 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

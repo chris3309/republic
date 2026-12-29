@@ -104,6 +104,14 @@
 - [x] The Ring of Gyges switch: per-citizen immunity from reputation consequences (`agreements.reputation_immune`)
 - [x] Agreement invariants, metrics (deals, kept, broken, keep rate, mean trust), promises card in the citizen inspector, promises and trust chart, `/agreements` API
 
+## Milestone 7: Goals
+
+- [x] Goals kept for days or weeks: find work, secure food, make friends, build savings, own a home, start a business; taken on daily with recorded factors
+- [x] Progress measured from what the citizen knows; commitment that grows with headway and fades without it; goals reached, or given up with a cooldown
+- [x] A named goal factor in Tier 2 scoring, the venture decision and the housing decision, crowded out by hunger and exhaustion; progress in the Tier 3 context
+- [x] Goals card with progress, commitment and past goals in the citizen inspector, goals chart, events, memories, metrics and invariants
+- [ ] Goals about other people and the town (helping someone, being respected, leading the council), and goals that partners share
+
 ## Next
 
 1. **More goods and needs**: safety, autonomy and self-esteem needs, so that

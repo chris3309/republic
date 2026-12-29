@@ -9,7 +9,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from republic.agents.citizen import Activity, IntentionKind, LifeStage, Needs, Personality
+from republic.agents.citizen import (
+    Activity,
+    GoalKind,
+    IntentionKind,
+    LifeStage,
+    Needs,
+    Personality,
+)
 from republic.simulation.clock import SimClock
 
 
@@ -98,6 +105,12 @@ class Appointment:
 
 
 @dataclass(frozen=True, slots=True)
+class HeldGoal:
+    kind: GoalKind
+    strength: float  # commitment, scaled by the run's goal influence
+
+
+@dataclass(frozen=True, slots=True)
 class CivicObservation:
     supports: bool
     probability: float
@@ -151,6 +164,8 @@ class CitizenObservation:
     money_short: bool
     reputation_immune: bool
     appointments: tuple[Appointment, ...]
+    goals: tuple[HeldGoal, ...]
+    read_board_today: bool
     civic: CivicObservation | None
     may_escalate: bool
     last_trigger_day: Mapping[str, int]

@@ -13,13 +13,12 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
-from republic.agents import conversation
+from republic.agents import conversation, goals
 from republic.agents.actions import Action, ActionKind, Scored
 from republic.agents.citizen import (
     ActionRecord,
     Activity,
     Citizen,
-    Goal,
     IntentionKind,
     IntentionSource,
     LifeStage,
@@ -124,6 +123,9 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.PROMISE_KEPT: EventCategory.SOCIAL,
     EventType.PROMISE_BROKEN: EventCategory.SOCIAL,
     EventType.PROMISE_LAPSED: EventCategory.SOCIAL,
+    EventType.GOAL_SET: EventCategory.LIFE,
+    EventType.GOAL_ACHIEVED: EventCategory.LIFE,
+    EventType.GOAL_ABANDONED: EventCategory.LIFE,
     EventType.VENTURE_PLANNED: EventCategory.ECONOMY,
     EventType.BUSINESS_FOUNDED: EventCategory.ECONOMY,
     EventType.VENTURE_FAILED: EventCategory.ECONOMY,
@@ -408,7 +410,6 @@ class Simulation:
             if c.employer_id is not None:
                 emp = self.businesses[c.employer_id]
                 believe(c, f"wage:{emp.id}", emp.wage_per_tick, KnowledgeSource.INNATE, 0)
-            self._refresh_goals(c)
 
     def _holder(self, holder_id: str) -> AccountHolder:
         if holder_id in self.citizens:
@@ -750,8 +751,7 @@ class Simulation:
         enterprise.daily_ventures(self)
         agreements.daily(self)
         self._update_reputation()
-        for c in self.alive:
-            self._refresh_goals(c)
+        goals.daily(self)
         self.emit(
             EventType.DAY_STARTED,
             f"Day {self.clock.day + 1} begins ({self.clock.now:%A %d %B %Y}).",
@@ -772,90 +772,6 @@ class Simulation:
             c.reputation = round(sum(vals) / len(vals), 4) if vals else 0.0
             tvals = trusts.get(c.id, [])
             c.trustworthiness = round(sum(tvals) / len(tvals), 4) if tvals else 0.0
-
-    def _refresh_goals(self, c: Citizen) -> None:
-        p = c.personality
-        goals: list[Goal] = []
-        if not c.is_adult:
-            if c.needs.social > 55:
-                goals.append(
-                    Goal(
-                        kind="make_friends",
-                        description="Play with others",
-                        priority=0.5,
-                        horizon="short",
-                    )
-                )
-            if p.curiosity > 0.65:
-                goals.append(
-                    Goal(
-                        kind="explore",
-                        description="Find out about the town",
-                        priority=0.3,
-                        horizon="long",
-                    )
-                )
-            c.goals = goals
-            return
-        if c.employer_id is None:
-            goals.append(
-                Goal(kind="find_work", description="Find a job", priority=0.8, horizon="short")
-            )
-        if c.food < 2 or c.balance < 400:
-            goals.append(
-                Goal(
-                    kind="secure_food",
-                    description="Make sure I have food",
-                    priority=0.9,
-                    horizon="short",
-                )
-            )
-        if c.needs.social > 55:
-            goals.append(
-                Goal(
-                    kind="make_friends",
-                    description="Spend time with people",
-                    priority=0.5,
-                    horizon="short",
-                )
-            )
-        if p.greed > 0.62 or p.ambition > 0.65:
-            goals.append(
-                Goal(
-                    kind="build_wealth",
-                    description="Build up savings",
-                    priority=0.5,
-                    horizon="long",
-                )
-            )
-        if p.status_desire > 0.62:
-            goals.append(
-                Goal(
-                    kind="earn_respect",
-                    description="Be well regarded in town",
-                    priority=0.4,
-                    horizon="long",
-                )
-            )
-        if p.empathy > 0.65:
-            goals.append(
-                Goal(
-                    kind="help_others",
-                    description="Look after people in need",
-                    priority=0.4,
-                    horizon="long",
-                )
-            )
-        if p.curiosity > 0.65:
-            goals.append(
-                Goal(
-                    kind="explore",
-                    description="Learn what is going on in town",
-                    priority=0.3,
-                    horizon="long",
-                )
-            )
-        c.goals = goals
 
     # -- phase 2 ----------------------------------------------------------------
     def _check_wellbeing(self, c: Citizen) -> None:
@@ -1026,6 +942,7 @@ class Simulation:
                 continue
             if c.intention is not None:
                 continue
+            goals.take_stock(self, c)
             view = decision_observation(self, c)
             scored = score_candidates(view)
             # Only adults escalate to Tier 3.
@@ -1318,6 +1235,7 @@ class Simulation:
         for a in by_kind.get(ActionKind.READ_BOARD, []):
             c = self.citizens[a.citizen_id]
             changed = read_notice_board(self, c)
+            c.last_board_tick = self.clock.tick
             c.activity = Activity.READING_BOARD
             c.intention = None
             self._history(c, "read_board", "ok", f"{changed} new facts")

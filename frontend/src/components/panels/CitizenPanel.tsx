@@ -12,6 +12,7 @@ import type {
   CivicView,
   DecisionRecord,
   FamilyView,
+  Goal,
   HousingView,
   PersonRef,
   PromiseRecord,
@@ -62,6 +63,56 @@ function Decision({ d }: { d: DecisionRecord }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+const TICKS_PER_DAY = 96;
+
+function signed(factors: Record<string, number>): string {
+  return Object.entries(factors)
+    .filter(([, v]) => v !== 0)
+    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+    .map(([k, v]) => `${humanize(k)} ${v >= 0 ? "+" : ""}${v.toFixed(2)}`)
+    .join(", ");
+}
+
+function Goals({ goals, past }: { goals: Goal[]; past: Goal[] }) {
+  if (goals.length === 0 && past.length === 0) return null;
+  const since = (tick: number) => `day ${Math.floor(tick / TICKS_PER_DAY) + 1}`;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Goals</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-[11px]">
+        {goals.map((g) => (
+          <div key={g.kind} title={`Why: ${signed(g.factors)}`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-stone-200">{g.description}</span>
+              <span className="shrink-0 text-[10px] text-stone-500">
+                {g.horizon}-term, since {since(g.adopted_tick)}
+              </span>
+            </div>
+            <Meter label="Progress" value={g.progress * 100} />
+            <Meter label="Commitment" value={g.commitment * 100} />
+          </div>
+        ))}
+        {goals.length === 0 && <p className="text-stone-500">Not working towards anything right now.</p>}
+        {past.length > 0 && (
+          <ul className="space-y-0.5 border-t border-stone-800 pt-1.5">
+            {past.slice(0, 5).map((g) => (
+              <li key={`${g.kind}-${g.adopted_tick}`} className="flex justify-between gap-2 text-stone-400">
+                <span>{g.description}</span>
+                <span className={`shrink-0 ${g.status === "achieved" ? "text-emerald-300" : "text-rose-300"}`}>
+                  {g.status === "achieved" ? "reached" : "gave up"}
+                  {g.resolved_tick !== null && `, ${since(g.resolved_tick)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -529,20 +580,7 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
         </CardContent>
       </Card>
 
-      {d.goals.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Goals</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-1">
-            {d.goals.map((g) => (
-              <Badge key={g.kind} title={`${g.horizon}-term, priority ${g.priority}`}>
-                {g.description}
-              </Badge>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <Goals goals={d.goals} past={d.past_goals} />
 
       <Card>
         <CardHeader>

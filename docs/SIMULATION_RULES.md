@@ -356,6 +356,19 @@ knowing before reading results:
   cannot pay). With the council off, agreements made no difference to
   survival (140 alive in both cases over seeds 7, 1, 2 and 8).
 
+- Goals (§13) shift what citizens spend their time on more than how the town
+  fares. Over six 40-citizen towns and 40 days (seeds 1, 2, 3, 5, 7, 8), with
+  goals against without: nobody starved either way, friendships 532 against
+  458, employed 16.0 against 14.5, bankruptcies 4.3 against 7.8, average
+  hunger 52 against 50, and mood slightly lower (0.28 against 0.33). Six towns
+  are too few to settle the smaller differences. Most food and friendship
+  goals are reached (93% and 87% of those that ended). With most of the town
+  unemployed, 88% of the goals to find a job end in giving up, and the
+  jobless lose purpose each time. Councils form later, because goals compete
+  with signing drives and going to meetings: over seeds 1–8 the first meeting
+  came on day 11.5 on average, against 8.3. The figures above this paragraph
+  were measured before goals existed.
+
 Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
 
@@ -1026,3 +1039,79 @@ is still recorded (`unseen: true`) and counted (`broken_unseen`).
 `mean_trust` (mean trust over all relationships with some familiarity).
 Each citizen's `trustworthiness` is the mean trust others hold in them,
 updated daily.
+
+## 13. Goals
+
+All numbers are fields of `GoalsConfig` (`config.goals`), except those marked
+*fixed* (`agents/goals.py`). `enabled = False` turns the section off; runs are
+then identical to the engine without it. `influence` (1) scales how strongly
+goals weigh on decisions; at 0 citizens hold goals that change no choice.
+Draws use the `goals` RNG stream.
+
+A goal is something a citizen sets out to do and keeps until it is reached or
+given up. A citizen pursues at most `max_active` = 3 at once, one of each
+kind, of which at most `max_long_term` = 1 is long-term.
+
+| Goal | Open to | Reached when | Progress (what they know) |
+|---|---|---|---|
+| find work | unemployed adults | they have a job or a business | 40% while they know of an opening |
+| secure food | adults holding less than half their larder (`6 + 3 × dependent children` portions) | the larder is full | portions held |
+| make friends | everyone but infants | one more friend than now (two if extraversion > 0.6) | how close the nearest other person is to a friend |
+| build savings (long) | adults | balance reaches the target: half as much again, at least a week of food money more, rounded up to 100 | money saved since they began |
+| own a home (long) | adults without a house of their own or their partner's | they own one | balance ÷ (cheapest price they believe + the buyer's reserve), at most 95% |
+| start a business (long) | adults without one | they own one | balance ÷ (cheapest start-up capital + the founder's reserve), at most 95% |
+
+Nobody sets out for a home or a business with less than 10% of what they think
+it costs (*fixed*).
+
+### Taking one on (daily, 06:00)
+
+For each kind open to them, `P(yes) = sigmoid(Σ factors / 0.15)`
+(`adoption_temperature`). The most appealing come first if there is not room
+for all. The factors are *fixed* and stored on the goal:
+
+| Goal | Factors |
+|---|---|
+| find work | `−0.1`, money need `0.5 ×`, ambition `0.3 ×`, lack of purpose `0.3 ×` |
+| secure food | `−0.2`, shortage `0.6 × (1 − food / larder)`, hunger `0.3 ×`, conscientiousness `0.3 ×`, `0.1` per child (up to 3) |
+| make friends | `−0.5`, loneliness `0.7 ×`, extraversion `0.4 ×`, `−0.12` per friend (up to 5) |
+| build savings | `−0.95`, greed `0.4 ×`, ambition `0.25 ×`, conscientiousness `0.25 ×`, money need `0.2 ×` |
+| own a home | `−0.75`, ambition `0.25 ×`, status desire `0.3 ×`, conscientiousness `0.2 ×`, `0.1` per child (up to 3), homeless `0.4`, money need `−0.3 ×` |
+| start a business | `−0.8`, ambition `0.5 ×`, risk `0.3 × (risk tolerance − 0.5)`, status desire `0.2 ×`, unemployed `0.1`, `−0.3` per earlier bankruptcy, money need `−0.3 ×` |
+
+Long-term goals also lose `max(0, hunger / 100 − 0.5)`.
+
+### Commitment
+
+A goal starts with commitment 0.6 (`initial_commitment`). Every later morning:
+
+- **headway**: progress is past its best morning so far (by more than 0.5
+  points, *fixed*): commitment `+0.1` (`commitment_gain`), up to 1. Earning
+  back lost ground does not count.
+- **no headway**: commitment `−0.08 × (1.5 − mean(patience,
+  conscientiousness))` (`commitment_loss`).
+
+Below 0.2 (`abandon_below`) the goal is **given up**, and the citizen leaves
+that kind of goal alone for `cooldown_days` = 4. A goal that never moves lasts
+six days for an average person, four for the most fickle and eleven for the
+most dogged.
+
+A goal is **reached** as soon as the citizen notices, which is the next time
+they decide what to do (or the next morning).
+
+Reaching a goal adds 8 purpose, giving one up takes 8 away (`purpose_change`).
+Both leave a memory. The last `history_kept` = 8 finished goals stay on record.
+
+### What goals change
+
+- Each Tier 2 decision: a named factor on the options that serve the goal
+  (DECISION_ENGINE.md §3).
+- The daily decisions to start a business and to move house, and how a
+  household ranks buying (DECISION_ENGINE.md §3).
+- Tier 3: the model reads the citizen's goals with their progress.
+
+### Metrics and invariants
+
+`goals_active`, `goals_set`, `goals_achieved` and `goals_abandoned`
+(running totals; `goal_stats` keeps them by kind). Every goal ever set must be
+held, reached or given up; a citizen who dies keeps the goals they held.

@@ -75,6 +75,14 @@ class EnterpriseStats(BaseModel):
     arrears_written_off: int = 0
 
 
+class GoalStats(BaseModel):
+    """How many goals citizens have taken on, reached and given up, by kind."""
+
+    adopted: dict[str, int] = {}
+    achieved: dict[str, int] = {}
+    abandoned: dict[str, int] = {}
+
+
 class WorldState(BaseModel):
     version: int = SNAPSHOT_VERSION
     simulation_id: str
@@ -102,3 +110,4 @@ class WorldState(BaseModel):
     institutions: list[Institution] = []
     drives: list[FoundingDrive] = []
     civic_stats: CivicStats = Field(default_factory=CivicStats)
+    goal_stats: GoalStats = Field(default_factory=GoalStats)

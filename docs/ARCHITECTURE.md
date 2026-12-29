@@ -33,6 +33,7 @@ republic/
       world/         tile grid, procedural town generation, pathfinding
       agents/        citizen model, population generation, needs, actions,
                      perception, Tier 1 routines, Tier 2 utility scoring,
+                     goals kept across days and their pull on choices,
                      social interaction, multi-turn and group conversations
       cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
@@ -140,7 +141,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`, `goals`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -167,6 +168,12 @@ applies any change. Tier 3 receives a limited `CitizenContext` and actions
 described from the same scored options. If the call fails, Tier 2 uses the
 original scores. Actual availability and prices are checked when actions
 execute. The engine rebuilds these views from saved state after a reload.
+
+Goals live on the citizen (`goals`, `past_goals`) and in snapshots.
+`agents/goals.py` takes them on, measures them and ends them;
+`agents/goal_choices.py` turns the `HeldGoal`s in a `CitizenObservation` into
+factors and never sees the citizen. Progress is measured from what the citizen
+knows, so a goal cannot leak an unseen price or vacancy into a choice.
 
 When adding a decision factor, specify how a citizen learns it and what
 happens if it is missing. Add the field at the perception boundary and test

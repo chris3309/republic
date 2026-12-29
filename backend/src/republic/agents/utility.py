@@ -27,6 +27,7 @@ from republic.agents.citizen import (
     LifeStage,
 )
 from republic.agents.civic_choices import civic_candidates
+from republic.agents.goal_choices import goal_factors
 from republic.agents.observation import CitizenObservation, Traits
 
 NIGHT_START = 22 * 60
@@ -36,6 +37,11 @@ TRAVEL_COST_PER_TICK = 0.05
 
 def _sum(factors: dict[str, float]) -> float:
     return sum(factors.values())
+
+
+def larder_target(children: int) -> int:
+    """Portions a household likes to hold; more with children to feed."""
+    return 6 + 3 * children
 
 
 def is_night(minute: int) -> bool:
@@ -70,6 +76,7 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
                 return
             if t > 0:
                 sc.factors["travel"] = -TRAVEL_COST_PER_TICK * t * patience_mult
+        sc.factors.update(goal_factors(c, sc.kind))
         sc.utility = _sum(sc.factors)
         out.append(sc)
 
@@ -112,7 +119,7 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
     for grocery in shops:
         price = grocery.price
         open_now = grocery.opens <= minute < grocery.closes
-        target = 6 + 3 * kids  # a household with children keeps a bigger larder
+        target = larder_target(kids)
         shortage = 1 - min(c.food, target) / target
         afford = c.balance >= price
         qty = max(1, round(2 + 4 * p.conscientiousness)) + 2 * kids

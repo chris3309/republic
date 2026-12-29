@@ -82,6 +82,26 @@ A sincere debtor short of promised food also gets `promised_food`
 food, and one short of promised credits gets `debt` `0.3 × (0.5 + honesty)`
 on working.
 
+**Goals** a citizen holds (SIMULATION_RULES.md §13) add one factor each,
+named `goal_<kind>`, to the options that serve them
+(`agents/goal_choices.py`). They never add or remove an option:
+
+| Goal | Weight on |
+|------|-----------|
+| find work | seek job `0.4`, read board `0.25` |
+| secure food | buy food `0.3`, forage `0.3` |
+| make friends | socialise `0.3`, visit `0.35` |
+| build savings | work `0.3`, seek job `0.25` |
+| own a home | work `0.2`, seek job `0.2`, read board `0.2` |
+| start a business | found a business `0.4`, work `0.2`, seek job `0.1` |
+
+The factor is `weight × commitment × influence × focus`. Focus is
+`min(1, energy / 40, (100 − hunger) / 50)`: hungry and exhausted people think
+less about their goals. Hunger does not distract from securing food. Goals
+pull towards the notice board only until the citizen has read that day's
+notices. With the same options and the same random draw, goals change about
+one Tier 2 decision in five (40 citizens, 10 days, seeds 2 and 7).
+
 All candidates with a destination pay a travel cost
 `−0.05 × travel ticks × (1.2 − 0.4 × patience)`. A continuing intention
 bypasses scoring until the routine ends or interrupts it.
@@ -123,6 +143,7 @@ together decides once and moves together with their children. Factors:
 | rent burden (tenants) | `1.2 × max(0, rent share / yesterday's income − 0.35)`, burden 1 with no income |
 | arrears (tenants) | `+0.6` after a short payment |
 | own a home | `0.4 × mean(ambition, conscientiousness) + 0.3 × status desire` when they know of a house for sale they could buy |
+| goal: own a home | `0.5 × commitment` when they hold that goal and know of such a house |
 | settled | `−0.3 × conscientiousness − 0.2 × (1 − openness)` |
 | money need | `−0.8 ×` |
 
@@ -133,7 +154,8 @@ rent`, `−0.3` more when they cannot pay the first rent upfront (only a
 landlord whose house has stood empty a week takes them); buying, if they can
 afford it,
 `0.6 + 0.4 × mean(ambition, conscientiousness) + 0.2 × status desire −
-0.3 × price / starting price`. They try their three best in order; a
+0.3 × price / starting price`, plus `0.3 × commitment` with the goal of
+owning a home. They try their three best in order; a
 listing that turns out to be taken, or dearer than they thought, updates the
 belief and moves them on to the next. Households take turns in a random order
 drawn from the `housing` stream, so nobody is always first to the best house.
@@ -185,6 +207,7 @@ decides whether to start one today: `P(yes) = sigmoid(Σ factors / 0.25)`
 | past failures | `−0.5` per earlier bankruptcy |
 | children | `−0.12` per dependent child |
 | hunger, health | `−1.0 × max(0, h − 0.5)`, `−0.6 × (1 − health)` |
+| goal: start a business | `0.35 × commitment` when they hold that goal |
 
 The kind is the one with the highest relevant skill + opportunity among those
 they can afford. Opportunity (0..1) comes from the citizen's own beliefs: for
@@ -251,7 +274,8 @@ budget (default 2) and a global daily budget (default 200). Over budget, the
 citizen falls back to Tier 2.
 
 The request (`CognitionRequest`) holds only what the citizen may know: their
-own needs, money, food, mood, personality, goals, up to ten beliefs with their
+own needs, money, food, mood, personality, goals (the one they are most
+committed to first, with progress and days held), up to ten beliefs with their
 source and age, the five most relevant memories, and up to six people they know
 with relationship labels. It never includes other citizens' private state or
 the true world state.

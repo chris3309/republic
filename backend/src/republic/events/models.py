@@ -103,6 +103,9 @@ class EventType(StrEnum):
     PROMISE_KEPT = "promise_kept"
     PROMISE_BROKEN = "promise_broken"
     PROMISE_LAPSED = "promise_lapsed"
+    GOAL_SET = "goal_set"
+    GOAL_ACHIEVED = "goal_achieved"
+    GOAL_ABANDONED = "goal_abandoned"
 
 
 class Event(BaseModel):

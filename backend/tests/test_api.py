@@ -111,6 +111,14 @@ def test_events_citizen_detail_and_metrics(client: TestClient) -> None:
     assert detail["identity"]["id"] == cid
     assert "openness" in detail["personality"]
     assert detail["decisions"]
+    held = [
+        g
+        for c in world["citizens"]
+        for key in ("goals", "past_goals")
+        for g in client.get(f"/api/simulations/{sim_id}/citizens/{c['id']}").json()[key]
+    ]
+    assert {"active", "achieved"} <= {g["status"] for g in held}
+    assert all(0 <= g["progress"] <= 1 and g["factors"] for g in held)
     family = detail["family"]
     assert family["life_stage"] == "adult" and family["home_name"]
     housing = detail["housing"]
