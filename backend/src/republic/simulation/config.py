@@ -476,6 +476,33 @@ class PlanningConfig(BaseModel):
         return self
 
 
+class ReflectionConfig(BaseModel):
+    """Learning from how things turn out (agents/reflection.py). Documented in
+    SIMULATION_RULES.md §15. `enabled = False` turns the section off; runs are
+    then identical to the engine without it."""
+
+    enabled: bool = True
+    # How much has to be on someone's mind before they think it over: the sum
+    # of how far each experience was from what they expected (0..2 each).
+    threshold: float = Field(default=1.5, ge=0.0)
+    # Days until an experience they have not thought about slips away.
+    keep_days: int = Field(default=3, ge=1)
+    # Confidence in an insight = evidence / (evidence + doubt). One experience
+    # is one unit of evidence, up to the most that counts.
+    doubt: float = Field(default=2.0, gt=0.0)
+    most_evidence: float = Field(default=8.0, ge=1.0)
+    # Share of its evidence an insight loses each day.
+    daily_fading: float = Field(default=0.1, ge=0.0, lt=1.0)
+    # How much of a general insight applies to a place or person they have no
+    # experience of their own with.
+    carry_over: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Scales how strongly insights weigh on decisions. 0 = learned, but without
+    # effect.
+    influence: float = Field(default=1.0, ge=0.0, le=3.0)
+    # Reflections each citizen keeps on record.
+    history_kept: int = Field(default=5, ge=1)
+
+
 class WorldConfig(BaseModel):
     movement_points_per_tick: int = 10
     house_capacity: int = 3
@@ -501,6 +528,7 @@ class SimulationConfig(BaseModel):
     agreements: AgreementsConfig = AgreementsConfig()
     goals: GoalsConfig = GoalsConfig()
     planning: PlanningConfig = PlanningConfig()
+    reflection: ReflectionConfig = ReflectionConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).

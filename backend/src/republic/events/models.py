@@ -108,6 +108,7 @@ class EventType(StrEnum):
     GOAL_ABANDONED = "goal_abandoned"
     PLAN_MADE = "plan_made"
     PLAN_ENDED = "plan_ended"
+    REFLECTED = "reflected"
 
 
 class Event(BaseModel):

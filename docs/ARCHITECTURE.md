@@ -35,6 +35,7 @@ republic/
                      perception, Tier 1 routines, Tier 2 utility scoring,
                      goals kept across days and their pull on choices,
                      plans that spread steps over several days,
+                     experiences, reflection and what it teaches,
                      social interaction, multi-turn and group conversations
       cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
@@ -184,6 +185,14 @@ plans, statistics and lessons; `agents/planning.py` compares approaches and
 finds free days, and only sees the `CitizenObservation` and a few estimates
 (`Prospects`). When an action succeeds, the engine calls `plans.did` to tick
 off the matching step. A plan never acts by itself.
+
+Learning runs in three steps, each in its own module. `agents/experience.py`
+follows what a citizen set out to do (`attempt`) and judges it once it is over;
+the engine reports results next to the calls to `plans.did`, and conversations
+report their tone. `agents/reflection.py` turns `experiences` into `insights`
+when the citizen goes to bed or rests at home. `agents/insight_choices.py`
+turns insights into factors; through `leanings` in the `CitizenObservation` it
+sees numbers only. None of this draws random numbers, so it has no stream.
 
 When adding a decision factor, specify how a citizen learns it and what
 happens if it is missing. Add the field at the perception boundary and test

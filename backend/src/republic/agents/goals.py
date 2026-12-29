@@ -20,11 +20,13 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from republic.agents import plans
+from republic.agents import experience, plans
 from republic.agents.citizen import Citizen, Goal, GoalKind, GoalStatus, LifeStage
 from republic.agents.goal_choices import in_a_sentence
 from republic.agents.goal_measures import count_friends, has_home, measure
+from republic.agents.insight_choices import goal_experience_factor
 from republic.agents.knowledge import expected_daily_food_cost, money_need
+from republic.agents.observe_choices import known_leanings
 from republic.agents.utility import larder_target
 from republic.demographics.care import dependants
 from republic.economy import founding
@@ -183,6 +185,7 @@ def _recently_given_up(sim: Simulation, c: Citizen, kind: GoalKind) -> bool:
 def _take_on_new(sim: Simulation, c: Citizen) -> None:
     cfg = sim.cfg.goals
     held = [g.kind for g in c.goals]
+    known = known_leanings(sim, c)
     wanted: list[tuple[float, GoalKind, dict[str, float]]] = []
     for kind in GoalKind:  # an Enum iterates in the order its members are written
         if kind in held or _recently_given_up(sim, c, kind):
@@ -190,6 +193,7 @@ def _take_on_new(sim: Simulation, c: Citizen) -> None:
         factors = appeal(sim, c, kind)
         if factors is None:
             continue
+        factors.update(goal_experience_factor(known, kind))
         total = sum(factors.values())
         chance = 1.0 / (1.0 + math.exp(-total / cfg.adoption_temperature))
         if sim.rng.goals.random() < chance:
@@ -270,6 +274,7 @@ def _finish(sim: Simulation, c: Citizen, goal: Goal, status: GoalStatus) -> None
     c.needs.purpose = max(0.0, min(100.0, c.needs.purpose + change))
     stats = sim.state.goal_stats
     _count(stats.achieved if achieved else stats.abandoned, goal.kind)
+    experience.goal_ended(sim, c, goal, achieved)
     what = in_a_sentence(goal.description)
     ev = sim.emit(
         EventType.GOAL_ACHIEVED if achieved else EventType.GOAL_ABANDONED,

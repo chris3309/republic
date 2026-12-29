@@ -28,6 +28,7 @@ from republic.agents.citizen import (
 )
 from republic.agents.civic_choices import civic_candidates
 from republic.agents.goal_choices import goal_factors
+from republic.agents.insight_choices import experience_factor
 from republic.agents.observation import CitizenObservation, Traits
 
 NIGHT_START = 22 * 60
@@ -88,6 +89,7 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
             if t > 0:
                 sc.factors["travel"] = -TRAVEL_COST_PER_TICK * t * patience_mult
         sc.factors.update(goal_factors(c, sc))
+        sc.factors.update(experience_factor(c, sc))
         sc.utility = _sum(sc.factors)
         out.append(sc)
 

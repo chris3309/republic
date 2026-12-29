@@ -110,6 +110,13 @@ due, its option gets a second factor, `plan_<goal>`:
 gets it. Every other option keeps half of the goal's own factor
 (`off_plan_pull`). Approaches and steps are worked out in `agents/planning.py`.
 
+**Experience** (SIMULATION_RULES.md §15) adds one factor, `experience`, of
+`0.4 × value × confidence × influence` to buying food, asking for work,
+socialising, visiting, foraging and reading the notice board, for the shop,
+employer, place or person the insight is about (`agents/insight_choices.py`).
+Without experience of their own with it, half of a general insight counts. It
+never adds or removes an option.
+
 All candidates with a destination pay a travel cost
 `−0.05 × travel ticks × (1.2 − 0.4 × patience)`. A continuing intention
 bypasses scoring until the routine ends or interrupts it.
@@ -283,9 +290,10 @@ citizen falls back to Tier 2.
 
 The request (`CognitionRequest`) holds only what the citizen may know: their
 own needs, money, food, mood, personality, goals (the one they are most
-committed to first, with progress, days held, plan and next step), up to ten beliefs with their
-source and age, the five most relevant memories, and up to six people they know
-with relationship labels. It never includes other citizens' private state or
+committed to first, with progress, days held, plan and next step), up to four
+lessons they learned from experience, up to ten beliefs with their
+source and age, the five most relevant memories (without those lessons), and
+up to six people they know with relationship labels. It never includes other citizens' private state or
 the true world state.
 
 The provider must answer JSON `{"action_id": "...", "rationale": "..."}`
@@ -462,6 +470,9 @@ associated citizens, tags and an optional embedding (unused for now).
 - **Formation**: notable experiences only (meeting people, conversations,
   being hired or fired, unpaid wages, not affording food, finding an empty shop,
   price changes, kindness received or given, deaths of people they knew).
+- **Conclusions** drawn while reflecting (SIMULATION_RULES.md §15) are kept as
+  `semantic` memories. They record what the citizen thought at the time; what
+  they think now is in their `insights`, which is what weighs on choices.
 - **Retrieval** score:
   `0.35 recency + 0.30 importance + 0.20 |emotion| + 0.25 relevance + 0.15 relationship`,
   scaled by `0.5 + 0.5 × confidence`. Recency halves every two days; relevance

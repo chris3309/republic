@@ -11,13 +11,16 @@ import type {
   CitizenDetail,
   CivicView,
   DecisionRecord,
+  Experience,
   FamilyView,
   Goal,
   HousingView,
+  Insight,
   PersonRef,
   Plan,
   PlanStep,
   PromiseRecord,
+  Reflection,
   TriedPlan,
   VentureView,
 } from "@/lib/types";
@@ -175,6 +178,66 @@ function Goals({ goals, past }: { goals: Goal[]; past: Goal[] }) {
               </li>
             ))}
           </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Green when it tends to go well, red when badly, wider the surer they are. */
+function Leaning({ value, confidence }: { value: number; confidence: number }) {
+  const width = Math.abs(value) * confidence * 50;
+  return (
+    <div
+      className="relative mt-1.5 h-1 w-12 shrink-0 rounded bg-stone-800"
+      title={`Tends to go ${value.toFixed(2)} (-1 to 1), ${Math.round(confidence * 100)}% sure`}
+    >
+      <div className="absolute left-1/2 h-1 w-px bg-stone-600" />
+      <div
+        className={`absolute h-1 rounded ${value >= 0 ? "bg-emerald-400" : "bg-rose-400"}`}
+        style={{ width: `${width}%`, left: value >= 0 ? "50%" : `${50 - width}%` }}
+      />
+    </div>
+  );
+}
+
+function Learned({
+  insights,
+  reflections,
+  experiences,
+}: {
+  insights: Insight[];
+  reflections: Reflection[];
+  experiences: Experience[];
+}) {
+  if (insights.length === 0 && experiences.length === 0) return null;
+  const last = reflections[0];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Learned from experience</CardTitle>
+        {last && <span className="text-[10px] text-stone-500">last thought it over on {dayOf(last.tick)}</span>}
+      </CardHeader>
+      <CardContent className="space-y-1 text-[11px]">
+        {insights.slice(0, 8).map((i) => (
+          <div key={`${i.topic}:${i.about ?? ""}`} className="flex gap-2" title={`Lately: ${i.because.join(" ")}`}>
+            <Leaning value={i.value} confidence={i.confidence} />
+            <span className={i.general ? "text-stone-100" : "text-stone-300"}>{i.text}</span>
+            <span className="ml-auto shrink-0 text-[10px] text-stone-500">
+              {i.times === 1 ? "once" : `${i.times} times`}
+            </span>
+          </div>
+        ))}
+        {insights.length === 0 && <p className="text-stone-500">Has not drawn any conclusions yet.</p>}
+        {experiences.length > 0 && (
+          <div className="border-t border-stone-800 pt-1.5 text-stone-400">
+            <p className="text-[10px] text-stone-500">On their mind</p>
+            {experiences.slice(0, 3).map((e, n) => (
+              <p key={`${e.tick}-${n}`}>
+                {e.text} <span className="text-[10px] text-stone-500">{dayOf(e.tick)}</span>
+              </p>
+            ))}
+          </div>
         )}
       </CardContent>
     </Card>
@@ -646,6 +709,8 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
       </Card>
 
       <Goals goals={d.goals} past={d.past_goals} />
+
+      <Learned insights={d.insights} reflections={d.reflections} experiences={d.experiences} />
 
       <Card>
         <CardHeader>

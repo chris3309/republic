@@ -11,10 +11,13 @@ from republic.agents.citizen import (
     Appearance,
     DecisionRecord,
     Emotion,
+    Experience,
     FamilyPlan,
     Goal,
+    Insight,
     Needs,
     Personality,
+    Reflection,
     VentureDecision,
     VenturePlan,
 )
@@ -263,6 +266,10 @@ class HousingView(BaseModel):
     plan: HousingPlan | None
 
 
+class InsightView(Insight):
+    confidence: float  # 0..1: how sure they are of it
+
+
 class CitizenDetail(BaseModel):
     identity: CitizenIdentity
     biography: str
@@ -282,6 +289,9 @@ class CitizenDetail(BaseModel):
     days_unemployed: int
     goals: list[Goal]
     past_goals: list[Goal] = []  # reached or given up, latest first
+    insights: list[InsightView] = []  # what weighs most on their choices first
+    reflections: list[Reflection] = []  # latest first
+    experiences: list[Experience] = []  # not thought over yet, latest first
     intention: str | None
     relationships: list[RelationshipView]
     memories: list[Memory]

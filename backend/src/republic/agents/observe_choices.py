@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen, StepStatus
+from republic.agents.insight_choices import leanings
 from republic.agents.knowledge import (
     believed_food_price,
     expected_wage,
@@ -241,6 +242,14 @@ def held_goals(sim: Simulation, c: Citizen) -> tuple[HeldGoal, ...]:
     return tuple(held)
 
 
+def known_leanings(sim: Simulation, c: Citizen) -> dict[str, float]:
+    """What experience has them expect, scaled by the run's influence setting."""
+    cfg = sim.cfg.reflection
+    if not cfg.enabled or cfg.influence == 0:
+        return {}
+    return {k: v * cfg.influence for k, v in leanings(c.insights, cfg).items()}
+
+
 def _read_board_today(sim: Simulation, c: Citizen) -> bool:
     """Whether they have read the board since today's notices went up at 06:00."""
     since_dawn = (sim.clock.minute_of_day - 6 * 60) % (24 * 60)
@@ -323,6 +332,7 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
         appointments=meetings,
         goals=held_goals(sim, c),
         read_board_today=_read_board_today(sim, c),
+        leanings=MappingProxyType(known_leanings(sim, c)),
         civic=_civic(sim, c),
         may_escalate=c.is_adult
         and cfg.enabled

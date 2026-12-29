@@ -122,6 +122,16 @@ def test_events_citizen_detail_and_metrics(client: TestClient) -> None:
     planned = [g["plan"] for g in held if g["plan"]]
     assert planned and all(p["steps"] and p["factors"] for p in planned)
     assert any(t["outcome"] == "worked" for g in held for t in g["tried"])
+    people = [
+        client.get(f"/api/simulations/{sim_id}/citizens/{c['id']}").json()
+        for c in world["citizens"]
+    ]
+    learned = [p["insights"] for p in people if p["insights"]]
+    assert learned and any(p["experiences"] for p in people)
+    assert all(i["text"] and i["because"] and 0 < i["confidence"] < 1 for i in learned[0])
+    weights = [abs(i["value"]) * i["confidence"] for i in learned[0]]
+    assert weights == sorted(weights, reverse=True)
+    assert all(p["reflections"][0]["considered"] > 0 for p in people if p["insights"])
     family = detail["family"]
     assert family["life_stage"] == "adult" and family["home_name"]
     housing = detail["housing"]

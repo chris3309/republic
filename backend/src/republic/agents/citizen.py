@@ -281,6 +281,53 @@ class Goal(BaseModel):
     next_planning_tick: int = 0  # not thinking about how to go about it until then
 
 
+class Attempt(BaseModel):
+    """Something they set out to do whose result is not certain, and what has
+    come of it so far (see agents/experience.py)."""
+
+    kind: IntentionKind
+    about: str | None  # the business, place or person it depends on, if any
+    started_tick: int
+    tries: int = 0  # how often they got to do it
+    worked: int = 0  # how often something came of it
+    gained: float = 0.0  # what it brought: portions gathered, or how pleasant the talk was
+
+
+class Experience(BaseModel):
+    """How something turned out, on their mind until they reflect on it."""
+
+    topic: str  # an IntentionKind, or "goal"
+    about: str | None
+    tick: int
+    # -1 (a waste of time) .. 1 (as good as it gets); 0 is what anyone would expect.
+    outcome: float = Field(ge=-1.0, le=1.0)
+    text: str
+
+
+class Insight(BaseModel):
+    """What experience taught them about one thing, or about all things of a
+    kind (see agents/reflection.py)."""
+
+    topic: str
+    about: str | None
+    general: bool = False
+    text: str  # in their own words
+    value: float = Field(ge=-1.0, le=1.0)  # how well it tends to go
+    evidence: float = Field(gt=0.0)  # how much it rests on; fades with time
+    times: int  # experiences behind it so far
+    formed_tick: int
+    revised_tick: int
+    because: list[str] = []  # the latest of those experiences, oldest first
+
+
+class Reflection(BaseModel):
+    """One time they thought things over."""
+
+    tick: int
+    considered: int  # experiences they went over
+    conclusions: list[str] = []  # what they had not thought before
+
+
 class CandidateScore(BaseModel):
     kind: IntentionKind
     target: str | None
@@ -389,8 +436,14 @@ class Citizen(BaseModel):
     # Cognitive state.
     goals: list[Goal] = []  # being pursued, oldest first
     past_goals: list[Goal] = []  # reached or given up, oldest first
-    # What experience taught them, by "goal:approach": -1 (never works) .. 1.
+    # What earlier plans taught them, by "goal:approach": -1 (never works) .. 1.
     lessons: dict[str, float] = {}
+    # Reflection (see agents/reflection.py): what they are in the middle of
+    # trying, what is on their mind, and what they concluded, by "topic:about".
+    attempt: Attempt | None = None
+    experiences: list[Experience] = []
+    insights: dict[str, Insight] = {}
+    reflections: list[Reflection] = []  # latest last
     beliefs: dict[str, Belief] = {}
     memories: list[Memory] = []
     recent_decisions: list[DecisionRecord] = []
