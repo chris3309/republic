@@ -390,30 +390,62 @@ function Promises({ agreements, record }: { agreements: AgreementView[]; record:
 
 export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citizenId: string; tick: number }) {
   const [detail, setDetail] = useState<CitizenDetail | null>(null);
-  const lastFetch = useRef(0);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const pending = useRef<AbortController | null>(null);
+  const nextFetch = useRef(0);
+
+  // Dashboard keys this panel by selection. Only leaving it cancels a slow request.
+  useEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+    nextFetch.current = 0;
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const now = Date.now();
-    if (detail?.identity.id === citizenId && now - lastFetch.current < 900) return;
-    lastFetch.current = now;
-    void api.citizen(simId, citizenId).then((d) => {
-      if (!cancelled) setDetail(d);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // Refresh on every tick (throttled above) and when the selection changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [simId, citizenId, tick]);
+    if (pending.current || Date.now() < nextFetch.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    nextFetch.current = Date.now() + 900;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+    void api.citizen(simId, citizenId, signal).then(
+      (data) => {
+        if (controller.signal.aborted) return;
+        pending.current = null;
+        setDetail(data);
+        setFailed(false);
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        pending.current = null;
+        setFailed(true);
+      },
+    );
+  }, [simId, citizenId, tick, retry]);
 
-  if (!detail || detail.identity.id !== citizenId) {
-    return <div className="p-4 text-xs text-stone-500">Loading citizen...</div>;
+  const warning = failed && (
+    <div role="alert" className="p-2 text-xs text-amber-300">
+      {detail ? "Couldn’t refresh citizen details." : "Couldn’t load citizen details."}{" "}
+      <button
+        className="underline"
+        onClick={() => {
+          nextFetch.current = 0;
+          setFailed(false);
+          setRetry((value) => value + 1);
+        }}
+      >
+        Retry
+      </button>
+    </div>
+  );
+  if (!detail) {
+    return warning || <div className="p-4 text-xs text-stone-500">Loading citizen...</div>;
   }
   const d = detail;
   const p = d.personality;
   return (
     <div className="space-y-2 p-2">
+      {warning}
       <Card>
         <CardContent className="pt-3">
           <div className="flex items-start justify-between">

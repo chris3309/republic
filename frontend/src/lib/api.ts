@@ -31,8 +31,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   simulations: () => request<SimulationSummary[]>("/api/simulations"),
   world: (id: string) => request<WorldView>(`/api/simulations/${id}/world`),
-  citizen: (id: string, cid: string) =>
-    request<CitizenDetail>(`/api/simulations/${id}/citizens/${cid}`),
+  citizen: (id: string, cid: string, signal: AbortSignal) =>
+    request<CitizenDetail>(`/api/simulations/${id}/citizens/${cid}`, { signal }),
   relationships: (id: string) => request<RelationshipGraph>(`/api/simulations/${id}/relationships`),
   civics: (id: string) => request<CivicOverview>(`/api/simulations/${id}/civics`),
   metrics: (id: string, limit = 720) => request<Metrics[]>(`/api/simulations/${id}/metrics?limit=${limit}`),

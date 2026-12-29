@@ -100,7 +100,12 @@ export function Dashboard() {
           />
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "inspect" && simId && citizenId && (
-              <CitizenPanel simId={simId} citizenId={citizenId} tick={state.summary?.tick ?? 0} />
+              <CitizenPanel
+                key={`${simId}:${citizenId}`}
+                simId={simId}
+                citizenId={citizenId}
+                tick={state.summary?.tick ?? 0}
+              />
             )}
             {tab === "inspect" && location && (
               <LocationPanel
