@@ -119,6 +119,9 @@ def test_events_citizen_detail_and_metrics(client: TestClient) -> None:
     ]
     assert {"active", "achieved"} <= {g["status"] for g in held}
     assert all(0 <= g["progress"] <= 1 and g["factors"] for g in held)
+    planned = [g["plan"] for g in held if g["plan"]]
+    assert planned and all(p["steps"] and p["factors"] for p in planned)
+    assert any(t["outcome"] == "worked" for g in held for t in g["tried"])
     family = detail["family"]
     assert family["life_stage"] == "adult" and family["home_name"]
     housing = detail["housing"]

@@ -15,7 +15,10 @@ import type {
   Goal,
   HousingView,
   PersonRef,
+  Plan,
+  PlanStep,
   PromiseRecord,
+  TriedPlan,
   VentureView,
 } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
@@ -76,9 +79,70 @@ function signed(factors: Record<string, number>): string {
     .join(", ");
 }
 
+function dayOf(tick: number): string {
+  return `day ${Math.floor(tick / TICKS_PER_DAY) + 1}`;
+}
+
+const STEP_COLOURS: Record<PlanStep["status"], string> = {
+  planned: "border-stone-700 text-stone-300",
+  done: "border-emerald-900 text-emerald-300",
+  missed: "border-rose-950 text-rose-300",
+  dropped: "border-stone-800 text-stone-500 line-through",
+};
+
+const OUTCOMES: Record<TriedPlan["outcome"], string> = {
+  worked: "helped",
+  no_headway: "got nowhere",
+  not_followed: "never got round to it",
+  overtaken: "overtaken by events",
+};
+
+function GoalPlan({ plan, tried }: { plan: Plan | null; tried: TriedPlan[] }) {
+  const next = plan?.steps.find((s) => s.status === "planned");
+  return (
+    <div className="mt-1 space-y-1 border-l border-stone-800 pl-2 text-[10px] text-stone-400">
+      {plan && (
+        <>
+          <p title={`Why: ${signed(plan.factors)}`}>
+            Plan: <span className="text-stone-200">{plan.description}</span>
+            {plan.expected_tick !== null && `, expects to have the money by ${dayOf(plan.expected_tick)}`}
+          </p>
+          <ul className="flex flex-wrap gap-1">
+            {plan.steps.map((s) => (
+              <li
+                key={`${s.from_tick}-${s.status}`}
+                title={s.what}
+                className={`rounded border px-1 ${STEP_COLOURS[s.status]}`}
+              >
+                {dayOf(s.from_tick)}
+                {s.status !== "planned" && ` ${s.status}`}
+              </li>
+            ))}
+          </ul>
+          {next && (
+            <p>
+              Next: {next.what}, {dayOf(next.from_tick)}
+              {next.moved && " (put off once)"}
+            </p>
+          )}
+        </>
+      )}
+      {tried.length > 0 && (
+        <p>
+          Tried before:{" "}
+          {[...tried]
+            .reverse()
+            .slice(0, 3)
+            .map((t) => `${t.description} (${OUTCOMES[t.outcome]})`)
+            .join("; ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Goals({ goals, past }: { goals: Goal[]; past: Goal[] }) {
   if (goals.length === 0 && past.length === 0) return null;
-  const since = (tick: number) => `day ${Math.floor(tick / TICKS_PER_DAY) + 1}`;
   return (
     <Card>
       <CardHeader>
@@ -90,11 +154,12 @@ function Goals({ goals, past }: { goals: Goal[]; past: Goal[] }) {
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-stone-200">{g.description}</span>
               <span className="shrink-0 text-[10px] text-stone-500">
-                {g.horizon}-term, since {since(g.adopted_tick)}
+                {g.horizon}-term, since {dayOf(g.adopted_tick)}
               </span>
             </div>
             <Meter label="Progress" value={g.progress * 100} />
             <Meter label="Commitment" value={g.commitment * 100} />
+            {(g.plan !== null || g.tried.length > 0) && <GoalPlan plan={g.plan} tried={g.tried} />}
           </div>
         ))}
         {goals.length === 0 && <p className="text-stone-500">Not working towards anything right now.</p>}
@@ -105,7 +170,7 @@ function Goals({ goals, past }: { goals: Goal[]; past: Goal[] }) {
                 <span>{g.description}</span>
                 <span className={`shrink-0 ${g.status === "achieved" ? "text-emerald-300" : "text-rose-300"}`}>
                   {g.status === "achieved" ? "reached" : "gave up"}
-                  {g.resolved_tick !== null && `, ${since(g.resolved_tick)}`}
+                  {g.resolved_tick !== null && `, ${dayOf(g.resolved_tick)}`}
                 </span>
               </li>
             ))}

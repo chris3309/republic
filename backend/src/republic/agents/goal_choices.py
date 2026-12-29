@@ -5,6 +5,9 @@ that serve them, next to needs, personality and beliefs, so a decision's record
 shows when a goal tipped it. This module only sees detached values; the
 goals themselves are kept by agents/goals.py.
 
+With a plan (agents/plans.py), the step that is due now gets a second named
+factor, and the goal pulls less towards anything else: it has its time.
+
 Weights are documented in docs/DECISION_ENGINE.md; keep the two in sync.
 """
 
@@ -12,8 +15,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from republic.agents.citizen import Goal, GoalKind, IntentionKind
-from republic.agents.observation import CitizenObservation, PersonalNeeds
+from republic.agents.actions import Scored
+from republic.agents.citizen import Goal, GoalKind, IntentionKind, StepStatus
+from republic.agents.observation import CitizenObservation, HeldGoal, PersonalNeeds
 
 # Which intentions serve a goal, and how strongly (at full commitment).
 PULL: dict[GoalKind, dict[IntentionKind, float]] = {
@@ -34,8 +38,15 @@ PULL: dict[GoalKind, dict[IntentionKind, float]] = {
 }
 
 
+PLAN_PULL = 0.8  # of a step that is due, at full commitment and average discipline
+
+
 def factor_name(kind: GoalKind) -> str:
     return f"goal_{kind.value}"
+
+
+def plan_factor_name(kind: GoalKind) -> str:
+    return f"plan_{kind.value}"
 
 
 def focus(needs: PersonalNeeds, kind: GoalKind) -> float:
@@ -47,13 +58,28 @@ def focus(needs: PersonalNeeds, kind: GoalKind) -> float:
     return min(rested, (100 - needs.hunger) / 50)
 
 
-def goal_factors(c: CitizenObservation, intention: IntentionKind) -> dict[str, float]:
-    """The factors a citizen's goals add to an option of this kind."""
-    if intention == IntentionKind.READ_BOARD and c.read_board_today:
+def _is_due(goal: HeldGoal, option: Scored) -> bool:
+    return (
+        goal.due is not None
+        and goal.due.kind == option.kind
+        and goal.due.target in (None, option.business_id, option.location_id)
+    )
+
+
+def goal_factors(c: CitizenObservation, option: Scored) -> dict[str, float]:
+    """The factors a citizen's goals and plans add to an option."""
+    if option.kind == IntentionKind.READ_BOARD and c.read_board_today:
         return {}  # notices go up once a day: reading them again gets nobody further
     out: dict[str, float] = {}
     for goal in c.goals:
-        weight = PULL[goal.kind].get(intention, 0.0) * goal.strength * focus(c.needs, goal.kind)
+        attention = focus(c.needs, goal.kind)
+        weight = PULL[goal.kind].get(option.kind, 0.0) * goal.strength * attention
+        if goal.due is not None and _is_due(goal, option):
+            planned = PLAN_PULL * goal.due.strength * attention
+            if planned > 0:
+                out[plan_factor_name(goal.kind)] = planned
+        else:
+            weight *= goal.off_plan
         if weight > 0:
             out[factor_name(goal.kind)] = weight
     return out
@@ -69,8 +95,27 @@ def daily_goal_factor(
     return {}
 
 
+def in_a_sentence(description: str) -> str:
+    return description[0].lower() + description[1:]
+
+
 def summary(goal: Goal, tick: int, ticks_per_day: int) -> str:
     """A goal as the citizen would put it to themselves (Tier 3 context)."""
     days = (tick - goal.adopted_tick) // ticks_per_day
     held = "since today" if days == 0 else f"for {days} day{'s' if days != 1 else ''}"
-    return f"{goal.description} ({round(goal.progress * 100)}% there, held {held})"
+    text = f"{goal.description} ({round(goal.progress * 100)}% there, held {held})"
+    if goal.plan is None:
+        return text
+    text += f"; plan: {goal.plan.description}"
+    ahead = [s for s in goal.plan.steps if s.status == StepStatus.PLANNED and s.to_tick > tick]
+    if ahead:
+        text += f"; next step: {ahead[0].what} {_when(ahead[0].from_tick, tick, ticks_per_day)}"
+    return text
+
+
+def _when(from_tick: int, tick: int, ticks_per_day: int) -> str:
+    if from_tick <= tick:
+        return "now"
+    # Counted in days from now, which is close enough for a reminder.
+    days = round((from_tick - tick) / ticks_per_day)
+    return "later today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import GoalKind, GoalStatus
+from republic.agents.citizen import GoalKind, GoalStatus, IntentionKind, StepStatus
 from republic.economy.ledger import RESOURCES, AccountHolder
 from republic.housing.registry import (
     adult_residents,
@@ -72,6 +73,7 @@ def check_invariants(sim: Simulation) -> list[str]:
         problems.extend(_housing_problems(sim))
     problems.extend(_civic_problems(sim))
     problems.extend(_goal_problems(sim))
+    problems.extend(_plan_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
@@ -222,6 +224,34 @@ def _goal_problems(sim: Simulation) -> list[str]:
         ended = stats.achieved.get(k, 0) + stats.abandoned.get(k, 0)
         if stats.adopted.get(k, 0) != ended + held.get(k, 0):
             problems.append(f"{k} goals do not add up")
+    return problems
+
+
+def _plan_problems(sim: Simulation) -> list[str]:
+    """A plan has something left to do, its steps do not take up the same time
+    as another's, and every plan ever made is being followed or has ended."""
+    problems: list[str] = []
+    stats = sim.state.plan_stats
+    following = 0
+    for c in sim.state.citizens:
+        times: list[tuple[int, int]] = []
+        for g in c.goals:
+            if g.plan is None:
+                continue
+            following += 1
+            ahead = [s for s in g.plan.steps if s.status == StepStatus.PLANNED]
+            if not ahead and not any(s.status == StepStatus.DONE for s in g.plan.steps):
+                problems.append(f"{c.name} follows a plan with nothing in it")
+            if any(s.to_tick <= s.from_tick or s.from_tick >= g.plan.until_tick for s in ahead):
+                problems.append(f"{c.name} has a step outside the days of its plan")
+            times.extend((s.from_tick, s.to_tick) for s in ahead if s.kind != IntentionKind.WORK)
+        times.sort()
+        if any(b[0] < a[1] for a, b in pairwise(times)):
+            problems.append(f"{c.name} planned two things for the same time")
+        if any(g.plan is not None for g in c.past_goals):
+            problems.append(f"{c.name} still has a plan for a finished goal")
+    if sum(stats.made.values()) != following + sum(stats.ended.values()):
+        problems.append("plans do not add up")
     return problems
 
 

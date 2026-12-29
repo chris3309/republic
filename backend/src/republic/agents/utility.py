@@ -44,6 +44,17 @@ def larder_target(children: int) -> int:
     return 6 + 3 * children
 
 
+def shopping_quantity(c: CitizenObservation) -> int:
+    """Portions they mean to buy in one trip."""
+    children = c.children if c.life_stage == LifeStage.ADULT else 0
+    return max(1, round(2 + 4 * c.personality.conscientiousness)) + 2 * children
+
+
+def acceptable_wage(c: CitizenObservation) -> int:
+    """The lowest wage they would work for; people in need settle for less."""
+    return 1 + round(6 * c.personality.greed * (1 - c.money_need))
+
+
 def is_night(minute: int) -> bool:
     return minute >= NIGHT_START or minute < NIGHT_END
 
@@ -76,7 +87,7 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
                 return
             if t > 0:
                 sc.factors["travel"] = -TRAVEL_COST_PER_TICK * t * patience_mult
-        sc.factors.update(goal_factors(c, sc.kind))
+        sc.factors.update(goal_factors(c, sc))
         sc.utility = _sum(sc.factors)
         out.append(sc)
 
@@ -122,7 +133,7 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
         target = larder_target(kids)
         shortage = 1 - min(c.food, target) / target
         afford = c.balance >= price
-        qty = max(1, round(2 + 4 * p.conscientiousness)) + 2 * kids
+        qty = shopping_quantity(c)
         factors = {
             "shortage": 0.9 * shortage,
             "hunger": 0.8 * h * shortage + (2.2 * h**2 if c.food == 0 else 0.0),
@@ -195,8 +206,7 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
     if employer is None and not night and adult:
         for biz in c.vacancies:
             wage = biz.wage
-            reservation = 1 + round(6 * p.greed * (1 - mneed))
-            if wage < reservation:
+            if wage < acceptable_wage(c):
                 continue
             add(
                 Scored(

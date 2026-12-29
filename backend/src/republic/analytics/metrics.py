@@ -148,6 +148,13 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "goals_set": float(sum(state.goal_stats.adopted.values())),
         "goals_achieved": float(sum(state.goal_stats.achieved.values())),
         "goals_abandoned": float(sum(state.goal_stats.abandoned.values())),
+        # Plans being followed, and running totals of how they went (agents/plans.py).
+        "plans_active": float(sum(1 for c in alive for g in c.goals if g.plan is not None)),
+        "plans_made": float(sum(state.plan_stats.made.values())),
+        "plans_worked": float(state.plan_stats.ended.get("worked", 0)),
+        "plans_no_headway": float(state.plan_stats.ended.get("no_headway", 0)),
+        "plan_steps_done": float(state.plan_stats.steps_done),
+        "plan_steps_missed": float(state.plan_stats.steps_missed),
         # Civic life (institutions/).
         "councils": float(len(state.institutions)),
         "council_members": float(sum(len(i.member_ids) for i in state.institutions)),

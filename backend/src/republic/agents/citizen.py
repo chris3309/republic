@@ -188,6 +188,74 @@ class GoalStatus(StrEnum):
     ABANDONED = "abandoned"
 
 
+class Approach(StrEnum):
+    """A way to go about a goal (see agents/planning.py)."""
+
+    WORK_SHIFTS = "work_shifts"
+    ASK_FOR_WORK = "ask_for_work"
+    WATCH_BOARD = "watch_board"
+    ASK_AROUND = "ask_around"
+    LOOK_FOR_HOUSE = "look_for_house"
+    STOCK_UP = "stock_up"
+    FORAGE = "forage"
+    # Which place suits them is something people learn by trying.
+    MEET_IN_PARK = "meet_in_park"
+    MEET_AT_SQUARE = "meet_at_square"
+
+
+class StepStatus(StrEnum):
+    PLANNED = "planned"
+    DONE = "done"
+    MISSED = "missed"
+    DROPPED = "dropped"  # no longer possible, or no longer fits the day
+
+
+class PlanStep(BaseModel):
+    """One thing to do, in a stretch of one particular day."""
+
+    kind: IntentionKind
+    what: str
+    from_tick: int
+    to_tick: int
+    target: str | None = None  # the business or place, if it matters which
+    status: StepStatus = StepStatus.PLANNED
+    moved: bool = False  # put off once already
+
+
+class Plan(BaseModel):
+    """How a citizen means to get closer to a goal over the coming days
+    (see agents/plans.py)."""
+
+    approach: Approach
+    description: str
+    made_tick: int
+    until_tick: int
+    start_progress: float
+    steps: list[PlanStep]
+    # When they expect to have the money they need, if they can tell.
+    expected_tick: int | None = None
+    factors: dict[str, float] = {}  # why this approach
+
+
+class PlanOutcome(StrEnum):
+    WORKED = "worked"
+    NO_HEADWAY = "no_headway"
+    NOT_FOLLOWED = "not_followed"
+    OVERTAKEN = "overtaken"  # circumstances changed before anything came of it
+
+
+class TriedPlan(BaseModel):
+    """What became of an earlier plan for the same goal."""
+
+    approach: Approach
+    description: str
+    made_tick: int
+    ended_tick: int
+    outcome: PlanOutcome
+    steps_done: int
+    steps_missed: int
+
+
 class Goal(BaseModel):
     """Something a citizen has set out to do, kept until it is reached or
     given up (see agents/goals.py). Measures come from what they know."""
@@ -207,6 +275,10 @@ class Goal(BaseModel):
     factors: dict[str, float] = {}  # why they took it on
     status: GoalStatus = GoalStatus.ACTIVE
     resolved_tick: int | None = None
+    # Planning ahead: the plan being followed, and earlier ones (oldest first).
+    plan: Plan | None = None
+    tried: list[TriedPlan] = []
+    next_planning_tick: int = 0  # not thinking about how to go about it until then
 
 
 class CandidateScore(BaseModel):
@@ -317,6 +389,8 @@ class Citizen(BaseModel):
     # Cognitive state.
     goals: list[Goal] = []  # being pursued, oldest first
     past_goals: list[Goal] = []  # reached or given up, oldest first
+    # What experience taught them, by "goal:approach": -1 (never works) .. 1.
+    lessons: dict[str, float] = {}
     beliefs: dict[str, Belief] = {}
     memories: list[Memory] = []
     recent_decisions: list[DecisionRecord] = []

@@ -369,6 +369,17 @@ knowing before reading results:
   came on day 11.5 on average, against 8.3. The figures above this paragraph
   were measured before goals existed.
 
+- Plans (§14) make citizens steadier more than richer. Over eight 40-citizen
+  towns and 25 days (seeds 1–8), with plans against goals alone: nobody
+  starved either way, and in every town fewer goals were given up (67 against
+  94 on average). Part of that is by design, since people give a plan time to
+  work. Councils met earlier in seven of the eight (day 8.3 against 11.5):
+  goals pull less while their next step is for later, which leaves time for
+  civic life. Employment (18.1 against 17.5), friendships (248 against 257),
+  bankruptcies (1.6 against 2.1) and mood (0.37 against 0.34) differ by no
+  more than chance could explain. The goals paragraph above was measured
+  without plans.
+
 Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
 
@@ -1092,9 +1103,9 @@ A goal starts with commitment 0.6 (`initial_commitment`). Every later morning:
   conscientiousness))` (`commitment_loss`).
 
 Below 0.2 (`abandon_below`) the goal is **given up**, and the citizen leaves
-that kind of goal alone for `cooldown_days` = 4. A goal that never moves lasts
-six days for an average person, four for the most fickle and eleven for the
-most dogged.
+that kind of goal alone for `cooldown_days` = 4. Without a plan, a goal that
+never moves lasts six days for an average person, four for the most fickle and
+eleven for the most dogged. Following a plan spares half the loss (§14).
 
 A goal is **reached** as soon as the citizen notices, which is the next time
 they decide what to do (or the next morning).
@@ -1109,9 +1120,112 @@ Both leave a memory. The last `history_kept` = 8 finished goals stay on record.
 - The daily decisions to start a business and to move house, and how a
   household ranks buying (DECISION_ENGINE.md §3).
 - Tier 3: the model reads the citizen's goals with their progress.
+- What citizens plan for the days ahead (§14).
 
 ### Metrics and invariants
 
 `goals_active`, `goals_set`, `goals_achieved` and `goals_abandoned`
 (running totals; `goal_stats` keeps them by kind). Every goal ever set must be
 held, reached or given up; a citizen who dies keeps the goals they held.
+
+## 14. Plans
+
+All numbers are fields of `PlanningConfig` (`config.planning`), except those
+marked *fixed* (`agents/planning.py`). `enabled = False` turns the section
+off; runs are then identical to the engine without it. Draws use the `plans`
+RNG stream.
+
+A plan is how a citizen means to get closer to a goal over the coming days:
+one **approach**, and **steps** on particular days. Each goal has at most one
+plan at a time. Adults and adolescents plan; children do not.
+
+### Making one
+
+A citizen looks at their plans right before deciding what to do, in daytime
+(06:00–22:00). For each goal without one, most committed first, they think
+ahead `min_days + round((max_days − min_days) × mean(patience,
+conscientiousness))` days: 2 to 7. They compare the approaches open to them
+with taking it as it comes (utility 0), by softmax with temperature 0.15
+(`choice_temperature`). If they settle on no plan, they think again the next
+day.
+
+`utility = −0.3 + 0.8 × promise − effort + 0.3 × conscientiousness +
+temperament + 0.4 × experience` (*fixed*; the factors are stored on the plan)
+
+Promise (0..1) is how far they believe the approach would get them in those
+days. It uses only what they know:
+
+| Approach | For | Open when | Promise | Effort |
+|---|---|---|---|---|
+| work every shift | the three long-term goals | they have a job | `0.3 + 0.7 × (pay − food costs) × days / missing`, or `0.15` if nothing is left over | 0 |
+| ask for work | finding work; long-term goals | jobless, and know of an opening they would take | `0.6 × confidence`, summed over those openings | 0.15 |
+| watch the notice board | same | jobless, and know of no such opening | `0.4`, or `0.25` with news less than a day old | 0.1 |
+| ask around | same | same | `0.1 + 0.04 ×` people they know (up to 6) | 0.1 |
+| look for a house | owning a home | they have the money and know of none for sale | `0.7` | 0.1 |
+| stock up at the shop | securing food | they know a shop | portions they can pay for ÷ missing, `× (1 − 0.6 × confidence that it is empty)` | 0.1 |
+| gather food in the wilds | securing food; long-term goals (saves money) | always | 2 portions a trip ÷ missing (or their price ÷ credits missing), `× 0.3` if they think the wilds are bare | 0.35 |
+| company in the park, or at the square | making friends | always | `0.4` | 0.1 |
+
+Promise is capped at 1. A jobless citizen who also has the goal of finding
+work leaves the job hunt to that goal. With the money for a business in hand
+there is nothing left to plan: what remains is the daily decision (§11).
+
+Temperament: `0.2 × ambition` for working and asking for work,
+`0.4 × (extraversion − 0.5)` for asking around and looking for company,
+`0.3 × (risk tolerance − 0.5)` for the wilds, `0.15 × conscientiousness` for
+the rest.
+
+### Steps
+
+Steps fall in the morning (08–12), afternoon (12–17) or evening (17–21),
+whichever suits the approach best and has at least an hour free. They keep
+clear of the citizen's shift (and the hour before it), agreed handovers and
+meetings (§12), and the steps of their other plans. Shopping stays within shop
+hours. Foraging, asking around and looking for company come every other day,
+the rest daily. There are no more steps than needed: each opening once, and
+enough trips to fill the larder. Working steps are the shifts themselves.
+
+A step is **done** when the citizen does it on its day, whatever made them do
+it. Asking for work counts only at that business and looking for company only
+at that place. Finding a shop empty or closed does not count.
+
+A step whose day has passed is **missed**. It moves once to the next free day
+of the plan; shifts cannot be moved. Steps that are no longer possible (the
+job is gone, the opening filled, the shop closed down) are **dropped**. Steps
+that a new job leaves no time for are dropped and moved if there is room.
+
+### How a plan ends, and what it teaches
+
+| Outcome | When | Lesson |
+|---|---|---|
+| it helped | the goal is closer than when the plan was made; or it served its purpose (a job, news of an opening or of a house) | 1 |
+| it got nowhere | steps were done, but the goal is no closer | −1 |
+| never got round to it | no step was done, and at least one was missed | −0.5 |
+| overtaken by events | nothing was done and nothing missed, or the goal was reached some other way | none |
+
+`experience += 0.5 × (lesson − experience)` (`learning_rate`), kept per
+citizen for each goal and approach. The citizen remembers how it went, and
+plans again straight away. So someone who gets nowhere with the notice board
+tends to ask around next.
+
+### What plans change
+
+- **Decisions**: a step that is due adds a factor `plan_<goal>` to its option,
+  and the goal's own factor is halved on everything else (`off_plan_pull`),
+  see DECISION_ENGINE.md §3. A plan never adds or removes an option, so
+  hunger, a friend or a better offer can still win.
+- **Commitment**: a morning without headway costs a goal half as much
+  (`steadiness`) while its plan has steps ahead and at least as many done as
+  missed.
+- **Tier 3**: the model reads the plan and its next step with each goal.
+
+With the same options and the same random draw, plans change about 16% of
+Tier 2 decisions. Citizens keep 89% of their steps, against 76% when plans are
+made but exert no pull (40 citizens, 10 days, seeds 1, 2 and 7).
+
+### Metrics and invariants
+
+`plans_active`, `plans_made`, `plans_worked`, `plans_no_headway`,
+`plan_steps_done` and `plan_steps_missed` (running totals; `plan_stats` keeps
+plans by approach and outcome). Every plan ever made is being followed or has
+ended, and nobody plans two things for the same time.

@@ -9,9 +9,9 @@ reaching them and giving them up.
   of named factors) and a chance of being chosen that day.
 - Reaching a goal is noticed the next time they decide what to do.
 
-How goals weigh on choices is in agents/goal_choices.py. Everything measured
-here is something the citizen knows: their own money, food, job and home, how
-they feel about others, and what they believe about openings and prices.
+Progress is measured in agents/goal_measures.py, from what the citizen knows.
+How goals weigh on choices is in agents/goal_choices.py, and how people plan
+the days ahead to reach them in agents/plans.py.
 Rules and numbers: docs/SIMULATION_RULES.md §13. Draws use the `goals` stream.
 """
 
@@ -20,23 +20,17 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import (
-    FRIEND_AFFINITY,
-    FRIEND_FAMILIARITY,
-    Citizen,
-    Goal,
-    GoalKind,
-    GoalStatus,
-    LifeStage,
-)
-from republic.agents.knowledge import believes_hiring, expected_daily_food_cost, money_need
+from republic.agents import plans
+from republic.agents.citizen import Citizen, Goal, GoalKind, GoalStatus, LifeStage
+from republic.agents.goal_choices import in_a_sentence
+from republic.agents.goal_measures import count_friends, has_home, measure
+from republic.agents.knowledge import expected_daily_food_cost, money_need
 from republic.agents.utility import larder_target
 from republic.demographics.care import dependants
 from republic.economy import founding
 from republic.events.models import EventType
 from republic.housing.models import Tenure
 from republic.housing.registry import housing_on, tenure
-from republic.housing.registry import owned_by as houses_owned_by
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
 
@@ -46,7 +40,6 @@ if TYPE_CHECKING:
 LONG_TERM = (GoalKind.BUILD_SAVINGS, GoalKind.OWN_HOME, GoalKind.START_BUSINESS)
 HEADWAY = 0.005  # smaller gains in progress do not count as getting anywhere
 IN_REACH = 0.1  # nobody sets out for a home or business with less than this share of its cost
-NEARLY = 0.95  # having the money for a home or a business is not yet having one
 
 
 # -- the engine's entry points -------------------------------------------------
@@ -75,79 +68,6 @@ def take_stock(sim: Simulation, c: Citizen) -> None:
             _finish(sim, c, goal, GoalStatus.ACHIEVED)
 
 
-# -- measuring -----------------------------------------------------------------
-
-
-def _friends(sim: Simulation, c: Citizen) -> float:
-    """Friends they have, plus how close the nearest other person is to
-    becoming one (below 1)."""
-    friends = 0
-    closest = 0.0
-    for rel in c.relationships.values():
-        if not sim.citizens[rel.target_id].alive:
-            continue
-        if rel.label == "friend":
-            friends += 1
-        elif rel.label in ("acquaintance", "rival"):
-            known = min(1.0, rel.familiarity / FRIEND_FAMILIARITY)
-            liked = max(0.0, min(1.0, rel.affinity / FRIEND_AFFINITY))
-            closest = max(closest, 0.9 * known * liked)
-    return friends + closest
-
-
-def _has_home(sim: Simulation, c: Citizen) -> bool:
-    """They own a house, or live in one their partner owns."""
-    if houses_owned_by(sim, c.id):
-        return True
-    partner = sim.citizens.get(c.partner_id) if c.partner_id else None
-    return (
-        partner is not None
-        and partner.home_id == c.home_id
-        and tenure(sim, partner) == Tenure.OWNER
-    )
-
-
-def _home_cost(sim: Simulation, c: Citizen) -> float:
-    """What they think a house takes: the cheapest one they know is for sale
-    (or the usual price), and the reserve a buyer keeps."""
-    asked = [
-        int(b.value)
-        for key, b in c.beliefs.items()
-        if key.startswith("sale:") and not isinstance(b.value, str) and b.value > 0
-    ]
-    hc = sim.cfg.housing
-    price = min(asked, default=hc.initial_house_price)
-    return price + hc.purchase_reserve_days * expected_daily_food_cost(sim, c)
-
-
-def _business_cost(sim: Simulation, c: Citizen) -> float:
-    """Start-up capital for the cheapest kind of business and a founder's reserve."""
-    capital = min(founding.capital_for(sim, kind) for kind in founding.KINDS)
-    reserve = sim.cfg.businesses.founder_reserve_days * expected_daily_food_cost(sim, c)
-    return max(1.0, capital + reserve)
-
-
-def measure(sim: Simulation, c: Citizen, kind: GoalKind) -> float:
-    """Where the citizen stands on a goal of this kind, as far as they know."""
-    if kind == GoalKind.FIND_WORK:
-        if c.employer_id is not None:
-            return 1.0
-        return 0.4 if believes_hiring(c) else 0.0
-    if kind == GoalKind.SECURE_FOOD:
-        return float(c.food)
-    if kind == GoalKind.MAKE_FRIENDS:
-        return round(_friends(sim, c), 4)
-    if kind == GoalKind.BUILD_SAVINGS:
-        return float(c.balance)
-    if kind == GoalKind.OWN_HOME:
-        if _has_home(sim, c):
-            return 1.0
-        return round(min(NEARLY, c.balance / _home_cost(sim, c)), 4)
-    if founding.owned_by(sim, c):
-        return 1.0
-    return round(min(NEARLY, c.balance / _business_cost(sim, c)), 4)
-
-
 # -- taking goals on -----------------------------------------------------------
 
 
@@ -161,7 +81,7 @@ def appeal(sim: Simulation, c: Citizen, kind: GoalKind) -> dict[str, float] | No
             "baseline": -0.5,
             "loneliness": 0.7 * n.social / 100,
             "extraversion": 0.4 * p.extraversion,
-            "has_friends": -0.12 * min(5, int(_friends(sim, c))),
+            "has_friends": -0.12 * min(5, int(count_friends(sim, c))),
         }
     if not c.is_adult:
         return None
@@ -198,7 +118,7 @@ def appeal(sim: Simulation, c: Citizen, kind: GoalKind) -> dict[str, float] | No
             "hunger": hungry,
         }
     if kind == GoalKind.OWN_HOME:
-        if not housing_on(sim) or _has_home(sim, c):
+        if not housing_on(sim) or has_home(sim, c):
             return None
         if measure(sim, c, kind) < IN_REACH:
             return None
@@ -305,7 +225,7 @@ def _set_goal(sim: Simulation, c: Citizen, kind: GoalKind, factors: dict[str, fl
     _count(sim.state.goal_stats.adopted, kind)
     sim.emit(
         EventType.GOAL_SET,
-        f"{c.name} set a goal: {_in_a_sentence(goal)}.",
+        f"{c.name} set a goal: {in_a_sentence(goal.description)}.",
         [c.id],
         c.location_id,
         data={"goal": kind.value, "target": target},
@@ -328,6 +248,8 @@ def _review(sim: Simulation, c: Citizen) -> None:
             goal.commitment = round(min(1.0, goal.commitment + cfg.commitment_gain), 4)
             continue
         loss = cfg.commitment_loss * (1.5 - persistence)
+        if plans.on_track(sim, goal):
+            loss *= 1.0 - sim.cfg.planning.steadiness  # the plan needs time to work
         goal.commitment = round(max(0.0, goal.commitment - loss), 4)
         if goal.commitment < cfg.abandon_below:
             _finish(sim, c, goal, GoalStatus.ABANDONED)
@@ -340,13 +262,15 @@ def _finish(sim: Simulation, c: Citizen, goal: Goal, status: GoalStatus) -> None
     long_term = goal.kind in LONG_TERM
     goal.status = status
     goal.resolved_tick = tick
+    if goal.plan is not None:
+        plans.end(sim, c, goal)
     c.goals = [g for g in c.goals if g is not goal]
     c.past_goals = [*c.past_goals, goal][-cfg.history_kept :]
     change = cfg.purpose_change if achieved else -cfg.purpose_change
     c.needs.purpose = max(0.0, min(100.0, c.needs.purpose + change))
     stats = sim.state.goal_stats
     _count(stats.achieved if achieved else stats.abandoned, goal.kind)
-    what = _in_a_sentence(goal)
+    what = in_a_sentence(goal.description)
     ev = sim.emit(
         EventType.GOAL_ACHIEVED if achieved else EventType.GOAL_ABANDONED,
         f"{c.name} reached a goal: {what}." if achieved else f"{c.name} gave up on a goal: {what}.",
@@ -371,10 +295,6 @@ def _finish(sim: Simulation, c: Citizen, goal: Goal, status: GoalStatus) -> None
         tags=["goal", goal.kind.value],
         capacity=sim.cfg.memory.capacity,
     )
-
-
-def _in_a_sentence(goal: Goal) -> str:
-    return goal.description[0].lower() + goal.description[1:]
 
 
 def _count(counter: dict[str, int], kind: GoalKind) -> None:

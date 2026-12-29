@@ -9,7 +9,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import Citizen
+from republic.agents.citizen import Citizen, StepStatus
 from republic.agents.knowledge import (
     believed_food_price,
     expected_wage,
@@ -22,6 +22,7 @@ from republic.agents.observation import (
     CitizenObservation,
     CivicObservation,
     ClockView,
+    DueStep,
     Friend,
     HeldGoal,
     PersonalNeeds,
@@ -212,6 +213,34 @@ def _civic(sim: Simulation, c: Citizen) -> CivicObservation | None:
     )
 
 
+def held_goals(sim: Simulation, c: Citizen) -> tuple[HeldGoal, ...]:
+    """Their goals, with the step of a plan that is due around now."""
+    if not sim.cfg.goals.enabled:
+        return ()
+    cfg = sim.cfg.planning
+    now = sim.clock.tick
+    discipline = 0.5 + c.personality.conscientiousness
+    held = []
+    for goal in c.goals:
+        strength = goal.commitment * sim.cfg.goals.influence
+        if goal.plan is None or not cfg.enabled:
+            held.append(HeldGoal(goal.kind, strength))
+            continue
+        step = next(
+            (
+                s
+                for s in goal.plan.steps
+                if s.status == StepStatus.PLANNED and s.from_tick <= now < s.to_tick
+            ),
+            None,
+        )
+        due = (
+            DueStep(step.kind, step.target, strength * discipline * cfg.influence) if step else None
+        )
+        held.append(HeldGoal(goal.kind, strength, due, cfg.off_plan_pull))
+    return tuple(held)
+
+
 def _read_board_today(sim: Simulation, c: Citizen) -> bool:
     """Whether they have read the board since today's notices went up at 06:00."""
     since_dawn = (sim.clock.minute_of_day - 6 * 60) % (24 * 60)
@@ -292,9 +321,7 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
         money_short=owed(sim, c, CREDITS) > c.balance,
         reputation_immune=is_immune(sim, c.id),
         appointments=meetings,
-        goals=tuple(HeldGoal(g.kind, g.commitment * sim.cfg.goals.influence) for g in c.goals)
-        if sim.cfg.goals.enabled
-        else (),
+        goals=held_goals(sim, c),
         read_board_today=_read_board_today(sim, c),
         civic=_civic(sim, c),
         may_escalate=c.is_adult

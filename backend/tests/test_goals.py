@@ -384,8 +384,9 @@ def test_snapshots_from_before_goals_lasted_still_load(sim: Simulation) -> None:
     label = {"kind": "explore", "description": "Look around", "priority": 0.3, "horizon": "long"}
     for c in data["citizens"]:
         c["goals"] = [label]
-        del c["past_goals"], c["last_board_tick"]
+        del c["past_goals"], c["last_board_tick"], c["lessons"]
     del data["goal_stats"], data["config"]["goals"], data["rng"]["streams"]["goals"]
+    del data["plan_stats"], data["config"]["planning"], data["rng"]["streams"]["plans"]
     old = Simulation.from_snapshot_json(json.dumps(data))
     assert all(c.goals == [] for c in old.state.citizens)
     old.run(old.clock.ticks_per_day)
