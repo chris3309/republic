@@ -7,6 +7,7 @@ from republic.agents.insight_choices import confidence
 from republic.agreements.keeping import describe_term, is_immune
 from republic.agreements.models import Agreement
 from republic.api.schemas import (
+    AgreementList,
     AgreementView,
     BusinessRef,
     BusinessView,
@@ -287,6 +288,15 @@ def agreement_view(sim: Simulation, ag: Agreement, viewer: str | None = None) ->
     )
 
 
+def agreement_list(sim: Simulation, open_only: bool = False) -> AgreementList:
+    """Open agreements and those closed in the last few days, newest first."""
+    found = [a for a in sim.state.agreements.agreements if a.open or not open_only]
+    found.sort(key=lambda a: (-a.made_tick, a.id))
+    return AgreementList(
+        as_of_tick=sim.clock.tick, agreements=[agreement_view(sim, a) for a in found[:200]]
+    )
+
+
 def citizen_agreements(sim: Simulation, c: Citizen) -> list[AgreementView]:
     mine = [a for a in sim.state.agreements.agreements if c.id in a.parties]
     mine.sort(key=lambda a: (not a.open, -a.made_tick, a.id))
@@ -335,6 +345,7 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
             )
         )
     return CitizenDetail(
+        as_of_tick=sim.clock.tick,
         identity=identity(c),
         biography=c.biography,
         occupation=occupation(sim, c),
@@ -457,6 +468,7 @@ def institution_view(sim: Simulation, inst: Institution) -> InstitutionView:
 def civic_overview(sim: Simulation) -> CivicOverview:
     cfg = sim.cfg.institutions
     return CivicOverview(
+        as_of_tick=sim.clock.tick,
         enabled=cfg.enabled,
         founding_allowed=cfg.founding_allowed,
         ruler_mode=cfg.ruler.value,
@@ -494,4 +506,4 @@ def relationship_graph(sim: Simulation, min_familiarity: float = 0.15) -> Relati
         for rel in c.relationships.values()
         if rel.familiarity >= min_familiarity
     ]
-    return RelationshipGraph(nodes=nodes, edges=edges)
+    return RelationshipGraph(as_of_tick=sim.clock.tick, nodes=nodes, edges=edges)

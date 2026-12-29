@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo } from "react";
 import { LineChart } from "@/components/charts/LineChart";
+import { AsOf, Loading } from "@/components/ui/as-of";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
-import type { CivicOverview, InstitutionView, Metrics, PersonRef, SimEvent, VoteView } from "@/lib/types";
+import type { InstitutionView, Metrics, PersonRef, SimulationSummary, VoteView } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
+import { useCivics } from "@/lib/viewCache";
 
 function Name({ p, onSelect }: { p: PersonRef; onSelect: (id: string) => void }) {
   return (
@@ -158,42 +159,59 @@ function Institution({ inst, onSelect }: { inst: InstitutionView; onSelect: (id:
   );
 }
 
+/** Drawn again only when new metrics arrive, once a simulated hour. */
+const CivicCharts = memo(function CivicCharts({ history }: { history: Metrics[] }) {
+  const xs = history.map((m) => (m.tick ?? 0) / 96);
+  return (
+    <>
+      <LineChart
+        xs={xs}
+        min={0}
+        format={(v) => v.toFixed(2)}
+        series={[
+          { label: "mean support for a council", colour: "#e8935a", values: history.map((m) => m.civic_support ?? 0) },
+        ]}
+      />
+      <LineChart
+        xs={xs}
+        min={0}
+        series={[
+          { label: "members", colour: "#8fc3e0", values: history.map((m) => m.council_members ?? 0) },
+          { label: "laws", colour: "#e0b84f", values: history.map((m) => m.laws_in_force ?? 0) },
+        ]}
+      />
+      <LineChart
+        xs={xs}
+        min={0}
+        series={[{ label: "treasury", colour: "#8bc57a", values: history.map((m) => m.treasury ?? 0) }]}
+      />
+    </>
+  );
+});
+
 export function GovernmentPanel({
   simId,
+  summary,
   history,
-  events,
+  lastCivicEvent,
   onSelectCitizen,
 }: {
   simId: string;
+  summary: SimulationSummary | null;
   history: Metrics[];
-  events: SimEvent[];
+  /** Number of the latest civic event: a new one refreshes the panel at once. */
+  lastCivicEvent: number;
   onSelectCitizen: (id: string) => void;
 }) {
-  const [overview, setOverview] = useState<CivicOverview | null>(null);
-  // Refetch when a civic event arrives, and every few seconds otherwise.
-  const lastCivic = events.filter((e) => e.category === "politics").at(-1)?.seq ?? 0;
-  const [beat, setBeat] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setBeat((b) => b + 1), 6000);
-    return () => clearInterval(t);
-  }, []);
-  useEffect(() => {
-    let cancelled = false;
-    void api.civics(simId).then((o) => {
-      if (!cancelled) setOverview(o);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [simId, lastCivic, beat]);
-
-  const xs = history.map((m) => (m.tick ?? 0) / 96);
-  if (!overview) return <div className="p-4 text-xs text-stone-500">Loading...</div>;
+  const view = useCivics(simId, lastCivicEvent);
+  const overview = view.data;
+  if (!overview) return <Loading view={view} what="the government" />;
   if (!overview.enabled) {
     return <div className="p-4 text-xs text-stone-500">Institutions are switched off in this world.</div>;
   }
   return (
     <div className="space-y-2 p-2">
+      <AsOf view={view} summary={summary} />
       {overview.institutions.length === 0 && (
         <Card>
           <CardHeader>
@@ -239,27 +257,7 @@ export function GovernmentPanel({
           </span>
         </CardHeader>
         <CardContent className="space-y-3">
-          <LineChart
-            xs={xs}
-            min={0}
-            format={(v) => v.toFixed(2)}
-            series={[
-              { label: "mean support for a council", colour: "#e8935a", values: history.map((m) => m.civic_support ?? 0) },
-            ]}
-          />
-          <LineChart
-            xs={xs}
-            min={0}
-            series={[
-              { label: "members", colour: "#8fc3e0", values: history.map((m) => m.council_members ?? 0) },
-              { label: "laws", colour: "#e0b84f", values: history.map((m) => m.laws_in_force ?? 0) },
-            ]}
-          />
-          <LineChart
-            xs={xs}
-            min={0}
-            series={[{ label: "treasury", colour: "#8bc57a", values: history.map((m) => m.treasury ?? 0) }]}
-          />
+          <CivicCharts history={history} />
         </CardContent>
       </Card>
     </div>

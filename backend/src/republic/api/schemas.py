@@ -21,13 +21,21 @@ from republic.agents.citizen import (
     VentureDecision,
     VenturePlan,
 )
-from republic.cognition.performance import ModelPerformance as ModelPerformance
+from republic.api.timings import EndpointTimings, TickTimings
+from republic.cognition.performance import ModelPerformance
 from republic.economy.business import PricingChoice
 from republic.events.models import Event
 from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicStats, CivicView, Law
 from republic.memory.models import Belief, Memory
 from republic.world.grid import Location, Tile
+
+
+class FinishedTickView(BaseModel):
+    """A view of the town between two ticks. While a slow tick runs it shows the
+    town as it was before that tick (see api/finished_views.py)."""
+
+    as_of_tick: int  # ticks finished when it was taken, like SimulationSummary.tick
 
 
 class SimulationSummary(BaseModel):
@@ -251,7 +259,7 @@ class ClosePair(BaseModel):
     attachments: list[float]  # the first's to the second, then the reverse
 
 
-class FamilyOverview(BaseModel):
+class FamilyOverview(FinishedTickView):
     """Everyone's family links and feelings (GET .../families)."""
 
     people: list[FamilyMember]
@@ -284,6 +292,10 @@ class AgreementView(BaseModel):
     proposer: PersonRef
     parties: list[PersonRef]
     terms: list[TermView]
+
+
+class AgreementList(FinishedTickView):
+    agreements: list[AgreementView]
 
 
 class PromiseRecord(BaseModel):
@@ -328,7 +340,7 @@ class InsightView(Insight):
     confidence: float  # 0..1: how sure they are of it
 
 
-class CitizenDetail(BaseModel):
+class CitizenDetail(FinishedTickView):
     identity: CitizenIdentity
     biography: str
     occupation: str
@@ -403,7 +415,7 @@ class GraphEdge(BaseModel):
     label: str
 
 
-class RelationshipGraph(BaseModel):
+class RelationshipGraph(FinishedTickView):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
 
@@ -466,7 +478,7 @@ class DriveView(BaseModel):
     expires_tick: int
 
 
-class CivicOverview(BaseModel):
+class CivicOverview(FinishedTickView):
     """Councils, founding drives and law enforcement totals (GET .../civics)."""
 
     enabled: bool
@@ -478,3 +490,12 @@ class CivicOverview(BaseModel):
     drives: list[DriveView]
     stats: CivicStats
     rule_types: dict[str, str]  # law type -> label
+
+
+class PerformanceReport(ModelPerformance):
+    """Model requests, tick lengths and how long the API takes to answer
+    (GET .../performance)."""
+
+    tick: int  # ticks finished
+    ticks: TickTimings
+    endpoints: list[EndpointTimings]

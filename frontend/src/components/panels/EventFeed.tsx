@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { eventQuery } from "@/lib/api";
 import type { CitizenIdentity, SimEvent } from "@/lib/types";
 import { clock, humanize } from "@/lib/utils";
+import { useEvents } from "@/lib/viewCache";
 
 const CATEGORY_COLOURS: Record<string, string> = {
   economy: "text-amber-200",
@@ -74,7 +75,7 @@ export function EventFeed({
   onSelectCitizen,
   currentTick,
 }: {
-  simId: string | null;
+  simId: string;
   liveEvents: SimEvent[];
   identities: Map<string, CitizenIdentity>;
   selectedCitizenId: string | null;
@@ -85,35 +86,26 @@ export function EventFeed({
   const [type, setType] = useState<string>("");
   const [days, setDays] = useState<number>(0); // 0 = all
   const [minor, setMinor] = useState(false);
-  const [fetched, setFetched] = useState<SimEvent[] | null>(null);
+  // The tick when the time range was picked: "last day" counts back from there.
+  const [pickedAt, setPickedAt] = useState(0);
 
   const citizenFilter = onlySelected ? selectedCitizenId : null;
   // Picking a type shows all of its events, small talk included.
   const minImportance = minor || type ? 0 : 0.2;
-  const sinceTick = days > 0 ? Math.max(0, currentTick - days * 96) : undefined;
+  const sinceTick = days > 0 ? Math.max(0, pickedAt - days * 96) : undefined;
   const filtered = Boolean(citizenFilter || type || days > 0 || minor);
 
-  // Server-side query for the history behind the filters.
-  useEffect(() => {
-    if (!simId || !filtered) return;
-    let cancelled = false;
-    void api
-      .events(simId, {
+  // Server-side query for the history behind the filters. What happens later arrives live.
+  const query = filtered
+    ? eventQuery({
         citizenId: citizenFilter ?? undefined,
         types: type ? [type] : undefined,
         sinceTick,
         minImportance,
         limit: 300,
       })
-      .then((evs) => {
-        if (!cancelled) setFetched(evs);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // sinceTick changes every tick; refetch only when the filters change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [simId, citizenFilter, type, days, minImportance, filtered]);
+    : null;
+  const { data: fetched, failed } = useEvents(simId, query);
 
   const events = useMemo(() => {
     if (!filtered) return liveEvents;
@@ -178,7 +170,10 @@ export function EventFeed({
         </select>
         <select
           value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
+          onChange={(e) => {
+            setDays(Number(e.target.value));
+            setPickedAt(currentTick);
+          }}
           className="h-7 rounded-md border border-stone-700 bg-stone-900 px-1.5 text-xs text-stone-200"
         >
           <option value={0}>Any time</option>
@@ -191,6 +186,11 @@ export function EventFeed({
         </label>
       </div>
       <ol className="min-h-0 flex-1 overflow-y-auto px-3 py-1 text-[12px] leading-snug">
+        {failed && (
+          <li role="alert" className="py-1.5 text-amber-200">
+            Couldn’t load older events. Retrying…
+          </li>
+        )}
         {events.length === 0 && <li className="py-4 text-center text-stone-500">No events yet.</li>}
         {events.map((e) => (
           <li key={e.seq} className="flex gap-2 border-b border-stone-900 py-1.5">

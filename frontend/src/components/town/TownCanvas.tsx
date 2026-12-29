@@ -17,6 +17,9 @@ interface Props {
   identities: Map<string, CitizenIdentity>;
   summary: SimulationSummary | null;
   tickArrivedAt: number;
+  /** Ticks this update covers, and where people were at the end of each before the last. */
+  ticksInUpdate: number;
+  trails: Map<string, Tile[]>;
   selectedCitizenId: string | null;
   selectedLocationId: string | null;
   overlay: Overlay;
@@ -301,7 +304,7 @@ export function TownCanvas(props: Props) {
   }, [world]);
 
   // Update citizen sprites whenever a tick arrives.
-  const { citizens, identities, summary, tickArrivedAt, overlay, showLabels } = props;
+  const { citizens, identities, summary, tickArrivedAt, ticksInUpdate, trails, overlay, showLabels } = props;
   useEffect(() => {
     const L = layers.current;
     if (!L) return;
@@ -330,7 +333,7 @@ export function TownCanvas(props: Props) {
       return centre([c.x, c.y]);
     };
 
-    const tickMs = summary?.running ? Math.min(1200, Math.max(80, 1000 / (summary.speed || 1))) : 300;
+    const tickMs = summary?.running ? Math.min(1200, Math.max(80, (ticksInUpdate * 1000) / (summary.speed || 1))) : 300;
     const ids = new Set<string>();
     for (const c of citizens) {
       ids.add(c.id);
@@ -362,12 +365,20 @@ export function TownCanvas(props: Props) {
         s = { root, body, ring, indicator, label, points: [start], start: 0, duration: 0, display: start, last: null };
         sprites.current.set(c.id, s);
       }
-      // Route from where the sprite is now, through the tiles walked this tick.
+      // Route from where the sprite is now, through the tiles walked since.
       const dest = target(c);
-      const prevPath = s.last?.path ?? [];
-      const k = prevPath.findIndex(([x, y]) => x === c.x && y === c.y);
+      let ahead = s.last?.path ?? [];
       const pts: [number, number][] = [s.display];
-      if (k >= 0) for (const tile of prevPath.slice(0, k + 1)) pts.push(centre(tile));
+      const stops: Tile[] = [...(trails.get(c.id) ?? []), [c.x, c.y]];
+      stops.forEach(([sx, sy], i) => {
+        const k = ahead.findIndex(([x, y]) => x === sx && y === sy);
+        if (k >= 0) {
+          for (const tile of ahead.slice(0, k + 1)) pts.push(centre(tile));
+          ahead = ahead.slice(k + 1);
+        } else if (i < stops.length - 1) {
+          pts.push(centre([sx, sy]));
+        }
+      });
       pts.push(dest);
       s.points = pts;
       s.start = tickArrivedAt;
@@ -407,7 +418,7 @@ export function TownCanvas(props: Props) {
         sprites.current.delete(id);
       }
     }
-  }, [citizens, identities, summary, tickArrivedAt, overlay, showLabels, world, locations, ready]);
+  }, [citizens, identities, summary, tickArrivedAt, ticksInUpdate, trails, overlay, showLabels, world, locations, ready]);
 
   return <div ref={host} className="absolute inset-0 touch-none select-none" />;
 }

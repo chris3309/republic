@@ -10,7 +10,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    Float,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -59,6 +70,8 @@ class SnapshotRow(Base):
 class EventRow(Base):
     __tablename__ = "events"
 
+    # The primary key is also the index on (simulation_id, seq) that "latest
+    # events first" reads.
     simulation_id: Mapped[str] = mapped_column(
         ForeignKey("simulations.id", ondelete="CASCADE"), primary_key=True
     )
@@ -75,6 +88,28 @@ class EventRow(Base):
     __table_args__ = (
         Index("ix_events_sim_tick", "simulation_id", "tick"),
         Index("ix_events_sim_type", "simulation_id", "type"),
+    )
+
+
+class EventActorRow(Base):
+    """One row per event and person (or business) in it, so that one citizen's
+    events are an index lookup. The same ids as `EventRow.actor_ids`."""
+
+    __tablename__ = "event_actors"
+
+    simulation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    actor_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["simulation_id", "seq"],
+            ["events.simulation_id", "events.seq"],
+            ondelete="CASCADE",
+        ),
+        # The primary key serves "this actor's latest events". This one finds an
+        # event's rows when the event is deleted.
+        Index("ix_event_actors_event", "simulation_id", "seq"),
     )
 
 

@@ -3,6 +3,12 @@
 
 export type Tile = [number, number];
 
+/** A view of the town between two ticks. While a slow tick runs it shows the town before that tick. */
+export interface FinishedTickView {
+  /** Ticks finished when it was taken, like SimulationSummary.tick. */
+  as_of_tick: number;
+}
+
 export interface SimulationSummary {
   id: string;
   name: string;
@@ -396,7 +402,7 @@ export interface ClosePair {
   attachments: [number, number];
 }
 
-export interface FamilyOverview {
+export interface FamilyOverview extends FinishedTickView {
   people: FamilyMember[];
   couples: CoupleView[];
   growing_close: ClosePair[];
@@ -429,6 +435,10 @@ export interface AgreementView {
   proposer: PersonRef;
   parties: PersonRef[];
   terms: TermView[];
+}
+
+export interface AgreementList extends FinishedTickView {
+  agreements: AgreementView[];
 }
 
 export interface PromiseRecord {
@@ -531,7 +541,7 @@ export interface Reflection {
   conclusions: string[];
 }
 
-export interface CitizenDetail {
+export interface CitizenDetail extends FinishedTickView {
   identity: CitizenIdentity;
   biography: string;
   occupation: string;
@@ -677,7 +687,7 @@ export interface CivicStats {
   aid_today: number;
 }
 
-export interface CivicOverview {
+export interface CivicOverview extends FinishedTickView {
   enabled: boolean;
   founding_allowed: boolean;
   ruler_mode: string;
@@ -689,7 +699,7 @@ export interface CivicOverview {
   rule_types: Record<string, string>;
 }
 
-export interface RelationshipGraph {
+export interface RelationshipGraph extends FinishedTickView {
   nodes: { id: string; name: string; alive: boolean }[];
   edges: { source: string; target: string; affinity: number; familiarity: number; label: string }[];
 }
@@ -737,4 +747,31 @@ export interface ModelPerformance {
   average_ms: number | null;
   p95_ms: number | null;
   failures: number;
+}
+
+/** How a list of durations is spread. Zeroes when there are none yet. */
+export interface Spread {
+  count: number;
+  p50_ms: number;
+  p95_ms: number;
+  max_ms: number;
+}
+
+export interface TickTimings extends Spread {
+  /** How long the tick now running has taken so far. */
+  running_ms: number | null;
+}
+
+export interface EndpointTimings {
+  endpoint: string;
+  response: Spread;
+  /** The part spent waiting for a tick to finish. */
+  lock_wait: Spread;
+}
+
+export interface PerformanceReport extends ModelPerformance {
+  /** Ticks finished. */
+  tick: number;
+  ticks: TickTimings;
+  endpoints: EndpointTimings[];
 }

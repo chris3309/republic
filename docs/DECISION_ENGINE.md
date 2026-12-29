@@ -350,6 +350,13 @@ finished first. Each line's call is recorded under the key
 `speech:<conversation id>:<turn>`, so `ReplayCognitionProvider` replays
 conversations too.
 
+All model-voiced conversations of a tick share one deadline, `timeout_seconds`
+after the first of them starts. A line still being written then counts as timed
+out, and the lines after it are not asked for. The rule-based speaker says them
+all, so the conversation still takes place. Both cases are recorded: the first
+as "provider timed out", the others as "no time left this tick". The latter are
+not model calls and cost no budget. A replay falls back at the same lines.
+
 ### Providers
 
 - `MockCognitionProvider` (default): deterministic rules over the request,
@@ -404,7 +411,7 @@ so snapshots, records and logs never hold a secret.
 | `daily_cost_budget_micro_usd` | 500,000 ($0.50) | spend per simulated day |
 | `total_cost_budget_micro_usd` | 5,000,000 ($5) | spend for the whole run |
 | `max_concurrency` | 4 | parallel calls within a tick (`COGNITION_MAX_CONCURRENCY` for new runs) |
-| `timeout_seconds` | 20 (60 for Ollama) | per HTTP call; a concurrent batch gets this much per round of `max_concurrency` calls (`COGNITION_TIMEOUT_SECONDS`) |
+| `timeout_seconds` | 20 (60 for Ollama) | per HTTP call; a concurrent batch gets this much per round of `max_concurrency` calls, and all conversations of a tick together get it once (`COGNITION_TIMEOUT_SECONDS`) |
 | `max_retries` | 1 | extra tries after 408/409/429/5xx or a dropped connection |
 | `max_output_tokens` | 300 | answer length cap (`COGNITION_MAX_OUTPUT_TOKENS`) |
 | `temperature` | model default (Ollama 0.3) | |
@@ -443,7 +450,8 @@ think, and then it is no longer sent.
 While a server runs a town, each tick runs on a worker thread
 (`SimulationController`, `simulation/runner.py`), so a tick that waits on a
 model does not stop the API or the WebSocket from answering. Only one tick
-runs at a time, and API reads of the world wait for the current tick to end.
+runs at a time. API reads get the world as it was after the last finished tick
+(ARCHITECTURE.md §10), never from the middle of one.
 The engine code is the same, so mock runs stay identical.
 
 ## 5. Validation and conflict resolution

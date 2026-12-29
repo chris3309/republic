@@ -5,7 +5,9 @@ listener below runs there too. It may write to the database, but it never
 touches the asyncio queues directly: `broadcast` hands each message to the
 event loop with `call_soon_threadsafe`, because asyncio queues are not
 thread-safe. Code on the event loop that reads the world or flushes the
-buffers takes `controller.lock` first.
+buffers takes `controller.lock` first, which waits for a running tick to end.
+Pages do not have to wait like that: `view` gives them what the last finished
+tick left (`finished_views.py`).
 """
 
 from __future__ import annotations
@@ -15,8 +17,18 @@ import contextlib
 import logging
 import threading
 import uuid
+from collections.abc import AsyncIterator
+from math import inf
+from time import monotonic
 
-from republic.api.schemas import SimulationSummary, StatusMessage, TickMessage
+from republic.api.finished_views import FinishedView, FinishedViews
+from republic.api.schemas import (
+    PerformanceReport,
+    SimulationSummary,
+    StatusMessage,
+    TickMessage,
+)
+from republic.api.timings import EndpointLog, Spread, TickTimings, note_lock_wait
 from republic.api.views import (
     business_views,
     citizen_view,
@@ -36,7 +48,6 @@ from republic.simulation.runner import SimulationController
 
 log = logging.getLogger("republic.manager")
 
-FLUSH_EVERY_TICKS = 4
 QUEUE_SIZE = 64
 
 
@@ -61,6 +72,11 @@ class ManagedSimulation:
         # runs with a real model, whose ticks can take a long time: a page
         # that opens mid-tick gets this at once instead of waiting.
         self._world_json: str | None = None
+        # The other read views, kept the same way.
+        self.views = FinishedViews(sim)
+        self.endpoints = EndpointLog()
+        # Ticks finished when the history in the database was last brought up to date.
+        self.saved_tick = sim.clock.tick
         self._events: list[Event] = []
         self._transactions: list[Transaction] = []
         self._cognition: list[CognitionRecord] = []
@@ -71,6 +87,8 @@ class ManagedSimulation:
         sim.ledger.add_sink(self._transactions.append)
         sim.cognition.add_sink(self._cognition.append)
         sim.add_listener(self._on_tick)
+        if self.keeps_views:  # a town loaded with a real model: ready before its first tick
+            self._keep_views(inf)  # take the time to prepare everyone
 
     @property
     def id(self) -> str:
@@ -80,6 +98,19 @@ class ManagedSimulation:
     def lock(self) -> asyncio.Lock:
         """Held for the whole of every tick; see the module docstring."""
         return self.controller.lock
+
+    @property
+    def keeps_views(self) -> bool:
+        """A real model can make ticks slow, so views are kept at the end of each."""
+        return self.sim.cognition.provider.name != "mock"
+
+    @contextlib.asynccontextmanager
+    async def between_ticks(self) -> AsyncIterator[None]:
+        """Hold the lock while reading the world, and note how long that took to get."""
+        asked = monotonic()
+        async with self.lock:
+            note_lock_wait(monotonic() - asked)
+            yield
 
     def summary(self) -> SimulationSummary:
         # Safe without the lock: it reads a few counters, never a structure
@@ -112,29 +143,58 @@ class ManagedSimulation:
         cached = self._world_json
         if cached is not None and self.lock.locked():
             return cached
-        async with self.lock:
+        async with self.between_ticks():
             return self._build_world_json()
+
+    async def view(self, key: str) -> FinishedView:
+        """A read view (a name in `finished_views.SHARED`, or a citizen's id).
+
+        Never read mid-tick: while a tick runs, this is the view as the last
+        finished tick left it. Only a town that does not keep views (ticks take
+        milliseconds), or someone not reached yet, waits for the tick to end.
+        """
+        kept = self.views.kept(key)
+        if kept is not None and (
+            kept.tick == self.sim.clock.tick or (self.keeps_views and self.lock.locked())
+        ):
+            return kept
+        async with self.between_ticks():
+            return self.views.build(key)
+
+    def performance(self) -> PerformanceReport:
+        # Never waits for the lock: the tick being looked into may hold it.
+        service, ctl = self.sim.cognition, self.controller
+        started = ctl.tick_started
+        ticks = TickTimings(
+            **Spread.of(ctl.tick_seconds).model_dump(),
+            running_ms=None if started is None else round((monotonic() - started) * 1000),
+        )
+        return PerformanceReport(
+            **service.monitor.snapshot(service.provider.name).model_dump(),
+            tick=self.sim.clock.tick,
+            ticks=ticks,
+            endpoints=self.endpoints.report(),
+        )
 
     def _build_world_json(self) -> str:
         return world_view(self.sim, self.summary()).model_dump_json()
 
     def _on_tick(self, result: TickResult) -> None:
         sim = self.sim
-        if sim.cognition.provider.name != "mock":
-            self._world_json = self._build_world_json()
+        if self.keeps_views:
+            self._keep_views(monotonic() - (self.controller.tick_started or monotonic()))
         if sim.metrics and int(sim.metrics.get("tick", -1)) != self._last_metric_tick:
             self._last_metric_tick = int(sim.metrics["tick"])
             self._metrics.append(dict(sim.metrics))
-        daily = sim.clock.day != self._last_snapshot_day
-        if daily or result.tick % FLUSH_EVERY_TICKS == 0:
-            try:
-                self.flush()
-                if daily:
-                    self.save_snapshot("daily")
-                    self._last_snapshot_day = sim.clock.day
-            except Exception:
-                # Retry on the next flush. Never checkpoint past uncommitted history.
-                log.exception("failed to persist tick for %s", self.id)
+        # Every tick, so that reading the history never has to write it first.
+        try:
+            self.flush()
+            if sim.clock.day != self._last_snapshot_day:
+                self.save_snapshot("daily")
+                self._last_snapshot_day = sim.clock.day
+        except Exception:
+            # Retry on the next flush. Never checkpoint past uncommitted history.
+            log.exception("failed to persist tick for %s", self.id)
         message = TickMessage(
             simulation=summary(sim, self.controller.running, self.controller.speed, self.parent_id),
             citizens=[citizen_view(c) for c in sim.state.citizens],
@@ -147,6 +207,14 @@ class ManagedSimulation:
             locations=sim.state.town.locations if result.map_changed else None,
         ).model_dump_json()
         self.broadcast(message)
+
+    def _keep_views(self, tick_seconds: float) -> None:
+        self._world_json = self._build_world_json()
+        try:
+            self.views.refresh(tick_seconds)
+        except Exception:
+            # A view that cannot be built must not stop the town.
+            log.exception("failed to prepare the views of %s", self.id)
 
     def broadcast(self, message: str) -> None:
         """Send a message to every subscriber. Safe to call from a tick's thread."""
@@ -166,14 +234,11 @@ class ManagedSimulation:
                     queue.get_nowait()
             queue.put_nowait(message)
 
+    def status_json(self) -> str:
+        return StatusMessage(simulation=self.summary()).model_dump_json()
+
     def broadcast_status(self) -> None:
-        self.broadcast(
-            StatusMessage(
-                simulation=summary(
-                    self.sim, self.controller.running, self.controller.speed, self.parent_id
-                )
-            ).model_dump_json()
-        )
+        self.broadcast(self.status_json())
 
     def subscribe(self) -> asyncio.Queue[str]:
         queue: asyncio.Queue[str] = asyncio.Queue(maxsize=QUEUE_SIZE)
@@ -211,6 +276,7 @@ class ManagedSimulation:
         self._transactions.clear()
         self._metrics.clear()
         self._cognition.clear()
+        self.saved_tick = self.sim.clock.tick
         self.repo.update_simulation(
             self.id,
             status=status or ("running" if self.controller.running else "paused"),
@@ -343,6 +409,7 @@ class SimulationManager:
             sim, self.repo, speed=old.controller.speed, running=False, parent_id=old.parent_id
         )
         managed.subscribers = old.subscribers
+        managed.endpoints = old.endpoints
         self.sims[sim_id] = managed
         managed.save_snapshot("restored")
         managed.start()

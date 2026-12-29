@@ -293,6 +293,8 @@ The engine never touches the database. `persistence/` stores:
 - `simulations` — id, name, seed, config, status, current tick
 - `snapshots` — full `WorldState` JSON (stored as text: it is written and read whole)
 - `events` — append-only event log
+- `event_actors` — one row per citizen or business named in an event, so one
+  citizen's history is an indexed query
 - `transactions` — every money and resource movement
 - `metrics` — periodic aggregate metrics
 - `cognition_records` — every Tier 3 request/response, tokens and cost
@@ -312,9 +314,10 @@ carry everything needed.
 ## 10. API and real-time updates
 
 `api/manager.py` holds running simulations in memory. Each runs in an asyncio
-background task that calls `step()` at the requested speed, persists events,
-transactions and metrics in batches, saves a snapshot every simulated day, and
-pushes a compact per-tick delta to WebSocket subscribers.
+background task that calls `step()` at the requested speed on a worker thread, persists
+events, transactions and metrics at the end of every tick, saves a snapshot
+every simulated day, and pushes a compact per-tick delta to WebSocket
+subscribers.
 
 - REST: list/create simulations, world map, citizen detail, events with
   filters, metrics history, controls (pause, resume, step, speed), snapshots,
@@ -329,9 +332,34 @@ On startup the server resumes simulations from their latest snapshot, or
 creates a default 20-citizen town if there are none, so the app is watchable
 with no configuration.
 
+**Views while a tick runs.** With a real model a tick can take as long as the
+model does. The world must not be read halfway through a tick, so with any
+provider but the mock, `api/finished_views.py` keeps the views as JSON from the
+end of the last finished tick, and requests are answered from those at once:
+
+- civics, relationships, families and agreements are built once per tick;
+- citizen details are rebuilt for the citizens opened in the last 60 seconds
+  (at most 32). Everyone else is refreshed oldest first in a small share of the
+  tick's time (5%, at most half a second), so a citizen nobody opened lately
+  may be shown from a few ticks back.
+
+Every such response says which tick it shows (`as_of_tick`; the event and
+metric lists, which are plain arrays, use the header `X-As-Of-Tick`). Mock
+ticks take milliseconds, so there a request waits for the tick to end instead,
+and no views are built that nobody asked for. Event, metric and snapshot lists
+only read the database, on a worker thread, and never wait for a tick.
+
+**Timings.** `GET /api/simulations/{id}/performance` reports how long the last
+200 ticks took, and per endpoint how long recent requests took and how much of
+that was waiting for a tick (`api/timings.py`). `republic benchmark-views`
+measures the same with a pretend slow model: it starts a server on a temporary
+database and opens the views while ticks run.
+
 > **Python notes — asyncio.** `async def` functions are coroutines, like JS
 > `async` functions; FastAPI runs them on an event loop. The engine itself is
-> plain synchronous code; the manager calls it from the loop.
+> plain synchronous code; the manager runs it on a worker thread. An endpoint
+> written as plain `def` also runs on a worker thread, which is why the ones
+> that only query the database are written that way.
 
 ## 11. Frontend
 
@@ -343,6 +371,14 @@ reported, so movement is smooth even at one tick per second. Panels: top bar
 (time, population, speed, controls), citizen and building inspectors, filtered
 event feed, family trees, and an economy dashboard drawn with small SVG charts from the
 metrics history.
+
+Panels read through one cache per simulation (`lib/viewCache.ts`). A tab shows
+the last data it had at once and refreshes behind it, with an "As of 17:45,
+2 ticks ago" note. There is one request at a time per view, stopped when the
+panel closes; polling pauses while the page is hidden, and a view that already
+shows the latest tick is not asked for again. Ticks from the WebSocket are
+collected and drawn at most four times a second (`lib/pendingTicks.ts`), and
+charts are drawn again only when new metrics arrive.
 
 ## 12. Dependencies and what we deliberately left out
 

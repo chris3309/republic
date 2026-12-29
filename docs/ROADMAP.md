@@ -144,6 +144,14 @@
 - [ ] Experiments from the UI: start a batch, watch progress, read the report and open any run in the town view
 - [ ] Parquet export; proper statistical tests
 
+## Milestone 11: Fast tabs
+
+- [x] Tick times, response times and lock waits in the Performance tab and API; `republic benchmark-views` with a pretend slow model
+- [x] Tabs and the citizen inspector answered from the last finished tick while a tick runs, each saying which tick it shows
+- [x] One deadline per tick for all model-voiced conversations; lines out of time fall back to the rule-based speaker and are recorded
+- [x] Events and metrics written every tick and read off the event loop; one citizen's events as an indexed query (`event_actors`)
+- [x] Shared view cache in the frontend, one request at a time, no polling while hidden, at most four renders a second
+
 ## Next
 
 1. **More goods and needs**: safety, autonomy and self-esteem needs, so that
@@ -158,7 +166,8 @@
 6. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
    free-text memories worth searching.
 7. **Scale**: profile and vectorise the hot paths (needs, perception) for
-   1,000+ citizens; move persistence off the event loop.
+   1,000+ citizens; move the remaining database writes (creating, branching
+   and restoring a simulation) off the event loop.
 
 ## Known limitations
 
