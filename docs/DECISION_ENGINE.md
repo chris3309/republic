@@ -1,8 +1,9 @@
 # Republic — Decision engine
 
 How a citizen decides what to do. Code: `agents/routine.py` (Tier 1),
-`agents/utility.py` (Tier 2), `cognition/` (Tier 3), `simulation/engine.py`
-(`_propose`, `_validate`, `_apply`).
+`agents/utility.py` (Tier 2), `cognition/` (Tier 3), `minds/` (citizens whose
+bigger decisions a model makes, §7), `simulation/engine.py` (`_propose`,
+`_validate`, `_apply`).
 
 ## 1. Intentions and actions
 
@@ -275,6 +276,10 @@ three factors that weighed most on the choice. The UI shows these.
 
 ## 4. Tier 3: cognition
 
+This section is about towns without model minds, the default. Where some
+citizens have one, the model decides and speaks for them alone, as described in
+§7.
+
 Tier 3 is reserved for significant, unusual situations
 (`cognition/triggers.py`):
 
@@ -495,3 +500,164 @@ associated citizens, tags and an optional embedding (unused for now).
 
 Embeddings will be added only when a retrieval need justifies them (for
 example, free-text conversations with an LLM).
+
+## 7. Model minds
+
+Every citizen has a `mind`: `rules` (the default) or `model`. For a model mind
+a language model makes the decisions listed below, plans the day, words what
+they learn and speaks for them. Tier 1 and Tier 2 still run their days: sleep,
+meals and each next errand. Code: `minds/`; settings: `MindsConfig`.
+
+**Who has one.** `minds.model_share` (0 by default) is the share of founders,
+drawn on the `minds` random stream, or `minds.founders` names them by index. A
+child takes the mind of one of its parents (`minds.inherit`; drawn only if the
+parents differ). Minors go by the rules until they grow up. With nobody on a
+model mind, a run is identical to one without this feature.
+
+As soon as one citizen has a model mind, the model is for model minds alone: the
+others use neither Tier 3 (§4) nor model-voiced dialogue. So the two groups
+differ in exactly one thing.
+
+### What the model decides
+
+Each decision is a *kind* in a registry (`minds/registry.py`): how to ask
+(`ask`) and what to do with the answer (`carry_out`). A new mechanic adds a kind
+by registering one.
+
+| Kind | Question | Calls a day (each, town) |
+|---|---|---|
+| `crisis` | What to do now, at the three triggers of §4 | 3, 40 |
+| `child` | Have a child now? Asked when the rules' other conditions hold | 1, 20 |
+| `propose`, `accept` | Ask this person to be their partner; say yes or no | 1, 10; 2, 10 |
+| `home` | Stay, or move to one of up to five listings they believe in | 1, 20 |
+| `evict` | Put out a tenant who may be evicted, or wait | 2, 10 |
+| `venture` | Start a business: which kind, on which of the two nearest sites | 1, 20 |
+| `pricing` | Hold, raise, cut or undercut | 3, 10 |
+| `mean_promise`, `keep_promise` | Mean a promise when giving it; hand over what is due | 3, 30; 4, 40 |
+| `council_view` | Join, support or oppose the council; stay or leave | 1, 30 |
+| `propose_law`, `vote` | What to table at today's meeting; yes, no or abstain | 1, 20; 4, 40 |
+| `goal`, `approach` | Which goal to take on, at most one a day; how to go about it | 1, 30; 3, 40 |
+| `morning` | Up to four things to do today, each with an hour | 1, 60 |
+| `lessons` | Up to two lessons from recent experiences | 2, 40 |
+
+The options are what the engine would allow, built by the same code the rules
+use. What stays with the rules: council elections, which of several attendees
+gets to table a proposal, and, for a household, that its leader decides on the
+home. A model mind may accept a proposal the rules would turn down for lack of
+attachment, but nobody can partner with someone who is not eligible.
+
+### The prompt
+
+One system prompt is shared by every question and spoken line, so Ollama can
+reuse its cached start of the prompt. After it come a few plain lines (about 500
+to 750 characters), never raw factor names:
+
+```
+You are Quinn Lowe, 24, working at Corner Grocery. You are outgoing, honest, generous and curious.
+It is 06:00 on day 2. You have 770 credits (about 5 days of food) and 3 portions of food.
+You are hungry.
+- Money is tight.
+- Your home is crowded.
+- You are used to where you live.
+Do you move house today, and where to?
+a: stay where you are
+b: rent 5 Mill Lane for 30 credits a day
+c: rent 7 Ash Street for 30 credits a day
+Answer: {"pick": "<id>", "why": "<one sentence, first person>"}
+```
+
+The lines with a dash are the factors the rules recorded, put into words
+(`minds/words.py`), strongest first. The answer must fit a JSON schema whose ids
+are an enum of the options, and is checked again on arrival. Its length is
+capped (`max_answer_tokens` = 80; twice that for plans and lessons), and Ollama
+gets a `seed` derived from the citizen's own, drawn on the `minds` stream.
+Whatever the model writes is cleaned, cut to 160 characters, stored and shown,
+and never interpreted.
+
+### The queue
+
+A question (`MindRequest`) waits in a queue with its kind, priority, the tick it
+was asked and a deadline (`minds/desk.py`).
+
+| Priority | Kinds | Deadline (ticks) |
+|---|---|---|
+| crisis | `crisis` | 16 |
+| life decision | everything else | 48 |
+| morning plan | `morning` | 24 |
+| reflection | `lessons` | 96 |
+| dialogue | spoken lines | within the tick |
+
+- **`minds.wait = false`** (default): the tick asks and goes on. Answers are used
+  at the start of the first tick after they arrive. Where a choice is needed at
+  once (a crisis, meaning or keeping a promise), the rules' choice stands in, and
+  a late answer may still change it: they turn to something else, come to mean
+  the promise, or hand over what they owe if the two are still together. Every
+  other decision simply happens when the answer comes. A vote stays open until
+  the members who are still thinking have decided or run out of time.
+- **`minds.wait = true`** (experiments, `republic run --minds-wait`, and
+  `DEFAULT_MINDS_WAIT` for a server with a slow model): the tick waits for its
+  answers, each call up to `cognition.timeout_seconds`.
+
+Before anything is carried out the engine checks that it is still possible. The
+rules decide instead, recorded as `fallback` with a reason, when the answer is
+`late`, `outdated` (no longer possible), `invalid` (not one of the options), a
+`timeout` or an `error`, or when nobody was asked: `budget` (today's calls of
+that kind), `money` (the caps in §4), `queue_full` or `unavailable` (no
+connection details). A full queue (`max_waiting` = 100) drops the least pressing
+question first.
+
+**The situation cache.** An answer is used again, for anyone, when the same
+question comes up with the same options in the same situation within
+`cache_ticks` (288, three days). The situation is a coarse summary (personality
+in words, days of money, food, work, partner, children, mood) plus the
+considerations in the prompt. `lessons` are never reused.
+
+**Records and replay.** Every question is recorded with `decided_by` (`model`,
+`cache` or `fallback`), the reason, the latency, and the tick at which the answer
+was used. `ReplayCognitionProvider` hands each answer out at that same tick, so
+the replay has the same digest. Decisions the rules make for rule minds are
+`decided_by: rules`.
+
+### The day plan
+
+At 06:00 a model mind picks from what it could do today as far as it knows: its
+shift, shops, employers who are hiring, appointments, a council meeting, opening
+its business, people it likes, the square, the park, the notice board, the woods,
+rest. An item counts from its hour for two hours; shifts, meetings and
+appointments keep their own times.
+
+The plan makes no choices. In its time an item adds a factor `mind_plan` to the
+matching Tier 2 option, as large as a step of a plan for a goal
+(`plan_<goal>`, §3), times `plan_influence` (1), and hunger and exhaustion crowd
+it out the same way. The plan is remembered and shown in the inspector. If the
+answer is late, the day goes as usual.
+
+### Lessons
+
+When a model mind has enough on its mind to reflect (SIMULATION_RULES.md §15),
+the engine lists up to six subjects the experiences were about, with how often
+each went well or badly. The model picks up to two, says whether each went well,
+and words the lesson. Value, evidence and confidence are still computed from the
+experiences. If the model's verdict contradicts them, its words are not used.
+Experiences it did not pick are let go without a conclusion.
+
+### Dialogue
+
+A model mind's lines are written by the model, up to `model_turns_per_day` a day
+for the town. Everyone else in the conversation uses the rule-based speaker, and
+so do conversations with a minor. A line has to be said within its tick, so with
+`minds.wait = false` this is the one thing a tick still waits for, at most
+`dialogue_seconds` (20) in all. While decisions are waiting for a free place at
+the model, lines go to the rule-based speaker, recorded as `queue_full`.
+
+### Budgets, and how long it takes
+
+`minds.budgets` changes the calls a day of any kind, per citizen and for the
+town. The money caps of §4 apply on top; `per_agent_daily_budget` and
+`global_daily_budget` do not. `republic estimate-minds` runs a town on the mock
+provider and counts the calls a configuration would make, by kind, and how long
+they would take at a given number of seconds per call.
+
+The mock provider answers a model mind's question with the rules' own choice
+three times out of four, and otherwise with a random option. That exercises the
+machinery. It says nothing about how a real model would behave.

@@ -131,7 +131,7 @@
 - [x] A named experience factor in Tier 2 scoring, plan approaches and taking on goals; lessons in the Tier 3 context
 - [x] Insights with the experiences behind them in the citizen inspector, learning chart, events, memories, metrics and invariants
 - [ ] Learning from others: advice passed on in conversation, and children learning from their parents
-- [ ] Reflections worded, or drawn, by a model (Tier 3) within the same budgets
+- [x] Reflections worded, or drawn, by a model (Tier 3) within the same budgets (Milestone 12)
 
 ## Milestone 10: Experiments
 
@@ -151,6 +151,18 @@
 - [x] One deadline per tick for all model-voiced conversations; lines out of time fall back to the rule-based speaker and are recorded
 - [x] Events and metrics written every tick and read off the event loop; one citizen's events as an indexed query (`event_actors`)
 - [x] Shared view cache in the frontend, one request at a time, no polling while hidden, at most four renders a second
+
+## Milestone 12: AI minds
+
+- [x] Each citizen thinks by the rules or with a model; a share of founders or named ones, inherited by children, set per experiment arm or mid-run
+- [x] A queue for model decisions with priorities and deadlines, so ticks do not wait; a mode that does wait, for experiments
+- [x] Seventeen kinds of decisions in a registry: crises, children, partners, homes, evictions, businesses, prices, promises, the council, laws and votes, goals, plans, the day and lessons
+- [x] A morning plan by the model, as a factor in Tier 2 choices
+- [x] Lessons chosen and worded by the model, with the evidence still the engine's
+- [x] Every line of a model mind spoken by the model, within the daily limit
+- [x] Compact prompts, a situation cache, budgets per kind and `republic estimate-minds` for slow local models
+- [x] Minds compared in the Society tab, plan and decisions in the inspector, and the "Minds" experiment
+- [ ] A run with a real model, and prompts tuned on what it does
 
 ## Next
 

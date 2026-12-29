@@ -90,6 +90,32 @@ elsewhere. With Docker Compose the backend reaches Ollama on the host at
 it with `OLLAMA_HOST=0.0.0.0` (on a systemd install:
 `sudo systemctl edit ollama`, add `Environment="OLLAMA_HOST=0.0.0.0"`, restart).
 
+#### Citizens who think with the model
+
+Give some citizens a **model mind** and the model makes their bigger decisions
+(children, partners, homes, businesses, promises, votes, goals), plans their
+mornings and speaks for them. Everyone else goes by the rules.
+
+```bash
+echo "DEFAULT_MODEL_SHARE=0.15" >> .env       # both for the first town of an empty database
+echo "DEFAULT_MINDS_WAIT=true" >> .env        # recommended for slow models, see below
+uv run republic estimate-minds --citizens 20 --model-share 0.15 --seconds-per-call 20
+uv run republic run --days 3 --model-share 0.15 --minds-wait
+```
+
+`estimate-minds` needs no model. It tells you how many calls a day to expect and
+how long they take on your machine; start with a few minds and a low speed on a
+laptop. Most calls are spoken lines, and
+`--set conversation.model_turns_per_day=30` limits those.
+
+By default the town goes on while the model thinks and uses answers when they
+arrive. An answer that takes too long is dropped and the rules decide, so at
+20 seconds a call and normal speed most of them would be. With
+`DEFAULT_MINDS_WAIT=true` ticks wait instead and the town runs at the model's
+pace. For towns made through the API, send `"model_share": 0.15` and
+`"minds_wait": true` to `POST /api/simulations`. How it works:
+[DECISION_ENGINE.md §7](docs/DECISION_ENGINE.md).
+
 #### Ollama on another computer
 
 Republic can use Ollama running on a different machine on your network, for
@@ -191,6 +217,8 @@ uv run republic benchmark                                    # 100 citizens, 30 
 uv run republic benchmark --no-housing                       # the same without the housing market
 uv run republic benchmark-views                              # how fast tabs open while a slow model runs
 uv run republic run --citizens 40 --days 20 --government philosopher_king
+uv run republic run --days 5 --model-share 0.5               # half the citizens on model minds
+uv run republic estimate-minds --citizens 20                 # model calls a day, and how long they take
 ```
 
 `--government` sets the starting conditions for government: `free` (default:
@@ -203,9 +231,9 @@ values as `"government"`. Rules: [SIMULATION_RULES.md §9](docs/SIMULATION_RULES
 
 `republic experiment` runs one town several ways (a baseline and variants)
 on several seeds, in parallel, and writes a comparison report with CSV and
-JSON data. There are presets for nine experiments: Garden of Eden, Tower of
+JSON data. There are presets for ten experiments: Garden of Eden, Tower of
 Babel, Ring of Gyges, Veil of Ignorance, State of Nature, Automation,
-Philosopher King, Great Reset and Free Will. Batch runs always use the free
+Philosopher King, Great Reset, Free Will and Minds. Batch runs always use the free
 mock provider.
 
 ```bash
@@ -280,6 +308,8 @@ explains why. These are emergent results of the current rules, not targets.
   goals reached or given up), what experience taught them and why, recent
   decisions with their utility scores and factors, relationships in both
   directions, memories, beliefs with provenance, personality, action history.
+  For a model mind: today's plan, what it is thinking about, and its latest
+  decisions with who settled them and why.
   Buildings show their business, its owner, staff, residents and who is
   inside; citizen-founded shops also show the owner's latest price decision
   and what they put in and took out. Citizens who own or tried to start a
@@ -293,7 +323,8 @@ explains why. These are emergent results of the current rules, not targets.
   owners' savings against everyone else's, and Tier 3 usage.
 - **Society**: the directional relationship graph, goals set, reached and given
   up, how plans turn out, what citizens learn from experience, friendships and
-  mood.
+  mood. With model minds in town, also how they fare next to everyone else, and
+  how well the model keeps up with their questions.
 - **Families**: couples with their children and how attached the two are,
   single people growing close, past couples, and founders who are related.
   Click anyone (or pick them from the list or on the map) for their family
@@ -318,7 +349,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 298 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 381 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

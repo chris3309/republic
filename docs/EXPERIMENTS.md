@@ -15,7 +15,7 @@ says. An arm can ask for a real model only through an explicit
 
 ```bash
 cd backend
-uv run republic experiment list                      # the nine presets
+uv run republic experiment list                      # the ten presets
 uv run republic experiment run ring_of_gyges         # 5 seeds, 40 citizens, 60 days
 uv run republic experiment run automation --seeds 10 --days 90 --workers 4
 uv run republic experiment run tower_of_babel --arms babel --seeds 3   # baseline + babel only
@@ -69,6 +69,9 @@ The report has:
   so read it together with the results.
 - **Followed citizens**: for experiments about one person (Ring of Gyges,
   Free Will), that founding citizen's fate in each arm.
+- **Groups of founders**: for experiments with `groups` (Minds), how each group
+  of founding citizens fared in each arm, against the same people in the
+  baseline.
 - **Ranking**: for experiments with `rank_by` (Veil of Ignorance).
 - **What this experiment cannot capture yet**: the preset's limits.
 
@@ -90,6 +93,7 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
 | `philosopher_king` | baseline, philosopher_king, ruler, no_government | Who governs: a council of the citizens' own making, the wisest adult, an ordinary citizen, or nobody. |
 | `great_reset` | baseline, reset | Savings made equal on day 30. |
 | `free_will` | baseline, replay, nudge | *replay* changes nothing (it must match the baseline exactly); *nudge* makes one citizen 0.001 more outgoing. |
+| `minds` | all_rules, half_model | Every second founder has a model mind (DECISION_ENGINE.md §7). Compares the two halves with each other and with the same people in the other arm. 30 citizens, 30 days, 3 seeds. |
 
 `uv run republic experiment show NAME` prints any preset as JSON.
 
@@ -108,6 +112,10 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
 - **Great Reset**: only money is shared out, not houses or businesses.
 - **Free Will**: the engine is deterministic, so this measures how much a tiny
   difference in someone changes history, not choice outside cause and effect.
+- **Minds**: on the mock, a model mind follows the rules' own choice three times
+  out of four and picks at random otherwise, so differences between the halves
+  say nothing about a real model. The two halves share one town and affect each
+  other.
 - All of them run on the mock provider by default.
 
 ## Writing your own
@@ -154,9 +162,11 @@ An arm can have:
 | `reputation_immune` | `citizens` (founder indices) or `everyone` | The Ring of Gyges. |
 | `rent_cap` | `per_day` (null removes it) | Cap rents. |
 | `evictions` | `allowed` | Allow or forbid evictions. |
+| `minds` | `citizens` (founder indices) or `everyone`, `mind` (`model`, `rules`) | Give citizens a model mind, or give them back the rules. To differ from the start, set `minds.founders` in `overrides`. |
 
 Experiment-level options: `focus` (metrics shown first), `subjects` (founder
-indices to follow), `rank_by` (rank arms by these metrics, higher first),
+indices to follow), `groups` (named lists of founder indices to compare),
+`rank_by` (rank arms by these metrics, higher first),
 `limitations` (notes for the report).
 
 ## Branching

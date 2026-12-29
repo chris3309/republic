@@ -39,6 +39,9 @@ republic/
                      social interaction, multi-turn and group conversations
       cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
+      minds/         citizens whose decisions a model makes: who they are, the
+                     registry of decision kinds, the queue and its answers,
+                     day plans, wording, call estimates
       economy/       ledger (money + resources), businesses, market rules,
                      citizen-run businesses (founding, ownership, closure)
       memory/        memories and beliefs (subjective agent knowledge)
@@ -145,7 +148,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`, `goals`, `plans`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`, `goals`, `plans`, `minds`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -156,6 +159,12 @@ Tier 2 utility scoring with softmax selection, Tier 3 a `CognitionProvider`
 called only for significant situations. The MVP ships a deterministic mock
 provider. Every Tier 3 response is recorded so a run can be replayed with
 `ReplayCognitionProvider` without calling a model again.
+
+Citizens with a model mind (`minds/`, DECISION_ENGINE.md §7) put their bigger
+decisions to the model through a queue. The tick does not wait for it: answers
+are used at the start of the first tick after they arrive, before the day's
+planning, and the engine checks each one again. Real time decides only *when* an
+answer arrives. The tick it was used in is recorded, so a replay is exact.
 
 ### What an agent can see
 
@@ -297,7 +306,8 @@ The engine never touches the database. `persistence/` stores:
   citizen's history is an indexed query
 - `transactions` — every money and resource movement
 - `metrics` — periodic aggregate metrics
-- `cognition_records` — every Tier 3 request/response, tokens and cost
+- `cognition_records` — every Tier 3 request/response, tokens and cost, and for
+  model minds the kind of decision, who settled it, why, and when it was asked
 
 SQLAlchemy 2.0 typed ORM models; Alembic migrations in `backend/alembic` run
 automatically when the server starts. PostgreSQL is the target (Docker Compose);
@@ -324,6 +334,8 @@ subscribers.
   councils, drives and votes (`GET /api/simulations/{id}/civics`), couples,
   family links and feelings (`GET /api/simulations/{id}/families`, built by
   `api/families.py`).
+- `GET /api/simulations/{id}/minds`: model minds against rule-based ones, and
+  the queue (waiting, done, late and fallbacks by kind).
 - WebSocket `/ws/simulations/{id}`: an initial full state, then one message per
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.
@@ -337,7 +349,7 @@ model does. The world must not be read halfway through a tick, so with any
 provider but the mock, `api/finished_views.py` keeps the views as JSON from the
 end of the last finished tick, and requests are answered from those at once:
 
-- civics, relationships, families and agreements are built once per tick;
+- civics, relationships, families, agreements and minds are built once per tick;
 - citizen details are rebuilt for the citizens opened in the last 60 seconds
   (at most 32). Everyone else is refreshed oldest first in a small share of the
   tick's time (5%, at most half a second), so a citizen nobody opened lately
