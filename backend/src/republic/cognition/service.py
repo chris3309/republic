@@ -10,9 +10,11 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from functools import partial
 
 from pydantic import BaseModel, Field
 
+from republic.cognition.performance import RequestMonitor
 from republic.cognition.provider import (
     CognitionProvider,
     CognitionRequest,
@@ -105,6 +107,7 @@ class CognitionService:
         state: CognitionState,
     ) -> None:
         self.provider = provider
+        self.monitor = RequestMonitor()
         self.config = config
         self.state = state
         self._sinks: list[RecordSink] = []
@@ -233,14 +236,21 @@ class CognitionService:
         deadline = time.monotonic() + self.config.timeout_seconds
         pool = ThreadPoolExecutor(max_workers=len(requests))
         try:
-            futures = [pool.submit(self.provider.decide, r) for r in requests]
+            futures = {}
+            for request in requests:
+                key = self.monitor.start(request)
+                futures[key] = pool.submit(
+                    self.monitor.run, key, partial(self.provider.decide, request)
+                )
             results: list[ProviderResult | Exception] = []
-            for fut in futures:
+            for key, fut in futures.items():
                 try:
                     left = max(0.0, deadline - time.monotonic())
                     results.append(fut.result(timeout=left))
                 except FutureTimeout:
-                    results.append(TimeoutError("provider timed out"))
+                    timeout = TimeoutError("provider timed out")
+                    self.monitor.finish(key, timeout)
+                    results.append(timeout)
                 except Exception as exc:
                     results.append(exc)
             return results

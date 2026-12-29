@@ -20,6 +20,7 @@
 - [x] Tier 1 routines, Tier 2 utility scoring with recorded factors, Tier 3 cognition interface
 - [x] Mock and replay cognition providers; budgets, concurrency, timeouts, validation, token and cost tracking
 - [x] Real Tier 3 providers: OpenAI (and OpenAI-compatible servers) and local Ollama, schema-constrained answers, retries, money caps, `republic check-provider`
+- [x] Performance tab with active and recent model calls, latency percentiles, token counts and provider failures
 - [x] Memories and beliefs with provenance, retrieval scoring and forgetting
 - [x] Conversations, directional relationships, gossip with provenance and distortion, food sharing
 - [x] Multi-turn and group conversations (up to 5 people): turn-taking, structured moves (share facts, opinions, ask for and offer food), lines written by rules or by a model, transcripts as events and memories

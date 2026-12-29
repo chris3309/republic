@@ -187,3 +187,10 @@ def test_a_slow_call_times_out_without_holding_up_the_batch() -> None:
     assert [o.request.citizen_id for o in outcomes] == ["a", "slow", "b"]  # request order
     assert outcomes[0].response is not None and outcomes[2].response is not None
     assert outcomes[1].response is None and outcomes[1].error == "provider timed out"
+    timings = service.monitor.snapshot("slow")
+    assert not timings.active and timings.failures == 1
+    assert {row.citizen_id: row.status for row in timings.recent} == {
+        "a": "returned",
+        "slow": "timeout",
+        "b": "returned",
+    }
