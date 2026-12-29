@@ -219,6 +219,15 @@ def test_resume_after_restart(tmp_path: Path) -> None:
         assert again["running"] is False
 
 
+def test_families_endpoint(client: TestClient) -> None:
+    sim_id = _default_id(client)
+    view = client.get(f"/api/simulations/{sim_id}/families").json()
+    assert len(view["people"]) == 12
+    assert view["couples"] == []
+    assert view["separation_attachment"] < view["partnership_attachment"]
+    assert client.get("/api/simulations/nope/families").status_code == 404
+
+
 def test_civics_endpoint_and_government_presets(client: TestClient) -> None:
     sim_id = _default_id(client)
     overview = client.get(f"/api/simulations/{sim_id}/civics").json()

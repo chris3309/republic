@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, Trait } from "@/components/ui/meter";
 import { api } from "@/lib/api";
@@ -244,15 +245,27 @@ function Learned({
   );
 }
 
-function Person({ p }: { p: PersonRef }) {
+function Person({ p, onSelect }: { p: PersonRef; onSelect: (id: string) => void }) {
   return (
-    <span className={p.alive ? "text-stone-200" : "text-stone-500 line-through"}>
+    <button
+      type="button"
+      onClick={() => onSelect(p.id)}
+      className={`hover:underline ${p.alive ? "text-stone-200" : "text-stone-500 line-through"}`}
+    >
       {p.name} <span className="text-stone-500">({p.age})</span>
-    </span>
+    </button>
   );
 }
 
-function Family({ f }: { f: FamilyView }) {
+function Family({
+  f,
+  onSelect,
+  onShowTree,
+}: {
+  f: FamilyView;
+  onSelect: (id: string) => void;
+  onShowTree: () => void;
+}) {
   const plan = f.family_plan;
   return (
     <Card>
@@ -267,7 +280,7 @@ function Family({ f }: { f: FamilyView }) {
           Home: <span className="text-stone-200">{f.home_name}</span>
         </div>
         <div className="text-stone-400">
-          Partner: {f.partner ? <Person p={f.partner} /> : <span className="text-stone-500">none</span>}
+          Partner: {f.partner ? <Person p={f.partner} onSelect={onSelect} /> : <span className="text-stone-500">none</span>}
         </div>
         {f.parents.length > 0 && (
           <div className="text-stone-400">
@@ -275,7 +288,7 @@ function Family({ f }: { f: FamilyView }) {
             {f.parents.map((p, i) => (
               <span key={p.id}>
                 {i > 0 && ", "}
-                <Person p={p} />
+                <Person p={p} onSelect={onSelect} />
               </span>
             ))}
           </div>
@@ -286,7 +299,7 @@ function Family({ f }: { f: FamilyView }) {
             {f.children.map((p, i) => (
               <span key={p.id}>
                 {i > 0 && ", "}
-                <Person p={p} />
+                <Person p={p} onSelect={onSelect} />
               </span>
             ))}
           </div>
@@ -294,6 +307,7 @@ function Family({ f }: { f: FamilyView }) {
         {f.expecting_due_day !== null && (
           <div className="text-pink-200">Expecting a child, due on day {f.expecting_due_day + 1}</div>
         )}
+        <Button onClick={onShowTree}>Show family tree</Button>
         {plan && (
           <div className="rounded border border-stone-800 p-1.5">
             <div className="text-stone-300">
@@ -382,7 +396,7 @@ const TENURE_LABELS: Record<string, string> = {
   homeless: "Sleeps rough",
 };
 
-function Housing({ h }: { h: HousingView }) {
+function Housing({ h, onSelect }: { h: HousingView; onSelect: (id: string) => void }) {
   if (h.tenure === null) return null;
   const plan = h.plan;
   return (
@@ -400,7 +414,7 @@ function Housing({ h }: { h: HousingView }) {
         {h.landlord && (
           <div className="text-stone-400">
             Rent: <span className="tabular-nums text-stone-200">{h.house_rent_per_day} cr / day</span> to{" "}
-            <Person p={h.landlord} />
+            <Person p={h.landlord} onSelect={onSelect} />
             <span className="text-stone-500"> · their share {h.rent_share_per_day} cr / day</span>
             {h.next_rent_day !== null && <span className="text-stone-500"> · due day {h.next_rent_day + 1}</span>}
           </div>
@@ -567,7 +581,19 @@ function Promises({ agreements, record }: { agreements: AgreementView[]; record:
   );
 }
 
-export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citizenId: string; tick: number }) {
+export function CitizenPanel({
+  simId,
+  citizenId,
+  tick,
+  onSelectCitizen,
+  onShowFamily,
+}: {
+  simId: string;
+  citizenId: string;
+  tick: number;
+  onSelectCitizen: (id: string) => void;
+  onShowFamily: (id: string) => void;
+}) {
   const [detail, setDetail] = useState<CitizenDetail | null>(null);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -654,9 +680,9 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
         </CardContent>
       </Card>
 
-      <Family f={d.family} />
+      <Family f={d.family} onSelect={onSelectCitizen} onShowTree={() => onShowFamily(citizenId)} />
       <Enterprise owns={d.owns} venture={d.venture} />
-      {d.housing && <Housing h={d.housing} />}
+      {d.housing && <Housing h={d.housing} onSelect={onSelectCitizen} />}
       <Civic civic={d.civic} roles={d.roles} />
 
       <Promises agreements={d.agreements} record={d.promises} />
@@ -747,7 +773,10 @@ export function CitizenPanel({ simId, citizenId, tick }: { simId: string; citize
               {d.relationships.slice(0, 12).map((r) => (
                 <tr key={r.target_id}>
                   <td className={RELATION_COLOURS[r.label] ?? ""}>
-                    {r.name} <span className="text-[9px] text-stone-500">{r.label}</span>
+                    <button type="button" className="hover:underline" onClick={() => onSelectCitizen(r.target_id)}>
+                      {r.name}
+                    </button>{" "}
+                    <span className="text-[9px] text-stone-500">{r.label}</span>
                   </td>
                   <td className="text-right tabular-nums text-stone-400">{r.their_affinity?.toFixed(2) ?? "–"}</td>
                   <td className="text-right tabular-nums">{r.affinity.toFixed(2)}</td>

@@ -271,6 +271,13 @@ explains why. These are emergent results of the current rules, not targets.
 - **Society**: the directional relationship graph, goals set, reached and given
   up, how plans turn out, what citizens learn from experience, friendships and
   mood.
+- **Families**: couples with their children and how attached the two are,
+  single people growing close, past couples, and founders who are related.
+  Click anyone (or pick them from the list or on the map) for their family
+  tree: grandparents, parents, partner, children and grandchildren, plus
+  brothers and sisters, former partners, closest friends and rivals, with how
+  each feels about the other. A partner who died is shown only if the couple
+  had children, because the town keeps no other record of the partnership.
 - **Government**: the founding drive or council, its leader, members,
   treasury, laws in force with what they collected or paid, every vote with
   its count and the proposer's reasons, and charts of support, membership,
@@ -288,7 +295,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 265 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 298 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

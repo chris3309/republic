@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { CitizenPanel } from "@/components/panels/CitizenPanel";
 import { EconomyPanel } from "@/components/panels/EconomyPanel";
 import { EventFeed } from "@/components/panels/EventFeed";
+import { FamiliesPanel } from "@/components/panels/FamiliesPanel";
 import { GovernmentPanel } from "@/components/panels/GovernmentPanel";
 import { LocationPanel } from "@/components/panels/LocationPanel";
 import { PerformancePanel } from "@/components/panels/PerformancePanel";
@@ -13,7 +14,7 @@ import { type Overlay, TownCanvas } from "@/components/town/TownCanvas";
 import { Tabs } from "@/components/ui/tabs";
 import { useSimulation } from "@/lib/useSimulation";
 
-type Tab = "inspect" | "events" | "economy" | "society" | "government" | "performance";
+type Tab = "inspect" | "events" | "economy" | "society" | "families" | "government" | "performance";
 
 export function Dashboard() {
   const { simId, state, control } = useSimulation();
@@ -26,7 +27,13 @@ export function Dashboard() {
   const selectCitizen = useCallback((id: string | null) => {
     setCitizenId(id);
     setLocationId(null);
-    if (id) setTab("inspect");
+    // While looking at families, picking someone on the map shows their tree.
+    if (id) setTab((t) => (t === "families" ? t : "inspect"));
+  }, []);
+  const openCitizen = useCallback((id: string, where: "inspect" | "families") => {
+    setCitizenId(id);
+    setLocationId(null);
+    setTab(where);
   }, []);
   const selectLocation = useCallback((id: string | null) => {
     setLocationId(id);
@@ -96,6 +103,7 @@ export function Dashboard() {
               { value: "events", label: "Events" },
               { value: "economy", label: "Economy" },
               { value: "society", label: "Society" },
+              { value: "families", label: "Families" },
               { value: "government", label: "Government" },
               { value: "performance", label: "Performance" },
             ]}
@@ -107,6 +115,8 @@ export function Dashboard() {
                 simId={simId}
                 citizenId={citizenId}
                 tick={state.summary?.tick ?? 0}
+                onSelectCitizen={selectCitizen}
+                onShowFamily={(id) => openCitizen(id, "families")}
               />
             )}
             {tab === "inspect" && location && (
@@ -143,6 +153,16 @@ export function Dashboard() {
                 businesses={state.businesses}
                 properties={state.properties}
                 cognitionProvider={state.summary?.cognition_provider ?? "mock"}
+              />
+            )}
+            {tab === "families" && simId && (
+              <FamiliesPanel
+                key={simId}
+                simId={simId}
+                identities={state.identities}
+                focusId={citizenId}
+                onFocus={selectCitizen}
+                onInspect={(id) => openCitizen(id, "inspect")}
               />
             )}
             {tab === "government" && simId && (

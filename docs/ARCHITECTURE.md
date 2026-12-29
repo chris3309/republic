@@ -316,7 +316,9 @@ pushes a compact per-tick delta to WebSocket subscribers.
 
 - REST: list/create simulations, world map, citizen detail, events with
   filters, metrics history, controls (pause, resume, step, speed), snapshots,
-  councils, drives and votes (`GET /api/simulations/{id}/civics`).
+  councils, drives and votes (`GET /api/simulations/{id}/civics`), couples,
+  family links and feelings (`GET /api/simulations/{id}/families`, built by
+  `api/families.py`).
 - WebSocket `/ws/simulations/{id}`: an initial full state, then one message per
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.
@@ -337,7 +339,7 @@ buildings and citizens are generated procedurally in code (an original pixel
 style, no external art). Citizen sprites interpolate along the path the engine
 reported, so movement is smooth even at one tick per second. Panels: top bar
 (time, population, speed, controls), citizen and building inspectors, filtered
-event feed, and an economy dashboard drawn with small SVG charts from the
+event feed, family trees, and an economy dashboard drawn with small SVG charts from the
 metrics history.
 
 ## 12. Dependencies and what we deliberately left out

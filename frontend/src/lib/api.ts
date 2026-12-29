@@ -1,6 +1,7 @@
 import type {
   CitizenDetail,
   CivicOverview,
+  FamilyOverview,
   Metrics,
   ModelPerformance,
   RelationshipGraph,
@@ -37,6 +38,8 @@ export const api = {
   performance: (id: string, signal: AbortSignal) =>
     request<ModelPerformance>(`/api/simulations/${id}/performance`, { signal }),
   relationships: (id: string) => request<RelationshipGraph>(`/api/simulations/${id}/relationships`),
+  families: (id: string, signal: AbortSignal) =>
+    request<FamilyOverview>(`/api/simulations/${id}/families`, { signal }),
   civics: (id: string) => request<CivicOverview>(`/api/simulations/${id}/civics`),
   metrics: (id: string, limit = 720) => request<Metrics[]>(`/api/simulations/${id}/metrics?limit=${limit}`),
   events: (

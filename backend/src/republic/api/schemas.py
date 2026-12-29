@@ -206,6 +206,64 @@ class FamilyView(BaseModel):
     family_plan: FamilyPlan | None
 
 
+class FamilyTie(BaseModel):
+    """How one person feels about another, and how much the other likes them."""
+
+    person_id: str
+    label: str  # "partner" | "former partner" | "family" | "friend" | "rival"
+    affinity: float
+    trust: float
+    attachment: float  # romantic; 0 outside couples
+    their_affinity: float | None  # None when the other is dead
+
+
+class FamilyMember(BaseModel):
+    id: str
+    name: str
+    age: int
+    alive: bool
+    life_stage: str
+    occupation: str
+    home_name: str
+    homeless: bool  # sleeping rough at `home_name`
+    died_day: int | None
+    partner_id: str | None
+    former_partner_ids: list[str]
+    parent_ids: list[str]
+    children_ids: list[str]
+    relative_ids: list[str]  # founders recorded as family, exact relation unknown
+    ties: list[FamilyTie]
+
+
+class CoupleView(BaseModel):
+    partner_ids: list[str]  # always two
+    status: Literal["together", "widowed", "apart"]
+    since_day: int | None  # simulated day (0-based); only while together
+    same_home: bool
+    children_ids: list[str]  # children they had with each other
+    expecting_due_day: int | None
+
+
+class ClosePair(BaseModel):
+    """Two single adults growing attached to each other."""
+
+    person_ids: list[str]  # always two
+    attachments: list[float]  # the first's to the second, then the reverse
+
+
+class FamilyOverview(BaseModel):
+    """Everyone's family links and feelings (GET .../families)."""
+
+    people: list[FamilyMember]
+    couples: list[CoupleView]
+    growing_close: list[ClosePair]  # most mutual first
+    # Both must reach the first to become partners; either below the second
+    # ends it (DemographicsConfig).
+    partnership_attachment: float
+    separation_attachment: float
+    relatives: list[list[str]]  # groups of founders recorded as family
+
+
 class TermView(BaseModel):
     description: str  # written by the engine
     kind: str
