@@ -380,6 +380,18 @@ knowing before reading results:
   more than chance could explain. The goals paragraph above was measured
   without plans.
 
+- Learning from experience (§15) changes what individuals do, not how the
+  town fares. Over eight 30-citizen towns and 12 days (seeds 1–8), insights
+  with their usual influence against insights without any: average hunger
+  (38.4 against 38.2), unemployment (55% both), mood (0.40 both) and food
+  eaten were the same, and friendships (50 against 46) differ by no more than
+  chance could explain. Nor do people waste fewer trips overall: over six
+  40-citizen towns and 10 days (seeds 1, 2, 3, 5, 7, 11), 94% of job
+  applications failed and 6 to 7% of shopping trips came to nothing either
+  way. Work is refused because openings are scarce, not because people ask in
+  the wrong place, and with one or two shops there is little to choose
+  between. Expect learning to matter more as the town offers more choices.
+
 Future systems (taxation, more goods, charity institutions,
 loans) are the natural levers for experiments on these dynamics.
 
@@ -1152,6 +1164,8 @@ day.
 `utility = −0.3 + 0.8 × promise − effort + 0.3 × conscientiousness +
 temperament + 0.4 × experience` (*fixed*; the factors are stored on the plan)
 
+What they learned by reflecting (§15) adds a factor `insight`.
+
 Promise (0..1) is how far they believe the approach would get them in those
 days. It uses only what they know:
 
@@ -1229,3 +1243,98 @@ made but exert no pull (40 citizens, 10 days, seeds 1, 2 and 7).
 `plan_steps_done` and `plan_steps_missed` (running totals; `plan_stats` keeps
 plans by approach and outcome). Every plan ever made is being followed or has
 ended, and nobody plans two things for the same time.
+
+## 15. Reflection and learning
+
+All numbers are fields of `ReflectionConfig` (`config.reflection`), except
+those marked *fixed* (`agents/experience.py`, `agents/reflection.py`,
+`agents/insight_choices.py`). `enabled = False` turns the section off; runs are
+then identical to the engine without it. Nothing here is random.
+
+Citizens notice how the things they do turn out, think it over when they have
+a quiet moment, and expect the same next time. Everyone but infants learns.
+Only a citizen's own results count: nobody learns from what others went
+through, or from anything they could not know.
+
+### Experiences
+
+When a citizen settles on something whose result is not certain, the engine
+keeps track of what comes of it. Once they stop, for whatever reason, it
+becomes an **experience** with an outcome between −1 (a waste of time) and 1
+(as good as it gets). 0 is what anyone would expect (*fixed*):
+
+| What they did | About | Outcome |
+|---|---|---|
+| buy food | that shop | `0` if they got any, `−1` if it was closed or empty |
+| ask for work | that employer | `1` if taken on, `−1` if turned down |
+| read the notice board | – | `0.5` if it told them something new, `−0.5` if not |
+| gather food in the wilds | – | `portions / 2 − 1` for the whole trip |
+| look for company | that place | `−1` if nobody talked to them, else `(mean tone − 0.2) / 0.3` |
+| visit someone | that person | the same |
+| reach a goal, or give it up (§13) | that kind of goal | `1`, or `−1` |
+
+Tone is that of the conversations they had there (§5), from −1 to 1; an
+ordinary one is about 0.2. Outcomes are capped at −1 and 1. Giving up on the
+way teaches nothing. Neither does being unable to pay, which says nothing
+about the shop.
+
+### Thinking it over
+
+Going to bed at home, or resting there, is a quiet moment. A citizen then
+thinks things over if enough is on their mind: the sum over their experiences
+of how far each was from what they expected must reach
+`1.5 × (1.5 − mean(openness, conscientiousness))` (`threshold`). So an average
+person needs a surprise or two, and a day that went as usual gives nobody
+pause. Experiences not thought about within `keep_days` = 3 slip away.
+
+Reflecting turns everything on their mind into **insights**, one for each
+thing it was about:
+
+- **value** is the mean outcome so far, weighted by evidence;
+- **evidence** is 1 per experience, up to 8 (`most_evidence`), so that a long
+  history can still be overturned;
+- **confidence** is `evidence / (evidence + 2)` (`doubt`).
+
+Insights about two or more shops, employers, places, people or kinds of goals
+add up to a **general** one ("Asking for work gets me nowhere"), with their
+evidence-weighted mean value and their evidence together.
+
+An insight is clear when its value is at least 0.25 from 0 (*fixed*). Each one
+that becomes clear, turns, or stops being clear is a conclusion: the citizen
+remembers it (a `semantic` memory), and it shows in the event feed as
+`reflected`.
+
+### Fading
+
+Every morning an insight loses 10% of its evidence (`daily_fading`), and below
+0.3 (*fixed*) it is gone. General insights go when fewer than two others are
+left to support them. So nobody is put off for good: one refusal by an
+employer weighs half as much after nine days and nothing after twelve, and
+they may well ask again.
+
+### What experience changes
+
+- **Decisions**: a factor `experience` of `0.4 × value × confidence` (*fixed*)
+  on the option it is about. Where they have no experience of their own with a
+  shop, employer, place or person, half of the general insight (`carry_over`)
+  counts instead.
+- **Plans** (§14): the same amount, as a factor `insight`, on an approach that
+  comes down to it. This is next to what earlier plans taught them.
+- **Goals** (§13): `0.3 × value × confidence` (*fixed*), as a factor
+  `experience`, when deciding whether to take that kind of goal on.
+- **Tier 3**: the model reads up to four clear insights, the weightiest first.
+
+`influence` (1) scales the first three; at 0 citizens learn but choose as
+before. Experience never adds or removes an option.
+
+With the same options and the same random draw, experience changes about 11%
+of Tier 2 decisions. Citizens think things over about once every two days and
+hold some ten insights each (40 citizens, 10 days, seeds 1, 2, 3, 5, 7
+and 11).
+
+### Metrics and invariants
+
+`reflections`, `insights_formed`, `minds_changed` (clear insights that turned
+or stopped being clear; running totals) and `insights_held`. Every insight ever
+formed is held or has faded; a citizen who dies keeps theirs. A general insight
+always rests on at least two others.

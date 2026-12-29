@@ -92,6 +92,15 @@ class PlanStats(BaseModel):
     steps_missed: int = 0
 
 
+class ReflectionStats(BaseModel):
+    """How often citizens thought things over, and what became of insights."""
+
+    reflections: int = 0
+    formed: int = 0
+    changed: int = 0  # a clear insight that turned, or stopped being clear
+    faded: int = 0
+
+
 class WorldState(BaseModel):
     version: int = SNAPSHOT_VERSION
     simulation_id: str
@@ -121,3 +130,4 @@ class WorldState(BaseModel):
     civic_stats: CivicStats = Field(default_factory=CivicStats)
     goal_stats: GoalStats = Field(default_factory=GoalStats)
     plan_stats: PlanStats = Field(default_factory=PlanStats)
+    reflection_stats: ReflectionStats = Field(default_factory=ReflectionStats)

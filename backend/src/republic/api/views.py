@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from republic.agents.citizen import Citizen
+from republic.agents.insight_choices import confidence
 from republic.agreements.keeping import describe_term, is_immune
 from republic.agreements.models import Agreement
 from republic.api.schemas import (
@@ -18,6 +19,7 @@ from republic.api.schemas import (
     GraphEdge,
     GraphNode,
     HousingView,
+    InsightView,
     InstitutionView,
     PersonRef,
     PromiseRecord,
@@ -69,6 +71,15 @@ def summary(
         parent_id=parent_id,
         cognition_provider=sim.cognition.provider.name,
     )
+
+
+def insight_views(sim: Simulation, c: Citizen) -> list[InsightView]:
+    """What experience taught them, with what weighs most on their choices first."""
+    views = [
+        InsightView(**i.model_dump(), confidence=round(confidence(i, sim.cfg.reflection), 4))
+        for i in c.insights.values()
+    ]
+    return sorted(views, key=lambda v: (-abs(v.value) * v.confidence, v.topic, v.about or ""))
 
 
 def citizen_view(c: Citizen) -> CitizenView:
@@ -340,6 +351,9 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         days_unemployed=c.days_unemployed,
         goals=c.goals,
         past_goals=list(reversed(c.past_goals)),
+        insights=insight_views(sim, c),
+        reflections=list(reversed(c.reflections)),
+        experiences=list(reversed(c.experiences)),
         intention=c.intention.kind.value if c.intention else None,
         relationships=rels[:40],
         memories=sorted(c.memories, key=lambda m: (-m.tick, m.id))[:30],

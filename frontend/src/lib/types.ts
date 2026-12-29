@@ -435,6 +435,43 @@ export interface HousingView {
   plan: HousingPlan | null;
 }
 
+/** How something they did turned out. */
+export interface Experience {
+  topic: string;
+  about: string | null;
+  tick: number;
+  /** -1 (a waste of time) to 1 (as good as it gets); 0 is what anyone would expect. */
+  outcome: number;
+  text: string;
+}
+
+/** What experience taught a citizen about one thing, or about all things of a kind. */
+export interface Insight {
+  topic: string;
+  about: string | null;
+  general: boolean;
+  text: string;
+  /** -1..1: how well it tends to go. */
+  value: number;
+  evidence: number;
+  /** Experiences behind it so far. */
+  times: number;
+  formed_tick: number;
+  revised_tick: number;
+  /** The latest of those experiences, oldest first. */
+  because: string[];
+  /** 0..1: how sure they are of it. */
+  confidence: number;
+}
+
+/** One time a citizen thought things over. */
+export interface Reflection {
+  tick: number;
+  considered: number;
+  /** What they had not thought before. */
+  conclusions: string[];
+}
+
 export interface CitizenDetail {
   identity: CitizenIdentity;
   biography: string;
@@ -455,6 +492,12 @@ export interface CitizenDetail {
   goals: Goal[];
   /** Reached or given up, latest first. */
   past_goals: Goal[];
+  /** What weighs most on their choices first. */
+  insights: Insight[];
+  /** Latest first. */
+  reflections: Reflection[];
+  /** Not thought over yet, latest first. */
+  experiences: Experience[];
   intention: string | null;
   relationships: RelationshipView[];
   memories: Memory[];

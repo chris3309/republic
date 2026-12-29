@@ -47,6 +47,7 @@ const TYPES = [
   "goal_abandoned",
   "plan_made",
   "plan_ended",
+  "reflected",
   "lease_signed",
   "rent_missed",
   "evicted",

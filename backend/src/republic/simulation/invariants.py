@@ -6,6 +6,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import GoalKind, GoalStatus, IntentionKind, StepStatus
+from republic.agents.insight_choices import key
 from republic.economy.ledger import RESOURCES, AccountHolder
 from republic.housing.registry import (
     adult_residents,
@@ -74,6 +75,7 @@ def check_invariants(sim: Simulation) -> list[str]:
     problems.extend(_civic_problems(sim))
     problems.extend(_goal_problems(sim))
     problems.extend(_plan_problems(sim))
+    problems.extend(_reflection_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
@@ -252,6 +254,32 @@ def _plan_problems(sim: Simulation) -> list[str]:
             problems.append(f"{c.name} still has a plan for a finished goal")
     if sum(stats.made.values()) != following + sum(stats.ended.values()):
         problems.append("plans do not add up")
+    return problems
+
+
+def _reflection_problems(sim: Simulation) -> list[str]:
+    """Insights are filed under what they are about and general ones rest on
+    others; every insight ever formed is held, faded or died with its owner."""
+    problems: list[str] = []
+    cfg = sim.cfg.reflection
+    held = 0
+    for c in sim.state.citizens:
+        held += len(c.insights)
+        for k, i in c.insights.items():
+            if k != key(i.topic, i.about) or (i.general and i.about is not None):
+                problems.append(f"{c.name} has an insight filed under the wrong thing: {k}")
+            if i.evidence > cfg.most_evidence or not i.because:
+                problems.append(f"{c.name}'s insight about {k} rests on nothing real")
+            if not i.formed_tick <= i.revised_tick <= sim.clock.tick:
+                problems.append(f"{c.name}'s insight about {k} comes from the future")
+            if i.general and sum(o.topic == k and not o.general for o in c.insights.values()) < 2:
+                problems.append(f"{c.name} generalises about {k} from too little")
+        too_old = sim.clock.tick - (cfg.keep_days + 1) * sim.clock.ticks_per_day
+        if c.alive and any(e.tick < too_old for e in c.experiences):
+            problems.append(f"{c.name} still has something old on their mind")
+    stats = sim.state.reflection_stats
+    if stats.formed != held + stats.faded:
+        problems.append("insights do not add up")
     return problems
 
 
