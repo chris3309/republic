@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Loading } from "@/components/ui/as-of";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
-import type { CitizenIdentity, ModelPerformance, RequestTiming } from "@/lib/types";
+import type { CitizenIdentity, EndpointTimings, RequestTiming, TickTimings } from "@/lib/types";
 import { humanize } from "@/lib/utils";
+import { usePerformance } from "@/lib/viewCache";
 
 function duration(ms: number | null) {
   if (ms === null) return "—";
@@ -18,6 +18,67 @@ const colors = {
   failed: "text-rose-300",
 };
 
+function Ticks({ ticks }: { ticks: TickTimings }) {
+  const value = (ms: number) => duration(ticks.count ? ms : null);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Ticks</CardTitle>
+        <span className="text-[10px] tabular-nums text-stone-400">
+          {ticks.running_ms === null ? "between ticks" : `running for ${duration(ticks.running_ms)}`}
+        </span>
+      </CardHeader>
+      <CardContent>
+        <dl className="mb-2 grid grid-cols-3 gap-2 tabular-nums">
+          <div title="Half of the ticks were faster"><dt>Median</dt><dd className="text-base">{value(ticks.p50_ms)}</dd></div>
+          <div title="95th percentile"><dt>P95</dt><dd className="text-base">{value(ticks.p95_ms)}</dd></div>
+          <div><dt>Longest</dt><dd className="text-base">{value(ticks.max_ms)}</dd></div>
+        </dl>
+        <p className="text-[11px] leading-relaxed text-stone-400">
+          Last {ticks.count} ticks, waiting for the model included.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Endpoints({ endpoints }: { endpoints: EndpointTimings[] }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Page requests</CardTitle>
+        <span className="text-[10px] text-stone-400">slowest first</span>
+      </CardHeader>
+      <CardContent>
+        <table className="w-full text-[11px] tabular-nums">
+          <thead>
+            <tr className="text-[10px] text-stone-400">
+              <th className="text-left font-normal">request</th>
+              <th className="text-right font-normal">median</th>
+              <th className="text-right font-normal">P95</th>
+              <th className="text-right font-normal">longest</th>
+              <th className="text-right font-normal" title="The longest wait for a tick to finish">
+                tick wait
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {endpoints.map((e) => (
+              <tr key={e.endpoint} title={`${e.response.count} recent requests`}>
+                <td className="break-all text-stone-200">{e.endpoint}</td>
+                <td className="whitespace-nowrap pl-2 text-right">{duration(e.response.p50_ms)}</td>
+                <td className="whitespace-nowrap pl-2 text-right">{duration(e.response.p95_ms)}</td>
+                <td className="whitespace-nowrap pl-2 text-right">{duration(e.response.max_ms)}</td>
+                <td className="whitespace-nowrap pl-2 text-right">{duration(e.lock_wait.max_ms)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function PerformancePanel({
   simId,
   identities,
@@ -25,32 +86,8 @@ export function PerformancePanel({
   simId: string;
   identities: Map<string, CitizenIdentity>;
 }) {
-  const [data, setData] = useState<ModelPerformance | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    // Model calls can hold up a tick. Poll independently, one request at a time.
-    async function refresh() {
-      try {
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-        const report = await api.performance(simId, signal);
-        if (controller.signal.aborted) return;
-        setData(report);
-        setFailed(false);
-      } catch {
-        if (controller.signal.aborted) return;
-        setFailed(true);
-      }
-      timer = setTimeout(refresh, 1000);
-    }
-    void refresh();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [simId]);
+  const view = usePerformance(simId);
+  const { data, failed } = view;
 
   function row(call: RequestTiming) {
     const person = identities.get(call.citizen_id);
@@ -78,14 +115,16 @@ export function PerformancePanel({
 
   return (
     <div className="space-y-2 p-2 text-xs">
-      {failed && (
+      {!data && <Loading view={view} what="timings" />}
+      {data && failed && (
         <p role="alert" className="p-2 text-amber-200">
-          Couldn’t refresh timings. Retrying… {data && "Showing the last update."}
+          Couldn’t refresh timings. Retrying… Showing the last update.
         </p>
       )}
-      {!data && !failed && <p className="p-2 text-stone-400">Loading request timings…</p>}
       {data && (
         <>
+          <Ticks ticks={data.ticks} />
+          <Endpoints endpoints={data.endpoints} />
           <Card>
             <CardHeader><CardTitle>Model requests</CardTitle></CardHeader>
             <CardContent>

@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import type { SimulationSummary } from "./types";
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
@@ -31,6 +32,12 @@ export function simTime(iso: string | undefined): string {
 export function clock(iso: string | undefined): string {
   if (!iso) return "–";
   return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** The simulated time of day at a tick, worked out from the current one. */
+export function clockAt(now: SimulationSummary, tick: number): string {
+  const ms = Date.parse(now.time) - (now.tick - tick) * now.tick_minutes * 60_000;
+  return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }
 
 export function humanize(s: string): string {

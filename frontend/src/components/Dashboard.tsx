@@ -78,6 +78,8 @@ export function Dashboard() {
               identities={state.identities}
               summary={state.summary}
               tickArrivedAt={state.tickArrivedAt}
+              ticksInUpdate={state.ticksInUpdate}
+              trails={state.trails}
               selectedCitizenId={citizenId}
               selectedLocationId={locationId}
               overlay={overlay}
@@ -114,7 +116,7 @@ export function Dashboard() {
                 key={`${simId}:${citizenId}`}
                 simId={simId}
                 citizenId={citizenId}
-                tick={state.summary?.tick ?? 0}
+                summary={state.summary}
                 onSelectCitizen={selectCitizen}
                 onShowFamily={(id) => openCitizen(id, "families")}
               />
@@ -135,7 +137,7 @@ export function Dashboard() {
                 simulation engine: needs, money, beliefs, memories and the utility scores behind each decision.
               </div>
             )}
-            {tab === "events" && (
+            {tab === "events" && simId && (
               <EventFeed
                 simId={simId}
                 liveEvents={state.events}
@@ -159,6 +161,7 @@ export function Dashboard() {
               <FamiliesPanel
                 key={simId}
                 simId={simId}
+                summary={state.summary}
                 identities={state.identities}
                 focusId={citizenId}
                 onFocus={selectCitizen}
@@ -168,8 +171,9 @@ export function Dashboard() {
             {tab === "government" && simId && (
               <GovernmentPanel
                 simId={simId}
+                summary={state.summary}
                 history={state.history}
-                events={state.events}
+                lastCivicEvent={state.events.find((e) => e.category === "politics")?.seq ?? 0}
                 onSelectCitizen={selectCitizen}
               />
             )}
@@ -179,8 +183,8 @@ export function Dashboard() {
             {tab === "society" && simId && (
               <SocietyPanel
                 simId={simId}
+                summary={state.summary}
                 history={state.history}
-                day={state.summary?.day ?? 0}
                 selectedCitizenId={citizenId}
                 onSelectCitizen={selectCitizen}
               />

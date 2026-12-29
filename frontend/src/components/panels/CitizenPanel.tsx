@@ -1,15 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { AsOf, Loading } from "@/components/ui/as-of";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter, Trait } from "@/components/ui/meter";
-import { api } from "@/lib/api";
 import type {
   AgreementView,
   BusinessRef,
-  CitizenDetail,
   CivicView,
   DecisionRecord,
   Experience,
@@ -22,10 +20,12 @@ import type {
   PlanStep,
   PromiseRecord,
   Reflection,
+  SimulationSummary,
   TriedPlan,
   VentureView,
 } from "@/lib/types";
 import { credits, humanize } from "@/lib/utils";
+import { useCitizen } from "@/lib/viewCache";
 
 const RELATION_COLOURS: Record<string, string> = {
   partner: "text-pink-200",
@@ -584,73 +584,34 @@ function Promises({ agreements, record }: { agreements: AgreementView[]; record:
 export function CitizenPanel({
   simId,
   citizenId,
-  tick,
+  summary,
   onSelectCitizen,
   onShowFamily,
 }: {
   simId: string;
   citizenId: string;
-  tick: number;
+  summary: SimulationSummary | null;
   onSelectCitizen: (id: string) => void;
   onShowFamily: (id: string) => void;
 }) {
-  const [detail, setDetail] = useState<CitizenDetail | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const pending = useRef<AbortController | null>(null);
-  const nextFetch = useRef(0);
-
-  // Dashboard keys this panel by selection. Only leaving it cancels a slow request.
-  useEffect(() => () => {
-    pending.current?.abort();
-    pending.current = null;
-    nextFetch.current = 0;
-  }, []);
-
-  useEffect(() => {
-    if (pending.current || Date.now() < nextFetch.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    nextFetch.current = Date.now() + 900;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-    void api.citizen(simId, citizenId, signal).then(
-      (data) => {
-        if (controller.signal.aborted) return;
-        pending.current = null;
-        setDetail(data);
-        setFailed(false);
-      },
-      () => {
-        if (controller.signal.aborted) return;
-        pending.current = null;
-        setFailed(true);
-      },
+  const view = useCitizen(simId, citizenId);
+  if (!view.data) {
+    return (
+      <>
+        <Loading view={view} what="citizen details" />
+        {summary && summary.cognition_provider !== "mock" && (
+          <p className="px-4 text-[11px] text-stone-500">
+            The town is still working through a tick. With a slow model that can take a while.
+          </p>
+        )}
+      </>
     );
-  }, [simId, citizenId, tick, retry]);
-
-  const warning = failed && (
-    <div role="alert" className="p-2 text-xs text-amber-300">
-      {detail ? "Couldn’t refresh citizen details." : "Couldn’t load citizen details."}{" "}
-      <button
-        className="underline"
-        onClick={() => {
-          nextFetch.current = 0;
-          setFailed(false);
-          setRetry((value) => value + 1);
-        }}
-      >
-        Retry
-      </button>
-    </div>
-  );
-  if (!detail) {
-    return warning || <div className="p-4 text-xs text-stone-500">Loading citizen...</div>;
   }
-  const d = detail;
+  const d = view.data;
   const p = d.personality;
   return (
     <div className="space-y-2 p-2">
-      {warning}
+      <AsOf view={view} summary={summary} />
       <Card>
         <CardContent className="pt-3">
           <div className="flex items-start justify-between">

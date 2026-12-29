@@ -1,101 +1,80 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo } from "react";
 import { LineChart } from "@/components/charts/LineChart";
+import { AsOf, Loading } from "@/components/ui/as-of";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
-import type { Metrics, RelationshipGraph } from "@/lib/types";
+import type { Metrics, RelationshipGraph, SimulationSummary } from "@/lib/types";
+import { useRelationships } from "@/lib/viewCache";
 
-export function SocietyPanel({
-  simId,
-  history,
-  day,
+const tiesDrawn = (graph: RelationshipGraph) => {
+  const alive = new Set(graph.nodes.filter((n) => n.alive).map((n) => n.id));
+  return graph.edges.filter((e) => alive.has(e.source) && alive.has(e.target) && e.familiarity >= 0.2);
+};
+
+const Graph = memo(function Graph({
+  graph,
   selectedCitizenId,
   onSelectCitizen,
 }: {
-  simId: string;
-  history: Metrics[];
-  day: number;
+  graph: RelationshipGraph;
   selectedCitizenId: string | null;
   onSelectCitizen: (id: string) => void;
 }) {
-  const [graph, setGraph] = useState<RelationshipGraph | null>(null);
-  const [hour, setHour] = useState(0);
-
-  useEffect(() => {
-    const t = setInterval(() => setHour((h) => h + 1), 8000);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void api.relationships(simId).then((g) => {
-      if (!cancelled) setGraph(g);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [simId, day, hour]);
-
   const size = 320;
-  const nodes = graph?.nodes.filter((n) => n.alive) ?? [];
+  const nodes = graph.nodes.filter((n) => n.alive);
   const pos = new Map(
     nodes.map((n, i) => {
       const a = (i / Math.max(1, nodes.length)) * Math.PI * 2 - Math.PI / 2;
       return [n.id, [size / 2 + Math.cos(a) * (size / 2 - 24), size / 2 + Math.sin(a) * (size / 2 - 24)] as const];
     }),
   );
-  const edges = (graph?.edges ?? []).filter((e) => pos.has(e.source) && pos.has(e.target) && e.familiarity >= 0.2);
+  const edges = tiesDrawn(graph);
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} className="w-full">
+      {edges.map((e, i) => {
+        const a = pos.get(e.source);
+        const b = pos.get(e.target);
+        if (!a || !b) return null;
+        const highlight = selectedCitizenId && (e.source === selectedCitizenId || e.target === selectedCitizenId);
+        const colour = e.affinity >= 0 ? "#8bc57a" : "#d9534f";
+        return (
+          <line
+            key={i}
+            x1={a[0]}
+            y1={a[1]}
+            x2={b[0]}
+            y2={b[1]}
+            stroke={colour}
+            strokeOpacity={highlight ? 0.9 : 0.12 + Math.abs(e.affinity) * 0.35}
+            strokeWidth={highlight ? 1.4 : 0.6 + e.familiarity}
+          />
+        );
+      })}
+      {nodes.map((n) => {
+        const p = pos.get(n.id);
+        if (!p) return null;
+        const sel = n.id === selectedCitizenId;
+        return (
+          <g key={n.id} onClick={() => onSelectCitizen(n.id)} className="cursor-pointer">
+            <circle cx={p[0]} cy={p[1]} r={sel ? 5 : 3.5} fill={sel ? "#f3e3b0" : "#e8e3d6"} />
+            {nodes.length <= 40 && (
+              <text x={p[0]} y={p[1] - 6} textAnchor="middle" fontSize={7} fill="#a8a196">
+                {n.name.split(" ")[0]}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+});
+
+/** Drawn again only when new metrics arrive, once a simulated hour. */
+const SocietyCharts = memo(function SocietyCharts({ history }: { history: Metrics[] }) {
   const xs = history.map((m) => (m.tick ?? 0) / 96);
   return (
-    <div className="space-y-2 p-2">
-      <Card>
-        <CardHeader>
-          <CardTitle>Relationship graph</CardTitle>
-          <span className="text-[10px] text-stone-500">{edges.length} ties</span>
-        </CardHeader>
-        <CardContent>
-          <svg viewBox={`0 0 ${size} ${size}`} className="w-full">
-            {edges.map((e, i) => {
-              const a = pos.get(e.source);
-              const b = pos.get(e.target);
-              if (!a || !b) return null;
-              const highlight = selectedCitizenId && (e.source === selectedCitizenId || e.target === selectedCitizenId);
-              const colour = e.affinity >= 0 ? "#8bc57a" : "#d9534f";
-              return (
-                <line
-                  key={i}
-                  x1={a[0]}
-                  y1={a[1]}
-                  x2={b[0]}
-                  y2={b[1]}
-                  stroke={colour}
-                  strokeOpacity={highlight ? 0.9 : 0.12 + Math.abs(e.affinity) * 0.35}
-                  strokeWidth={highlight ? 1.4 : 0.6 + e.familiarity}
-                />
-              );
-            })}
-            {nodes.map((n) => {
-              const p = pos.get(n.id);
-              if (!p) return null;
-              const sel = n.id === selectedCitizenId;
-              return (
-                <g key={n.id} onClick={() => onSelectCitizen(n.id)} className="cursor-pointer">
-                  <circle cx={p[0]} cy={p[1]} r={sel ? 5 : 3.5} fill={sel ? "#f3e3b0" : "#e8e3d6"} />
-                  {nodes.length <= 40 && (
-                    <text x={p[0]} y={p[1] - 6} textAnchor="middle" fontSize={7} fill="#a8a196">
-                      {n.name.split(" ")[0]}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-          <p className="text-[10px] text-stone-500">
-            Edges are directional opinions (green: likes, red: dislikes). Click a person to inspect.
-          </p>
-        </CardContent>
-      </Card>
+    <>
       <Card>
         <CardHeader>
           <CardTitle>Families</CardTitle>
@@ -206,6 +185,45 @@ export function SocietyPanel({
           />
         </CardContent>
       </Card>
+    </>
+  );
+});
+
+export function SocietyPanel({
+  simId,
+  summary,
+  history,
+  selectedCitizenId,
+  onSelectCitizen,
+}: {
+  simId: string;
+  summary: SimulationSummary | null;
+  history: Metrics[];
+  selectedCitizenId: string | null;
+  onSelectCitizen: (id: string) => void;
+}) {
+  const view = useRelationships(simId);
+  const graph = view.data;
+  return (
+    <div className="space-y-2 p-2">
+      <AsOf view={view} summary={summary} />
+      <Card>
+        <CardHeader>
+          <CardTitle>Relationship graph</CardTitle>
+          {graph && <span className="text-[10px] text-stone-500">{tiesDrawn(graph).length} ties</span>}
+        </CardHeader>
+        <CardContent>
+          {graph ? (
+            <Graph graph={graph} selectedCitizenId={selectedCitizenId} onSelectCitizen={onSelectCitizen} />
+          ) : (
+            <Loading view={view} what="relationships" />
+          )}
+          <p className="text-[10px] text-stone-500">
+            Edges are directional opinions (green: likes, red: dislikes). Click a person to inspect.
+          </p>
+        </CardContent>
+      </Card>
+      <SocietyCharts history={history} />
     </div>
   );
 }

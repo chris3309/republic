@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, wsUrl } from "./api";
+import { type PendingTicks, addTick, applyTicks, withHistory } from "./pendingTicks";
 import type {
   BusinessView,
   CitizenIdentity,
@@ -12,10 +13,13 @@ import type {
   ServerMessage,
   SimEvent,
   SimulationSummary,
+  Tile,
   WorldView,
 } from "./types";
+import { clearViews, noteTick } from "./viewCache";
 
-const MAX_EVENTS = 600;
+/** Draw at most four updates a second, however fast the ticks arrive. */
+const RENDER_EVERY_MS = 250;
 
 export interface LiveState {
   summary: SimulationSummary | null;
@@ -33,8 +37,11 @@ export interface LiveState {
   events: SimEvent[];
   connected: boolean;
   error: string | null;
-  /** Wall-clock ms when the latest tick arrived (for movement interpolation). */
+  /** When the latest update was drawn, and the ticks it covers (for movement interpolation). */
   tickArrivedAt: number;
+  ticksInUpdate: number;
+  /** Where people were in between, when an update covers several ticks. */
+  trails: Map<string, Tile[]>;
 }
 
 const empty: LiveState = {
@@ -53,6 +60,8 @@ const empty: LiveState = {
   connected: false,
   error: null,
   tickArrivedAt: 0,
+  ticksInUpdate: 1,
+  trails: new Map(),
 };
 
 export function useSimulation() {
@@ -83,17 +92,40 @@ export function useSimulation() {
   }, []);
 
   const loadHistory = useCallback(async (id: string) => {
-    const [history, events] = await Promise.all([
-      api.metrics(id, 24 * 60),
-      api.events(id, { minImportance: 0.2, limit: 300 }),
-    ]);
-    setState((s) => ({ ...s, history, events: events }));
+    try {
+      const [history, events] = await Promise.all([
+        api.metrics(id, 24 * 60),
+        api.events(id, { minImportance: 0.2, limit: 300 }),
+      ]);
+      setState((s) => withHistory(s, history, events));
+    } catch {
+      // The live feed goes on without it; reconnecting asks again.
+    }
   }, []);
 
   useEffect(() => {
     if (!simId) return;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    // Ticks not drawn yet, and the timer that will draw them.
+    let pending: PendingTicks | null = null;
+    let render: ReturnType<typeof setTimeout> | null = null;
+    let renderedAt = 0;
+
+    const drawNow = () => {
+      if (render) clearTimeout(render);
+      render = null;
+      const ticks = pending;
+      pending = null;
+      if (!ticks) return;
+      renderedAt = performance.now();
+      setState((s) => applyTicks(s, ticks));
+    };
+    const dropPending = () => {
+      if (render) clearTimeout(render);
+      render = null;
+      pending = null;
+    };
 
     const connect = () => {
       const ws = new WebSocket(wsUrl(simId));
@@ -106,8 +138,18 @@ export function useSimulation() {
       ws.onerror = () => setState((s) => ({ ...s, error: "Live connection lost. Reconnecting..." }));
       ws.onmessage = (msg: MessageEvent<string>) => {
         const data = JSON.parse(msg.data) as ServerMessage;
+        const tick = data.type === "hello" ? data.world.simulation.tick : data.simulation.tick;
+        const rewound = tick < lastTick.current;
+        if (rewound && data.type !== "hello") {
+          // History was rewound (snapshot restore): start over.
+          ws.close();
+          return;
+        }
+        if (rewound) clearViews(simId); // they are from a future that never happened
+        lastTick.current = tick;
+        noteTick(simId, tick);
         if (data.type === "hello") {
-          lastTick.current = data.world.simulation.tick;
+          dropPending();
           setState((s) => ({
             ...s,
             summary: data.world.simulation,
@@ -120,50 +162,20 @@ export function useSimulation() {
             mapVersion: s.mapVersion + 1,
             properties: data.world.properties ?? [],
             metrics: data.world.metrics,
+            history: rewound ? [] : s.history,
+            events: rewound ? [] : s.events,
+            trails: new Map(),
+            ticksInUpdate: 1,
             tickArrivedAt: performance.now(),
           }));
           void loadHistory(simId);
         } else if (data.type === "tick") {
-          if (data.simulation.tick < lastTick.current) {
-            // History was rewound (snapshot restore): start over.
-            ws.close();
-            return;
-          }
-          lastTick.current = data.simulation.tick;
-          setState((s) => {
-            const history =
-              data.metrics.tick !== undefined && s.history.at(-1)?.tick !== data.metrics.tick
-                ? [...s.history, data.metrics].slice(-24 * 90)
-                : s.history;
-            const fresh = data.events.filter((e) => e.importance >= 0.2);
-            const events = fresh.length ? [...fresh.reverse(), ...s.events].slice(0, MAX_EVENTS) : s.events;
-            let identities = s.identities;
-            if (data.identities.length) {
-              identities = new Map(s.identities);
-              for (const i of data.identities) identities.set(i.id, i);
-            }
-            const mapChanged = data.rows !== null && data.locations !== null;
-            return {
-              ...s,
-              rows: mapChanged && data.rows ? data.rows : s.rows,
-              locations: mapChanged && data.locations ? data.locations : s.locations,
-              mapVersion: mapChanged ? s.mapVersion + 1 : s.mapVersion,
-              identities,
-              summary: data.simulation,
-              citizens: data.citizens,
-              businesses: data.businesses,
-              properties: data.properties ?? [],
-              metrics: data.metrics,
-              history,
-              events,
-              tickArrivedAt: performance.now(),
-            };
-          });
+          pending = addTick(pending, data);
+          const wait = renderedAt + RENDER_EVERY_MS - performance.now();
+          if (wait <= 0) drawNow();
+          else render ??= setTimeout(drawNow, wait);
         } else if (data.type === "status") {
-          if (data.simulation.tick < lastTick.current) {
-            ws.close();
-            return;
-          }
+          drawNow(); // so that a pause does not leave the last ticks undrawn
           setState((s) => ({ ...s, summary: data.simulation }));
         }
       };
@@ -171,6 +183,7 @@ export function useSimulation() {
     connect();
     return () => {
       closed = true;
+      dropPending();
       if (retry) clearTimeout(retry);
       wsRef.current?.close();
     };

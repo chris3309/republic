@@ -1,15 +1,21 @@
 "use client";
 
 import { ArrowLeft, Heart, HeartCrack } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef } from "react";
+import { AsOf, Loading } from "@/components/ui/as-of";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
-import type { CitizenIdentity, CoupleView, FamilyMember, FamilyOverview, FamilyTie } from "@/lib/types";
+import type {
+  CitizenIdentity,
+  CoupleView,
+  FamilyMember,
+  FamilyOverview,
+  FamilyTie,
+  SimulationSummary,
+} from "@/lib/types";
 import { cn, humanize } from "@/lib/utils";
-
-const REFRESH_MS = 2000;
+import { useFamilies } from "@/lib/viewCache";
 
 /** What every part of the panel needs to draw a person and react to a click. */
 interface Town {
@@ -427,44 +433,22 @@ function Tree({
 
 export function FamiliesPanel({
   simId,
+  summary,
   identities,
   focusId,
   onFocus,
   onInspect,
 }: {
   simId: string;
+  summary: SimulationSummary | null;
   identities: Map<string, CitizenIdentity>;
   focusId: string | null;
   onFocus: (id: string | null) => void;
   onInspect: (id: string) => void;
 }) {
-  const [data, setData] = useState<FamilyOverview | null>(null);
-  const [failed, setFailed] = useState(false);
+  const view = useFamilies(simId);
+  const data = view.data;
   const top = useRef<HTMLDivElement>(null);
-
-  // One request at a time, also while paused, so the view always catches up.
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-        const overview = await api.families(simId, signal);
-        if (controller.signal.aborted) return;
-        setData(overview);
-        setFailed(false);
-      } catch {
-        if (controller.signal.aborted) return;
-        setFailed(true);
-      }
-      timer = setTimeout(refresh, REFRESH_MS);
-    }
-    void refresh();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [simId]);
 
   // Start each tree (and the list) from the top. Only the side panel scrolls:
   // scrollIntoView would move the whole page.
@@ -488,12 +472,7 @@ export function FamiliesPanel({
 
   return (
     <div ref={top} className="space-y-2 p-2">
-      {failed && (
-        <p role="alert" className="p-2 text-xs text-amber-200">
-          Couldn’t refresh families. Retrying… {data && "Showing the last update."}
-        </p>
-      )}
-      {!data && !failed && <p className="p-2 text-xs text-stone-400">Loading families…</p>}
+      {data ? <AsOf view={view} summary={summary} /> : <Loading view={view} what="families" />}
       {data && (
         <>
           <div className="flex items-center justify-between gap-2">
