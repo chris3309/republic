@@ -25,11 +25,22 @@ Every money or food movement must go through the ledger with a named reason.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
-from republic.economy.business import Business, BusinessKind
+from republic.agents.knowledge import (
+    expected_daily_food_cost,
+    expected_wage,
+    food_price_at,
+    known_groceries,
+    money_need,
+    town_grocery,
+)
+from republic.agents.observation import Traits
+from republic.economy.business import SHIFT, Business, BusinessKind
 from republic.economy.ledger import FOOD
 from republic.events.models import EventType
 from republic.institutions.models import Institution, Law
@@ -47,10 +58,12 @@ Params = dict[str, int]
 Factors = dict[str, float]
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class Outlook:
     """What one citizen knows and needs, as used to judge laws."""
 
+    personality: Traits
+    population: int  # latest population announced at a meeting, or the founding count
     food_price: int  # believed retail food price
     food_cost_day: int  # believed daily food spending (self and dependants)
     meals_day: int
@@ -69,7 +82,7 @@ class Outlook:
     shortage_share: float
     hunger: float  # their own hunger, 0..1
     sees_openings: bool  # believes some business is hiring
-    believed_laws: dict[str, int]  # rule type -> main parameter, as believed
+    believed_laws: Mapping[str, int]  # rule type -> main parameter, as believed
     treasury: int | None  # known only to members who attend meetings
 
     def personal(self, credits_per_day: float) -> float:
@@ -86,15 +99,16 @@ class Outlook:
 
 
 def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Outlook:
-    # Local import: agents.utility imports this package's civics module.
-    from republic.agents.utility import expected_daily_food_cost, known_groceries, money_need
-
-    grocery = sim.first_business(BusinessKind.GROCERY)
-    price = max(1, belief_int(c, f"price:food:{grocery.id}", grocery.price))
+    grocery = town_grocery(sim)
+    price = food_price_at(sim, c, grocery.id)
     cost = expected_daily_food_cost(sim, c)
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
-    shift = (employer or grocery).shift_ticks(sim.clock.tick_minutes)
-    own_wage = belief_int(c, f"wage:{employer.id}", employer.wage_per_tick) if employer else 0
+    if employer:
+        shift = employer.shift_ticks(sim.clock.tick_minutes)
+    else:
+        start, end = SHIFT[BusinessKind.GROCERY]
+        shift = sim.clock.ticks_for_minutes(end - start)
+    own_wage = expected_wage(sim, c, employer.id) if employer else 0
     known = [belief_int(c, f"wage:{b.id}", 0) for b in sim.state.businesses]
     # Empty shelves the citizen knows of, at any shop they know: what they saw
     # themselves, found when they tried to buy, or were told.
@@ -111,8 +125,12 @@ def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Out
             rule_type = key.rsplit(":", 1)[-1]
             if b.value > 0:
                 laws[rule_type] = b.value
-    treasury = inst.balance if inst is not None and c.id in inst.member_ids else None
+    treasury = None
+    if inst is not None and f"treasury:{inst.id}" in c.beliefs:
+        treasury = belief_int(c, f"treasury:{inst.id}")
     return Outlook(
+        personality=Traits(**c.personality.model_dump()),
+        population=belief_int(c, "population", sim.cfg.population),
         food_price=price,
         food_cost_day=cost,
         meals_day=max(1, cost // price),
@@ -129,7 +147,7 @@ def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Out
         shortage_share=empty / len(shops),
         hunger=c.needs.hunger / 100.0,
         sees_openings=any(belief_int(c, f"opening:{b.id}", 0) > 0 for b in sim.state.businesses),
-        believed_laws=laws,
+        believed_laws=MappingProxyType(laws),
         treasury=treasury,
     )
 
@@ -150,10 +168,10 @@ class RuleType:
             return f"there is no longer a {self.label.lower()}"
         return f"there is a {self.label.lower()} ({self.main_param.replace('_', ' ')} {value})"
 
-    def options(self, sim: Simulation, c: Citizen, view: Outlook) -> list[Params]:
+    def options(self, view: Outlook) -> list[Params]:
         raise NotImplementedError
 
-    def appraise(self, sim: Simulation, c: Citizen, view: Outlook, params: Params) -> Factors:
+    def appraise(self, view: Outlook, params: Params) -> Factors:
         raise NotImplementedError
 
     # -- enforcement (default: nothing) --------------------------------------
@@ -170,9 +188,9 @@ class RuleType:
         return wage
 
 
-def _solidarity(c: Citizen, view: Outlook, scale: float) -> float:
+def _solidarity(view: Outlook, scale: float) -> float:
     """How a citizen feels about raising public money, beyond their own bill."""
-    p = c.personality
+    p = view.personality
     use = 1.0 if view.believes_spending else 0.4
     return (0.3 * p.empathy + 0.1 * p.agreeableness - 0.3 * p.greed - 0.05) * scale * use
 
@@ -197,23 +215,23 @@ def _funds_aid(view: Outlook, rate_pct: int) -> float:
     return view.personal(0.4 * aid * min(1.0, rate_pct / 10) * empty)
 
 
-def _compassion(c: Citizen) -> float:
-    p = c.personality
+def _compassion(view: Outlook) -> float:
+    p = view.personality
     return 0.35 * p.empathy + 0.1 * p.agreeableness - 0.15 * p.greed - 0.08
 
 
-def _funding(c: Citizen, view: Outlook, cost_per_day: int) -> float:
+def _funding(view: Outlook, cost_per_day: int) -> float:
     """Conscientious citizens doubt spending that nothing pays for."""
     if view.believes_tax:
         return 0.0
     if view.treasury is not None and view.treasury >= 3 * cost_per_day:
         return 0.0
-    return -0.2 * c.personality.conscientiousness
+    return -0.2 * view.personality.conscientiousness
 
 
-def _tax_payer(c: Citizen, view: Outlook) -> float:
+def _tax_payer(view: Outlook) -> float:
     """Greedy citizens who are not eligible for aid dislike paying for it."""
-    return -0.15 * c.personality.greed if view.believes_tax and view.money_need < 0.5 else 0.0
+    return -0.15 * view.personality.greed if view.believes_tax and view.money_need < 0.5 else 0.0
 
 
 def _pay(sim: Simulation, payer_id: str, inst: Institution, due: int, reason: str, law: Law) -> int:
@@ -244,15 +262,15 @@ class FoodTax(RuleType):
             return super().belief_text(value)
         return f"food sales are taxed at {value}%"
 
-    def options(self, sim: Simulation, c: Citizen, view: Outlook) -> list[Params]:
+    def options(self, view: Outlook) -> list[Params]:
         return [{"rate_pct": r} for r in (5, 10, 20)]
 
-    def appraise(self, sim: Simulation, c: Citizen, view: Outlook, params: Params) -> Factors:
+    def appraise(self, view: Outlook, params: Params) -> Factors:
         rate = params["rate_pct"] / 100
         # Citizens expect about half of the tax to come back in prices.
         return {
             "own_food_bill": view.personal(-0.5 * rate * view.food_cost_day),
-            "solidarity": _solidarity(c, view, params["rate_pct"] / 10),
+            "solidarity": _solidarity(view, params["rate_pct"] / 10),
             "funds_aid": _funds_aid(view, params["rate_pct"]),
         }
 
@@ -295,14 +313,14 @@ class IncomeTax(RuleType):
             return super().belief_text(value)
         return f"wages are taxed at {value}%"
 
-    def options(self, sim: Simulation, c: Citizen, view: Outlook) -> list[Params]:
+    def options(self, view: Outlook) -> list[Params]:
         return [{"rate_pct": r} for r in (5, 10, 20)]
 
-    def appraise(self, sim: Simulation, c: Citizen, view: Outlook, params: Params) -> Factors:
+    def appraise(self, view: Outlook, params: Params) -> Factors:
         rate = params["rate_pct"] / 100
         return {
             "own_tax_bill": view.personal(-rate * view.wage_income_day),
-            "solidarity": _solidarity(c, view, params["rate_pct"] / 10),
+            "solidarity": _solidarity(view, params["rate_pct"] / 10),
             "funds_aid": _funds_aid(view, params["rate_pct"]),
         }
 
@@ -358,13 +376,13 @@ class PriceCap(RuleType):
             return super().belief_text(value)
         return f"food may not cost more than {value} credits"
 
-    def options(self, sim: Simulation, c: Citizen, view: Outlook) -> list[Params]:
+    def options(self, view: Outlook) -> list[Params]:
         caps = sorted({max(1, round(view.food_price * f)) for f in (0.9, 0.8)}, reverse=True)
         return [{"max_price": cap} for cap in caps if cap < view.food_price]
 
-    def appraise(self, sim: Simulation, c: Citizen, view: Outlook, params: Params) -> Factors:
+    def appraise(self, view: Outlook, params: Params) -> Factors:
         cap = params["max_price"]
-        p = c.personality
+        p = view.personality
         saving = max(0, view.food_price - cap) * view.meals_day
         cut_share = max(0, view.food_price - cap) / view.food_price
         prudence = 0.3 + 0.4 * p.conscientiousness + 0.3 * (1 - p.risk_tolerance)
@@ -433,13 +451,13 @@ class MinimumWage(RuleType):
             return super().belief_text(value)
         return f"the minimum wage is {value} per tick"
 
-    def options(self, sim: Simulation, c: Citizen, view: Outlook) -> list[Params]:
+    def options(self, view: Outlook) -> list[Params]:
         base = max(1, view.best_known_wage)
         return [{"wage_per_tick": base + step} for step in (1, 3)]
 
-    def appraise(self, sim: Simulation, c: Citizen, view: Outlook, params: Params) -> Factors:
+    def appraise(self, view: Outlook, params: Params) -> Factors:
         floor = params["wage_per_tick"]
-        p = c.personality
+        p = view.personality
         if view.employed:
             gain = float(max(0, floor - view.own_wage) * view.shift_ticks)
         elif view.sees_openings:
@@ -494,11 +512,11 @@ class PoorRelief(RuleType):
             return super().belief_text(value)
         return f"the council pays {value} credits a day to the poor"
 
-    def options(self, sim: Simulation, c: Citizen, view: Outlook) -> list[Params]:
+    def options(self, view: Outlook) -> list[Params]:
         day = 3 * view.food_price
         return [{"amount": day * k, "threshold": 3 * day} for k in (1, 2)]
 
-    def appraise(self, sim: Simulation, c: Citizen, view: Outlook, params: Params) -> Factors:
+    def appraise(self, view: Outlook, params: Params) -> Factors:
         amount, threshold = params["amount"], params["threshold"]
         if view.balance < threshold:
             gain = float(amount)
@@ -508,9 +526,9 @@ class PoorRelief(RuleType):
             gain = 0.0
         return {
             "own_relief": view.personal(gain),
-            "compassion": _compassion(c),
-            "funding": _funding(c, view, amount),
-            "tax_payer": _tax_payer(c, view),
+            "compassion": _compassion(view),
+            "funding": _funding(view, amount),
+            "tax_payer": _tax_payer(view),
         }
 
     def daily(self, sim: Simulation, inst: Institution, law: Law) -> None:
@@ -565,18 +583,18 @@ class FoodAid(RuleType):
             return super().belief_text(value)
         return f"the council hands out up to {value} meals a day"
 
-    def options(self, sim: Simulation, c: Citizen, view: Outlook) -> list[Params]:
-        pop = len(sim.alive)
+    def options(self, view: Outlook) -> list[Params]:
+        pop = view.population
         return [{"units": max(1, math.ceil(pop / k))} for k in (6, 3)]
 
-    def appraise(self, sim: Simulation, c: Citizen, view: Outlook, params: Params) -> Factors:
+    def appraise(self, view: Outlook, params: Params) -> Factors:
         gain = 0.7 * view.food_price if view.lacks_food or view.money_need > 0.6 else 0.0
         cost = params["units"] * view.food_price // 2
         return {
             "own_meals": view.personal(gain),
-            "compassion": _compassion(c),
-            "funding": _funding(c, view, cost),
-            "tax_payer": _tax_payer(c, view),
+            "compassion": _compassion(view),
+            "funding": _funding(view, cost),
+            "tax_payer": _tax_payer(view),
         }
 
     def daily(self, sim: Simulation, inst: Institution, law: Law) -> None:

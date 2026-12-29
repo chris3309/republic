@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
-from republic.agents.utility import expected_daily_food_cost
+from republic.agents.knowledge import expected_daily_food_cost
 from republic.events.models import EventType
 from republic.housing.models import Property
 from republic.housing.registry import (

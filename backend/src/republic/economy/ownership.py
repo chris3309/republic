@@ -7,6 +7,7 @@ import math
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
+from republic.agents.knowledge import known_groceries
 from republic.economy import market
 from republic.economy.business import (
     Business,
@@ -128,7 +129,12 @@ def _competitor_price(sim: Simulation, biz: Business, owner: Citizen) -> int | N
     see the wholesale prices they trade at.
     """
     best: int | None = None
-    for other in sim.open_businesses:
+    rivals = (
+        known_groceries(sim, owner)
+        if biz.business_kind == BusinessKind.GROCERY
+        else sim.open_businesses
+    )
+    for other in rivals:
         if other.id == biz.id or other.business_kind != biz.business_kind:
             continue
         if biz.business_kind == BusinessKind.GROCERY:

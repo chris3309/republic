@@ -14,7 +14,7 @@ import math
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
-from republic.agents.utility import expected_daily_food_cost, money_need
+from republic.agents.knowledge import expected_daily_food_cost, money_need
 from republic.demographics.care import home_crowding
 from republic.events.models import EventType
 from republic.housing.models import HousingPlan, Property, Tenure, TitleRecord

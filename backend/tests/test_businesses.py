@@ -7,7 +7,10 @@ import pytest
 from conftest import make_sim
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import Activity, Citizen, VenturePlan
+from republic.agents.observe_choices import decision_observation
+from republic.agents.perception import observe
 from republic.agents.utility import score_candidates
+from republic.cognition.triggers import describe
 from republic.economy import enterprise
 from republic.economy.business import Business, BusinessKind, BusinessStatus
 from republic.economy.ledger import FOOD, RAW
@@ -161,6 +164,7 @@ def test_two_founders_racing_for_one_lot() -> None:
     sim.step()
     owners = [w for w in (a, b) if enterprise.owned_by(sim, w)]
     assert len(owners) == 1
+    assert a.venture is None and b.venture is None
     winner = owners[0]
     assert sim.priority[winner.id] < sim.priority[(b if winner is a else a).id]
     assert check_invariants(sim) == []
@@ -317,10 +321,39 @@ def test_shoppers_prefer_the_cheaper_shop_they_know() -> None:
     shopper.inventory[FOOD] = 0
     while sim.clock.minute_of_day < 10 * 60:
         sim.step()
-    options = [s for s in score_candidates(sim, shopper) if s.kind.value == "buy_food"]
+    options = [
+        s
+        for s in score_candidates(decision_observation(sim, shopper))
+        if s.kind.value == "buy_food"
+    ]
     by_shop = {s.business_id: s for s in options}
     assert set(by_shop) >= {corner.id, biz.id}
     assert by_shop[corner.id].factors["price"] < by_shop[biz.id].factors["price"] == 0.0
+
+
+def test_a_replacement_business_is_unknown_until_the_next_visit() -> None:
+    sim = make_sim(population=20, seed=4)
+    owner, site = _founder(sim)
+    old_shop = _found(sim, owner, site)
+    shopper = next(c for c in sim.alive if c.is_adult and c.id != owner.id)
+    _place(sim, shopper, site)
+    observe(sim, shopper)
+    _place(sim, shopper, sim.locations[shopper.home_id])
+    enterprise.wind_down(sim, old_shop, "bankruptcy")
+    _fund(sim, owner, 4000)
+    _place(sim, owner, site)
+    owner.venture = VenturePlan(day=sim.clock.day, business_kind="grocery", site_id=site.id)
+    replacement = enterprise.found(sim, owner, site.id)
+    assert replacement and replacement.name != old_shop.name
+
+    view = decision_observation(sim, shopper)
+    assert replacement.id not in [shop.id for shop in view.shops]
+    choice = next(s for s in score_candidates(view) if s.business_id == old_shop.id)
+    assert describe(choice, view) == f"Buy food at {old_shop.name}"
+    _place(sim, shopper, site)
+    observe(sim, shopper)
+    known = [shop.id for shop in decision_observation(sim, shopper).shops]
+    assert old_shop.id not in known and replacement.id in known
 
 
 def test_daily_venture_decision_is_recorded_for_eligible_adults() -> None:

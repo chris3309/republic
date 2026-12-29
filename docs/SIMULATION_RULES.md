@@ -249,17 +249,31 @@ supplies it. See `DECISION_ENGINE.md` §4 for the accounting rules.
 
 ## 6. Information
 
-Citizens never read the world state. They know what they:
+Citizens choose intentions from personal observations. Their sources include
 
-- observe at their location (prices, stock, openings, whether a shop is open,
+- observations at their location (prices, stock, openings, whether a shop is open,
   wild food, who is nearby),
-- read on the notice board in the square,
-- hear in conversations (shared facts and opinions, with who said them),
-- know innately at start (home, employer, the grocery's starting price).
+- notices they read on the board in the square,
+- conversations (shared facts and opinions, with who said them),
+- initial knowledge (home, employer, the grocery's starting price).
 
 Beliefs keep their source and confidence; memories fade (see
 `DECISION_ENGINE.md` §6). A citizen can walk to the grocery expecting food at a
 price that changed yesterday, and find it empty.
+
+The public map includes the square, park, woods and founding grocery.
+Standard trading hours are public. People know their own shift, plans,
+agreements and commitments. A creditor cannot see whether a debtor meant
+a promise. Crowds count only at the citizen's current venue and exclude the
+citizen. A friend's last known whereabouts can guide a visit for eight ticks.
+
+If a price or wage is missing, citizens estimate it with the run's starting
+retail food price or starting wage. They need a positive report to apply for
+a job. A shop closure can remain unknown until a visit or a notice.
+A filled vacancy can also become known through conversation. The same applies to grocers
+tracking rivals. Farm workers learn about raw material shortages on site.
+A planned business site can be claimed in the meantime. The engine checks
+the claim on arrival and the losing founder abandons that site.
 
 ## 7. Known dynamics in the default world
 
@@ -474,17 +488,24 @@ factors as the citizen's `civic` view.
 | compassion | 0.15 × empathy |
 | distrust | −0.3 × (1 − agreeableness) |
 | self-interest | −0.45 × greed × (1 − money need) |
-| approval (council exists) | 0.2 × r, where r = Σ over the laws they *believe* are in force of their support for that law (each clipped to ±1) |
-| stake (council exists) | 0.5 × min(1, \|r\|): anyone the laws touch, for good or ill, wants a say |
-| friends inside | 0.3 × share of their friends, family and partner who are members |
+| approval (known council) | 0.2 × r, where r = Σ over the laws they *believe* are in force of their support for that law (each clipped to ±1) |
+| stake (known council) | 0.5 × min(1, \|r\|): anyone the laws touch, for good or ill, wants a say |
+| friends inside | 0.3 × share of their friends, family and partner they believe are members |
 | member / leader | +0.1 / +0.4 |
+
+A visit to the square reveals the organiser of a drive and whether familiar
+friends, partners and family appear on the council roster. Members know their
+own rights, leadership role and meeting schedule. Citizens judge laws by
+the last terms they learned, even after an unseen repeal. A poor-relief
+notice quotes the payment alone, so citizens estimate its eligibility
+threshold at nine meals at their believed food price.
 
 Members whose probability falls below `leave_below` (0.15) leave.
 
 ### Founding
 
-- An adult who supports a council today, when the town has none and no drive
-  is open, may choose (Tier 2) to go to the town square between 08:00 and
+- An adult who supports a council today and knows of no council or active
+  drive may choose (Tier 2) to go to the town square between 08:00 and
   19:00 and start a **founding drive**: conviction `1.2 × (p − 0.5)`,
   initiative `0.4 × mean(ambition, status desire, extraversion)`, effort
   `−0.55`, plus travel. One drive per citizen every 4 days
@@ -492,7 +513,10 @@ Members whose probability falls below `leave_below` (0.15) leave.
 - The drive needs `max(3, ceil(0.1 × adults))` signatures within 3 days
   (`min_founders`, `founders_share`, `drive_days`), or it lapses. It is posted
   on the notice board, seen by anyone at the square and passed on in
-  conversation like other facts (beliefs `drive:<id>`).
+  conversation like other facts (beliefs `drive:<id>`). A visit corrects
+  stale reports. Reports also expire after the configured drive duration
+  from the original report. The engine checks actual drives and signatures
+  at the square.
 - Supporters who know of the drive may go and sign: conviction
   `1.0 × (p − 0.4)`, liking for the organiser `0.35 × affinity`, effort
   `−0.35`. Two citizens trying to found one in the same tick: the first in
@@ -534,7 +558,9 @@ Members whose probability falls below `leave_below` (0.15) leave.
   abstain between. The proposer votes yes. It passes with more than half the
   votes cast (`pass_share`).
 - Laws that pass take effect at once; attendees learn the laws in force and
-  the treasury. Laws are posted on the notice board (`law:<council>:<type>`
+  the treasury. Members use the last treasury balance they heard between
+  meetings. The meeting also announces the population for sizing food aid.
+  Laws are posted on the notice board (`law:<council>:<type>`
   beliefs) and spread in conversation; income-tax payers learn of the tax when
   it is deducted. Citizens judge laws as they *believe* them to be.
 
@@ -885,9 +911,9 @@ belief about the grocery price *P*:
 | Offer | When it is offered | Terms | Rule-based weight (*fixed*) |
 |---|---|---|---|
 | trade | speaker has ≤ 1 food and is hungry (urgency > 0) and can pay | 1 food to the speaker now; `0.9 P` credits back now | `2.5 × urgency` |
-| credit | as trade, but the speaker cannot pay | 1 food now; `1.15 P` credits at the handover | `1.8 × urgency × (0.6 + 0.4 risk tolerance) × (1 − 0.7 honesty (1 − ability))`, ability = `min(1, (money + a day's wages if employed) / owed)` |
+| credit | as trade, but the speaker cannot pay | 1 food now; `1.15 P` credits at the handover | `1.8 × urgency × (0.6 + 0.4 risk tolerance) × (1 − 0.7 honesty (1 − ability))`, ability = `min(1, (money + a day's expected wages if employed) / owed)` |
 | promise | the other asked the speaker for food and the speaker has none | 1 food at the handover | `1.5 × willingness + 0.6 (1 − honesty) agreeableness` |
-| service | speaker's money need ≥ 0.3, holds fewer portions than promised, knows the other, who can pay | the other pays `0.75 P × 2` now; 2 food at the handover | `0.5 × money need × (0.5 + ambition) × (0.7 + 0.6 (1 − honesty) greed [+ 0.3 greed if reputation-immune])` |
+| service | speaker's money need ≥ 0.3, holds fewer portions than promised, knows the other | the other pays `0.75 P × 2` now; 2 food at the handover | `0.5 × money need × (0.5 + ambition) × (0.7 + 0.6 (1 − honesty) greed [+ 0.3 greed if reputation-immune])` |
 | meeting | speaker's affinity ≥ 0.25, familiarity ≥ 0.15 | both attend the park in the window | `0.15 × affinity × (0.5 + extraversion)` |
 
 urgency = `max(0, (hunger − 40) / 60) + 0.5 if no food` (only when holding
@@ -908,8 +934,12 @@ net worth to them in portions of food at their believed price:
   × `(0.7 + 0.3 risk tolerance)`; something they themselves promise to give
   later costs `(0.3 + 0.7 honesty)` of its value (a dishonest citizen counts
   their own promises as cheap);
-- kindness = `0.5 × empathy` when the proposer asks for food and is hungry
-  (≥ 60).
+- kindness = `0.5 × empathy` when the proposer asks for food and is visibly
+  starving (hunger ≥ 80).
+
+A speaker can pitch a service without knowing the listener's balance.
+The listener weighs the offer against their own holdings. Immediate
+transfers must still succeed for the agreement to form.
 
 For a meeting: `sigmoid(1.2 affinity + 0.5 extraversion + 0.6 social need − 0.5)`.
 Someone who cannot hand over what an immediate term asks never accepts.

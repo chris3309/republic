@@ -22,6 +22,7 @@
 - [x] Real Tier 3 providers: OpenAI (and OpenAI-compatible servers) and local Ollama, schema-constrained answers, retries, money caps, `republic check-provider`
 - [x] Performance tab with active and recent model calls, latency percentiles, token counts and provider failures
 - [x] Memories and beliefs with provenance, retrieval scoring and forgetting
+- [x] Read-only personal observations for routines, utility scoring, civic intentions and Tier 3 triggers
 - [x] Conversations, directional relationships, gossip with provenance and distortion, food sharing
 - [x] Multi-turn and group conversations (up to 5 people): turn-taking, structured moves (share facts, opinions, ask for and offer food), lines written by rules or by a model, transcripts as events and memories
 - [x] Information only through observation, the notice board and conversation

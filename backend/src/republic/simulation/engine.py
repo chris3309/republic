@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pydantic import BaseModel
 
 from republic.agents import conversation
-from republic.agents.actions import Action, ActionKind
+from republic.agents.actions import Action, ActionKind, Scored
 from republic.agents.citizen import (
     ActionRecord,
     Activity,
@@ -27,13 +27,14 @@ from republic.agents.citizen import (
 )
 from republic.agents.generation import generate_citizens
 from republic.agents.needs import update_needs
-from republic.agents.perception import observe, read_notice_board
+from republic.agents.observation import CitizenObservation
+from republic.agents.observe_choices import decision_observation, routine_observation
+from republic.agents.perception import citizen_context, observe, read_notice_board
 from republic.agents.routine import pre_decision
 from republic.agents.social import acceptance_probability
 from republic.agents.utility import (
-    Scored,
     choose,
-    record_decision,
+    decision_record,
     score_candidates,
     to_intention,
 )
@@ -48,7 +49,7 @@ from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
 from republic.demographics.partnership import after_conversations, end_partnership
 from republic.economy import enterprise, market
-from republic.economy.business import Business, BusinessKind
+from republic.economy.business import SHIFT, Business, BusinessKind
 from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals, TransactionSink
 from republic.events.log import EventLog, EventSink
 from republic.events.models import Event, EventCategory, EventType
@@ -261,8 +262,8 @@ class Simulation:
             product: str,
             price: int,
             per_capita: float,
-            shift: tuple[int, int],
         ) -> Business:
+            shift = SHIFT[kind]
             loc = town.first(loc_kind)
             biz_id = f"biz-{kind.value}"
             loc.business_id = biz_id
@@ -289,7 +290,6 @@ class Simulation:
                 FOOD,
                 eco.initial_wholesale_food_price,
                 eco.farm_jobs_per_capita,
-                (7 * 60, 15 * 60),
             ),
             make_business(
                 BusinessKind.WORKSHOP,
@@ -297,7 +297,6 @@ class Simulation:
                 RAW,
                 eco.initial_raw_material_price,
                 eco.workshop_jobs_per_capita,
-                (7 * 60, 15 * 60),
             ),
             make_business(
                 BusinessKind.GROCERY,
@@ -305,7 +304,6 @@ class Simulation:
                 FOOD,
                 eco.initial_retail_food_price,
                 eco.grocery_jobs_per_capita,
-                (10 * 60, 18 * 60),
             ),
         ]
         wilds = town.first(LocationKind.WILDS)
@@ -963,34 +961,85 @@ class Simulation:
                 self.cells.setdefault(key, []).append(c.id)
 
     # -- phase 4 ----------------------------------------------------------------
+    def _routine(self, c: Citizen) -> None:
+        change = pre_decision(routine_observation(self, c))
+        if change is None:
+            return
+        c.intention = change.intention
+        if change.stop_travel:
+            c.travel = None
+        if change.event == EventType.WOKE_UP:
+            c.activity = Activity.IDLE
+            c.collapsed = False
+            self.emit(
+                EventType.WOKE_UP, f"{c.name} woke up.", [c.id], c.location_id, importance=0.05
+            )
+        elif change.event == EventType.COLLAPSED:
+            c.collapsed = True
+            self.emit(
+                EventType.COLLAPSED,
+                f"{c.name} collapsed from exhaustion.",
+                [c.id],
+                c.location_id,
+                importance=0.6,
+            )
+
+    def _decide(
+        self,
+        c: Citizen,
+        view: CitizenObservation,
+        scored: list[Scored],
+        trigger: str = "replan",
+        pick: Scored | None = None,
+        rationale: str | None = None,
+    ) -> None:
+        if not scored:
+            return
+        if pick is None:
+            pick, probs = choose(view.personality, scored, self.rng.decisions.random())
+            source = IntentionSource.UTILITY
+            tier = 2
+        else:
+            probs = [1.0 if option is pick else 0.0 for option in scored]
+            source = IntentionSource.COGNITION
+            tier = 3
+        c.recent_decisions.append(
+            decision_record(self.clock.tick, pick, scored, probs, tier, trigger, rationale)
+        )
+        keep = self.cfg.memory.decisions_kept
+        if len(c.recent_decisions) > keep:
+            del c.recent_decisions[: len(c.recent_decisions) - keep]
+        c.intention = to_intention(self.clock.tick, self.clock.ticks_for_minutes(90), pick, source)
+
     def _propose(self) -> dict[str, Action]:
         actions: dict[str, Action] = {}
         pending: list[tuple[Citizen, str, CognitionRequest, dict[str, Scored]]] = []
-        scored_for: dict[str, list[Scored]] = {}
+        scored_for: dict[str, tuple[CitizenObservation, list[Scored]]] = {}
         for c in self.alive:
             injected = self._injected.pop(c.id, None)
             if injected is not None:
                 actions[c.id] = injected
                 continue
-            pre_decision(self, c)
+            self._routine(c)
             if c.activity == Activity.SLEEPING:
                 actions[c.id] = Action(citizen_id=c.id, kind=ActionKind.SLEEP)  # stay asleep
                 continue
             if c.intention is not None:
                 continue
-            scored = score_candidates(self, c)
+            view = decision_observation(self, c)
+            scored = score_candidates(view)
             # Only adults escalate to Tier 3.
-            trigger = check_trigger(self, c) if c.is_adult else None
+            trigger = check_trigger(view)
             if trigger is not None and scored:
                 if self.cognition.has_global_budget(pending=len(pending)):
-                    request, by_id = build_request(self, c, trigger, scored)
+                    request, by_id = build_request(
+                        view, citizen_context(self, c, tags=[trigger]), trigger, scored
+                    )
                     pending.append((c, trigger, request, by_id))
-                    scored_for[c.id] = scored
+                    scored_for[c.id] = view, scored
                     continue
                 self.state.cognition.stats.budget_denials += 1
-            chosen = choose(self, c, scored)
-            if chosen is not None:
-                c.intention = to_intention(self, chosen, IntentionSource.UTILITY)
+            self._decide(c, view, scored)
 
         if pending:
             outcomes = self.cognition.decide_batch([p[2] for p in pending])
@@ -998,17 +1047,15 @@ class Simulation:
                 if not outcome.denied:
                     c.cognition_calls_today += 1
                     c.last_trigger_day[trigger] = self.clock.day
-                typed = scored_for[c.id]
+                view, typed = scored_for[c.id]
                 pick = by_id.get(outcome.response.action_id) if outcome.response else None
                 if pick is not None and outcome.response is not None:
                     rationale = sanitize(outcome.response.rationale)
-                    probs = [1.0 if s is pick else 0.0 for s in typed]
-                    record_decision(self, c, pick, typed, probs, 3, trigger, rationale)
-                    c.intention = to_intention(self, pick, IntentionSource.COGNITION)
+                    self._decide(c, view, typed, trigger, pick, rationale)
                     self.emit(
                         EventType.COGNITION_DECISION,
                         f"{c.name} thought hard ({trigger.replace('_', ' ')}) and decided: "
-                        f"{_describe_choice(self, pick)}.",
+                        f"{describe(pick, view).lower()}.",
                         [c.id],
                         c.location_id,
                         data={
@@ -1028,9 +1075,7 @@ class Simulation:
                         data={"trigger": trigger, "error": (outcome.error or "")[:200]},
                         importance=0.3,
                     )
-                    chosen = choose(self, c, typed, trigger=f"fallback:{trigger}")
-                    if chosen is not None:
-                        c.intention = to_intention(self, chosen, IntentionSource.UTILITY)
+                    self._decide(c, view, typed, trigger=f"fallback:{trigger}")
 
         for c in self.alive:
             if c.id not in actions:
@@ -1227,6 +1272,13 @@ class Simulation:
             importance=0.15,
         )
         self._history(c, a.kind.value, "rejected", reason)
+        if (
+            a.kind == ActionKind.FOUND_BUSINESS
+            and c.venture is not None
+            and c.venture.site_id == c.location_id
+            and c.location_id in self.business_at
+        ):
+            c.venture = None
         c.intention = None
         c.travel = None
         if c.activity not in (Activity.SLEEPING,):
@@ -1258,6 +1310,9 @@ class Simulation:
         for a in by_kind.get(ActionKind.FOUND_BUSINESS, []):
             c = self.citizens[a.citizen_id]
             biz = enterprise.found(self, c, a.location_id or "")
+            if biz is None and c.location_id in self.business_at:
+                # A higher-priority claim won this site in the same tick.
+                c.venture = None
             c.intention = None
             self._history(c, "found", "ok" if biz else "site taken", biz.name if biz else None)
         for a in by_kind.get(ActionKind.READ_BOARD, []):
@@ -1535,10 +1590,6 @@ class Simulation:
     @property
     def digest(self) -> str:
         return f"{self.log.digest}:{self.ledger.totals.digest}"
-
-
-def _describe_choice(sim: Simulation, sc: Scored) -> str:
-    return describe(sc, sim).lower()
 
 
 __all__ = ["Simulation", "TickResult"]

@@ -15,6 +15,14 @@ class BusinessKind(StrEnum):
     WORKSHOP = "workshop"  # turns labour + timber from the wilds into raw materials
 
 
+# Standard public hours, also used to set the shifts at founding.
+SHIFT = {
+    BusinessKind.GROCERY: (10 * 60, 18 * 60),
+    BusinessKind.FARM: (7 * 60, 15 * 60),
+    BusinessKind.WORKSHOP: (7 * 60, 15 * 60),
+}
+
+
 class BusinessStatus(StrEnum):
     OPEN = "open"
     CLOSED = "closed"  # wound down (bankrupt, or no owner left); kept for history

@@ -152,6 +152,26 @@ called only for significant situations. The MVP ships a deterministic mock
 provider. Every Tier 3 response is recorded so a run can be replayed with
 `ReplayCognitionProvider` without calling a model again.
 
+### What an agent can see
+
+During phase 3, `agents/perception.py` records what each awake citizen can
+observe. In phase 4 the engine asks `agents/observe_choices.py` for a frozen
+`RoutineObservation`. If the citizen needs a new intention, the engine builds
+a `CitizenObservation` with personal facts, estimates, known places and
+route costs. Both types live in `agents/observation.py`. They contain no live
+citizens, businesses, world state or callbacks.
+
+The routine, utility scorer, civic candidates and escalation checks consume
+these views. The engine supplies the softmax draw, records the choice and
+applies any change. Tier 3 receives a limited `CitizenContext` and actions
+described from the same scored options. If the call fails, Tier 2 uses the
+original scores. Actual availability and prices are checked when actions
+execute. The engine rebuilds these views from saved state after a reload.
+
+When adding a decision factor, specify how a citizen learns it and what
+happens if it is missing. Add the field at the perception boundary and test
+both an unseen change and a subsequent observation in `tests/test_perception.py`.
+
 ## 7. Economy
 
 `economy/ledger.py` is the only code that changes balances or inventories.
@@ -219,8 +239,9 @@ council (SIMULATION_RULES.md §9):
   that the engine validates like any other; the engine calls `civics.daily`
   at 06:00 and `civics.after_actions` at the end of phase 7.
 - `rules.py` holds the law types. Each `RuleType` says which variants a
-  citizen might propose, how a citizen judges it (named factors from their
-  own beliefs and situation) and how the engine enforces it: daily through the
+  citizen might propose and how they judge it. Both use a frozen `Outlook`
+  built from the citizen's personal knowledge, including any treasury balance
+  heard at a meeting. The engine enforces laws daily through the
   ledger, at enactment, and through two market hooks
   (`adjust_price`, `adjust_wage`) that `economy/market.py` calls. New law
   types (rent control, business licences, ...) register with `register_rule`.

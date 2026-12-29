@@ -8,21 +8,18 @@ that Tier 2 (or Tier 3) can choose the next one.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
 
 from republic.agents.citizen import (
     Activity,
-    Citizen,
     Intention,
     IntentionKind,
     IntentionSource,
     LifeStage,
 )
+from republic.agents.observation import RoutineObservation
 from republic.agents.utility import is_night
 from republic.events.models import EventType
-
-if TYPE_CHECKING:
-    from republic.simulation.engine import Simulation
 
 URGENT_HUNGER = 65.0
 LEISURE = (
@@ -37,130 +34,113 @@ LEISURE = (
 )
 
 
-def pre_decision(sim: Simulation, c: Citizen) -> None:
+@dataclass(frozen=True, slots=True)
+class RoutineChange:
+    intention: Intention | None = None
+    event: EventType | None = None
+    stop_travel: bool = False
+
+
+def pre_decision(c: RoutineObservation) -> RoutineChange | None:
     """Finish, interrupt or continue the current intention (phase 4, first step)."""
-    tick = sim.clock.tick
-    minute = sim.clock.minute_of_day
+    tick = c.clock.tick
+    minute = c.clock.minute_of_day
     night = is_night(minute)
-    n = c.needs
     it = c.intention
-    employer = sim.businesses.get(c.employer_id) if c.employer_id else None
+    employer = c.employer
 
     # Waking up.
     if c.activity == Activity.SLEEPING:
-        shift_soon = employer is not None and 0 <= employer.shift_start_minute - minute <= 90
+        shift_soon = employer is not None and 0 <= employer.start - minute <= 90
         late_morning = 9 * 60 <= minute < 20 * 60
         wake = (
-            (not night and n.energy >= 80)
-            or (late_morning and n.energy >= 50)
-            or (shift_soon and n.energy >= 60)
-            or (n.hunger >= 90 and n.energy >= 40)
+            (not night and c.energy >= 80)
+            or (late_morning and c.energy >= 50)
+            or (shift_soon and c.energy >= 60)
+            or (c.hunger >= 90 and c.energy >= 40)
         )
-        if wake:
-            c.activity = Activity.IDLE
-            c.intention = None
-            c.collapsed = False
-            sim.emit(
-                EventType.WOKE_UP,
-                f"{c.name} woke up.",
-                [c.id],
-                c.location_id,
-                importance=0.05,
-            )
-        return
+        return RoutineChange(event=EventType.WOKE_UP) if wake else None
 
-    if c.life_stage == LifeStage.INFANT:
-        _infant_routine(sim, c)
-        return
+    if c.stage == LifeStage.INFANT:
+        return _infant_routine(c)
 
     # Exhaustion: fall asleep where they stand.
-    if n.energy <= sim.cfg.needs.exhaustion_threshold:
-        c.intention = Intention(
+    if c.energy <= c.exhausted_at:
+        intention = Intention(
             kind=IntentionKind.SLEEP,
             location_id=None,
             source=IntentionSource.ROUTINE,
             started_tick=tick,
-            expires_tick=tick + sim.clock.ticks_for_minutes(8 * 60),
+            expires_tick=tick + c.clock.ticks_for_minutes(8 * 60),
         )
-        c.collapsed = True
-        c.travel = None
-        sim.emit(
-            EventType.COLLAPSED,
-            f"{c.name} collapsed from exhaustion.",
-            [c.id],
-            c.location_id,
-            importance=0.6,
-        )
-        return
+        return RoutineChange(intention, EventType.COLLAPSED, stop_travel=True)
 
     # Urgent eating takes priority over anything but sleep.
-    if n.hunger >= URGENT_HUNGER and c.food > 0 and (it is None or it.kind != IntentionKind.EAT):
-        c.intention = Intention(
+    if c.hunger >= URGENT_HUNGER and c.food > 0 and it != IntentionKind.EAT:
+        intention = Intention(
             kind=IntentionKind.EAT,
             source=IntentionSource.ROUTINE,
             started_tick=tick,
             expires_tick=tick + 1,
         )
-        return
+        return RoutineChange(intention)
 
     if it is None:
-        return
+        return None
 
     done = False
-    if tick >= it.expires_tick:
+    if tick >= c.expires_tick:
         done = True
-    elif it.kind == IntentionKind.WORK and employer is not None:
-        done = minute >= employer.shift_end_minute or c.employer_id != it.business_id
-    elif it.kind == IntentionKind.WORK:
+    elif it == IntentionKind.WORK and employer is not None:
+        done = minute >= employer.end or employer.id != c.work_target
+    elif it == IntentionKind.WORK:
         done = True  # lost the job
-    elif it.kind in LEISURE and night:
+    elif it in LEISURE and night:
         done = True
-    elif it.kind == IntentionKind.SLEEP and not night:
+    elif it == IntentionKind.SLEEP and not night:
         # Still walking home to sleep but it is daytime now; reconsider.
-        done = n.energy > 50
+        done = c.energy > 50
 
     # Re-evaluate periodically when a shift is near and they are not working.
     if (
         not done
         and employer is not None
-        and it.kind not in (IntentionKind.WORK, IntentionKind.EAT, IntentionKind.SLEEP)
-        and employer.shift_start_minute - 60 <= minute < employer.shift_end_minute - 30
+        and it not in (IntentionKind.WORK, IntentionKind.EAT, IntentionKind.SLEEP)
+        and employer.start - 60 <= minute < employer.end - 30
         and tick % 4 == 0
     ):
         done = True
 
     # Hungry with no food: reconsider leisure.
-    if not done and n.hunger >= 70 and c.food == 0 and it.kind in LEISURE and tick % 4 == 0:
-        done = it.kind != IntentionKind.FORAGE
+    if not done and c.hunger >= 70 and c.food == 0 and it in LEISURE and tick % 4 == 0:
+        done = it != IntentionKind.FORAGE
 
-    if done:
-        c.intention = None
-        c.travel = None
+    return RoutineChange(stop_travel=True) if done else None
 
 
-def _infant_routine(sim: Simulation, c: Citizen) -> None:
+def _infant_routine(c: RoutineObservation) -> RoutineChange | None:
     """Infants stay at home: they sleep or rest there, and eat food they hold.
     Their meals otherwise come from carers (see demographics/care.py)."""
-    tick = sim.clock.tick
-    n = c.needs
+    tick = c.clock.tick
     it = c.intention
-    if c.food > 0 and n.hunger >= URGENT_HUNGER and (it is None or it.kind != IntentionKind.EAT):
-        c.intention = Intention(
+    if c.food > 0 and c.hunger >= URGENT_HUNGER and it != IntentionKind.EAT:
+        intention = Intention(
             kind=IntentionKind.EAT,
             source=IntentionSource.ROUTINE,
             started_tick=tick,
             expires_tick=tick + 1,
         )
-        return
-    tired = is_night(sim.clock.minute_of_day) or n.energy < 60
-    if it is not None and tick < it.expires_tick:
-        resting_but_tired = it.kind == IntentionKind.REST and tired and c.location_id == c.home_id
+        return RoutineChange(intention)
+    tired = is_night(c.clock.minute_of_day) or c.energy < 60
+    if it is not None and tick < c.expires_tick:
+        resting_but_tired = it == IntentionKind.REST and tired and c.location_id == c.home_id
         if not resting_but_tired:
-            return
-    c.intention = Intention(
+            return None
+    intention = Intention(
         kind=IntentionKind.SLEEP if tired else IntentionKind.REST,
         location_id=c.home_id,
         source=IntentionSource.ROUTINE,
         started_tick=tick,
-        expires_tick=tick + (sim.clock.ticks_for_minutes(8 * 60) if tired else 4),
+        expires_tick=tick + (c.clock.ticks_for_minutes(8 * 60) if tired else 4),
     )
+    return RoutineChange(intention)

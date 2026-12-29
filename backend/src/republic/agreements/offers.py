@@ -26,8 +26,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
+from republic.agents.knowledge import believed_food_price, expected_wage, money_need
+from republic.agents.perception import visibly_starving
+from republic.agents.social import willingness
 from republic.agreements.keeping import (
-    believed_food_price,
     handover_window,
     is_immune,
     when_text,
@@ -88,17 +90,16 @@ def offers_for(
     sim: Simulation,
     c: Citizen,
     present: list[str],
-    food: dict[str, int],
-    money: dict[str, int],
+    food: int,
+    money: int,
     asked_by: dict[str, str],
     excluded: list[str],
     next_id: int,
 ) -> list[Offer]:
     """Offers `c` may propose now to someone present (not in `excluded`).
 
-    `food` and `money` are the conversation's running copies of what each
-    participant holds; `asked_by` maps requester -> the person they asked."""
-    from republic.agents.utility import money_need  # avoid an import cycle
+    Food and money are the speaker's running holdings in this conversation.
+    `asked_by` maps requester to the person they asked."""
 
     if not sim.cfg.agreements.enabled or not c.is_adult:
         return []
@@ -112,11 +113,7 @@ def offers_for(
     park = sim.first_location_id(LocationKind.PARK.value)
     hunger = c.needs.hunger
     # Only someone short of food tries to buy or borrow it.
-    urgency = (
-        max(0.0, (hunger - 40.0) / 60.0) + (0.5 if food[c.id] == 0 else 0.0)
-        if food[c.id] <= 1
-        else 0.0
-    )
+    urgency = max(0.0, (hunger - 40.0) / 60.0) + (0.5 if food == 0 else 0.0) if food <= 1 else 0.0
     mneed = money_need(sim, c)
     out: list[Offer] = []
 
@@ -163,7 +160,7 @@ def offers_for(
         name = o.first_name
         # Buying or borrowing food when hungry.
         spot = max(1, round(price * cfg.spot_price_factor))
-        if urgency > 0.0 and money[c.id] >= spot:
+        if urgency > 0.0 and money >= spot:
             add(
                 AgreementKind.TRADE,
                 o,
@@ -182,13 +179,13 @@ def offers_for(
             # repay (savings plus a day's wages, if they have a job).
             employer = sim.businesses.get(c.employer_id) if c.employer_id else None
             wages = (
-                employer.wage_per_tick
+                expected_wage(sim, c, employer.id)
                 * (employer.shift_end_minute - employer.shift_start_minute)
                 // sim.clock.tick_minutes
                 if employer is not None
                 else 0
             )
-            ability = min(1.0, (money[c.id] + wages) / owe)
+            ability = min(1.0, (money + wages) / owe)
             add(
                 AgreementKind.CREDIT,
                 o,
@@ -216,9 +213,7 @@ def offers_for(
                 * (1.0 - 0.7 * p.honesty * (1.0 - ability)),
             )
         # A promise instead of food the speaker cannot spare now.
-        if asked_by.get(oid) == c.id and food[c.id] < 1 and AgreementKind.PROMISE not in busy:
-            from republic.agents.conversation import willingness  # avoid an import cycle
-
+        if asked_by.get(oid) == c.id and food < 1 and AgreementKind.PROMISE not in busy:
             add(
                 AgreementKind.PROMISE,
                 o,
@@ -237,17 +232,16 @@ def offers_for(
                 f"{c.first_name} brings {name} one portion of food at the square {when}",
                 f"I can't spare any now, {name}, but I'll bring you a portion at the square "
                 f"{when}.",
-                1.5 * max(0.0, willingness(c, o)) + 0.6 * (1.0 - p.honesty) * p.agreeableness,
+                1.5 * max(0.0, willingness(c, oid)) + 0.6 * (1.0 - p.honesty) * p.agreeableness,
             )
         # Selling a service: paid now, food brought later.
         qty = cfg.service_food_quantity
         fee = max(1, round(price * cfg.service_price_factor * qty))
         if (
             mneed >= 0.3
-            and food[c.id] < qty  # they would have to go and get it
+            and food < qty  # they would have to go and get it
             and rel is not None
             and rel.familiarity > 0.0
-            and money[oid] >= fee
             and AgreementKind.SERVICE not in busy
         ):
             # Greedy, dishonest citizens are drawn to taking money up front, and
@@ -308,14 +302,11 @@ def _sigmoid(z: float) -> float:
     return 1.0 / (1.0 + math.exp(-z))
 
 
-def accept_probability(
-    sim: Simulation, r: Citizen, offer: Offer, food: dict[str, int], money: dict[str, int]
-) -> float:
+def accept_probability(sim: Simulation, r: Citizen, offer: Offer, food: int, money: int) -> float:
     """How likely the responder is to accept, from their own point of view:
     what they gain and give up (deferred gains discounted by their trust in
     the proposer), how they feel about the proposer, and kindness when the
     proposer is hungry."""
-    from republic.agents.utility import money_need  # avoid an import cycle
 
     p = r.personality
     rel = r.relationships.get(offer.proposer_id)
@@ -327,7 +318,7 @@ def accept_probability(
     price = believed_food_price(sim, r)
     h = r.needs.hunger / 100.0
     mneed = money_need(sim, r)
-    held = food[r.id]
+    held = food
     gain = 0.0
     cost = 0.0
     for t in offer.terms:
@@ -341,7 +332,7 @@ def accept_probability(
             gain += v
         elif t.from_id == r.id:
             if t.immediate:
-                have = money[r.id] if t.resource == CREDITS else held
+                have = money if t.resource == CREDITS else held
                 if have < t.quantity:
                     return 0.0  # they cannot hand it over
             if t.resource == CREDITS:
@@ -355,8 +346,11 @@ def accept_probability(
                 v *= 0.3 + 0.7 * p.honesty
             cost += v
     x = (gain - cost) / price
-    proposer = sim.citizens[offer.proposer_id]
     helps_hungry = offer.kind in (AgreementKind.TRADE, AgreementKind.CREDIT)
-    kindness = 0.5 * p.empathy if helps_hungry and proposer.needs.hunger >= 60 else 0.0
+    kindness = (
+        0.5 * p.empathy
+        if helps_hungry and visibly_starving(sim.citizens[offer.proposer_id])
+        else 0.0
+    )
     z = 2.5 * x + 0.4 * affinity + kindness - 0.2
     return max(0.02, min(0.98, _sigmoid(z)))

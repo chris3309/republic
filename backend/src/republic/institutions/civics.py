@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING
 
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import Activity, Citizen, IntentionKind
+from republic.agents.knowledge import money_need
 from republic.events.models import EventType
 from republic.institutions.models import (
     CastVote,
@@ -45,14 +46,13 @@ from republic.institutions.models import (
 )
 from republic.institutions.rules import REGISTRY, Factors, Outlook, Params, outlook
 from republic.memory.models import KnowledgeSource, MemoryKind
-from republic.memory.store import believe, remember
+from republic.memory.store import belief_int, believe, remember
 from republic.simulation.config import RulerMode
 from republic.simulation.rng import weighted_choice
 from republic.simulation.state import Notice
 from republic.world.grid import LocationKind
 
 if TYPE_CHECKING:
-    from republic.agents.utility import Scored
     from republic.simulation.engine import Simulation
 
 ACTIONS = (ActionKind.FOUND, ActionKind.JOIN, ActionKind.ATTEND)
@@ -87,7 +87,6 @@ def needed_signatures(sim: Simulation) -> int:
 
 def grievance(sim: Simulation, c: Citizen) -> float:
     """0..1: how hard life is for this citizen right now, by their own lights."""
-    from republic.agents.utility import money_need  # local: utility imports this module
 
     hunger = max(0.0, (c.needs.hunger - 40.0) / 60.0)
     jobless = 1.0 if c.employer_id is None and c.days_unemployed >= 1 else 0.0
@@ -161,7 +160,6 @@ def _expire_drives(sim: Simulation) -> None:
 
 def view_factors(sim: Simulation, c: Citizen) -> Factors:
     """The named reasons behind a citizen's daily view on having a council."""
-    from republic.agents.utility import money_need  # local: utility imports this module
 
     p = c.personality
     mneed = money_need(sim, c)
@@ -176,17 +174,19 @@ def view_factors(sim: Simulation, c: Citizen) -> Factors:
         "self_interest": -0.45 * p.greed * (1 - mneed),
     }
     inst = council(sim)
-    if inst is not None:
+    if inst is not None and (c.id in inst.member_ids or f"council:{inst.id}" in c.beliefs):
         view = outlook(sim, c, inst)
         record = 0.0
         for rule_type, value in view.believed_laws.items():
             rule = REGISTRY.get(rule_type)
-            law = inst.law_of(rule_type)
-            if rule is None or law is None:
+            if rule is None:
                 continue
-            params = dict(law.params)
-            params[rule.main_param] = value  # judge the law as they believe it to be
-            record += max(-1.0, min(1.0, sum(rule.appraise(sim, c, view, params).values())))
+            params = {rule.main_param: value}
+            if rule_type == "poor_relief":
+                # The public notice quotes the amount only. Estimate the cutoff
+                # with the same three-day reserve used when proposing relief.
+                params["threshold"] = 9 * view.food_price
+            record += max(-1.0, min(1.0, sum(rule.appraise(view, params).values())))
         if view.believed_laws:
             # Those the laws help approve of the council; anyone the laws touch,
             # for good or ill, wants a say in them.
@@ -198,7 +198,7 @@ def view_factors(sim: Simulation, c: Citizen) -> Factors:
             if r.label in ("friend", "family", "partner")
         ]
         if friends:
-            inside = sum(1 for fid in friends if fid in inst.member_ids)
+            inside = sum(1 for fid in friends if belief_int(c, f"member:{inst.id}:{fid}"))
             f["friends_inside"] = 0.3 * inside / len(friends)
         if c.id in inst.member_ids:
             f["member"] = 0.1
@@ -291,12 +291,30 @@ def observe(sim: Simulation, c: Citizen) -> None:
         return
     tick = sim.clock.tick
     obs = KnowledgeSource.OBSERVATION
+    if loc == sim.first_location_id("square"):
+        # Only a visit can correct stale news of a lapsed drive.
+        for key in list(c.beliefs):
+            if key.startswith("drive:") and not any(
+                key == f"drive:{d.id}" for d in sim.state.drives
+            ):
+                del c.beliefs[key]
     for drive in sim.state.drives:
         if drive.location_id == loc:
             believe(c, f"drive:{drive.id}", len(drive.signer_ids), obs, tick)
+            believe(c, f"organizer:{drive.id}", drive.organizer_id, obs, tick)
     for inst in sim.state.institutions:
         if inst.location_id == loc:
             believe(c, f"council:{inst.id}", len(inst.member_ids), obs, tick)
+            # Recognize acquaintances on the public membership list at the square.
+            for friend in c.relationships.values():
+                if friend.label in ("friend", "family", "partner"):
+                    believe(
+                        c,
+                        f"member:{inst.id}:{friend.target_id}",
+                        friend.target_id in inst.member_ids,
+                        obs,
+                        tick,
+                    )
 
 
 def describe_belief(key: str, value: object) -> str | None:
@@ -311,108 +329,6 @@ def describe_belief(key: str, value: object) -> str | None:
             return None
         return "that " + rule.belief_text(value)
     return None
-
-
-# -- Tier 2 candidates -------------------------------------------------------------------------
-
-
-def civic_candidates(sim: Simulation, c: Citizen, night: bool) -> list[Scored]:
-    """Civic intentions available to an adult right now (agents/utility.py adds them)."""
-    from republic.agents.utility import Scored  # local: utility imports this module
-
-    cfg = sim.cfg.institutions
-    view = c.civic
-    if view is None or night or not c.is_adult:
-        return []
-    p = c.personality
-    minute = sim.clock.minute_of_day
-    out: list[Scored] = []
-    inst = council(sim)
-    drive = active_drive(sim)
-    square = sim.first_location(LocationKind.SQUARE)
-    daytime = 8 * 60 <= minute < 19 * 60
-    prob = view.probability
-
-    if inst is None and cfg.founding_allowed and view.supports and daytime:
-        if drive is None:
-            if sim.clock.day - view.organised_day >= cfg.organise_cooldown_days:
-                out.append(
-                    Scored(
-                        kind=IntentionKind.FOUND_INSTITUTION,
-                        location_id=square.id,
-                        institution_id=InstitutionKind.COUNCIL.value,
-                        factors={
-                            "conviction": 1.2 * (prob - 0.5),
-                            "initiative": 0.4 * (p.ambition + p.status_desire + p.extraversion) / 3,
-                            "effort": -0.55,
-                        },
-                        duration_ticks=sim.clock.ticks_for_minutes(120),
-                    )
-                )
-        elif c.id not in drive.signer_ids and f"drive:{drive.id}" in c.beliefs:
-            rel = c.relationships.get(drive.organizer_id)
-            out.append(
-                Scored(
-                    kind=IntentionKind.JOIN_INSTITUTION,
-                    location_id=drive.location_id,
-                    institution_id=drive.id,
-                    factors={
-                        "conviction": 1.0 * (prob - 0.4),
-                        "organizer": 0.35 * (rel.affinity if rel else 0.0),
-                        "effort": -0.35,
-                    },
-                    duration_ticks=sim.clock.ticks_for_minutes(120),
-                )
-            )
-
-    if inst is None:
-        return out
-    member = c.id in inst.member_ids
-    majority = inst.procedure == Procedure.MAJORITY
-    if majority and not member and view.supports and daytime and f"council:{inst.id}" in c.beliefs:
-        out.append(
-            Scored(
-                kind=IntentionKind.JOIN_INSTITUTION,
-                location_id=inst.location_id,
-                institution_id=inst.id,
-                factors={
-                    "conviction": 0.9 * (prob - 0.45),
-                    "friends_inside": view.factors.get("friends_inside", 0.0),
-                    "effort": -0.4,
-                },
-                duration_ticks=sim.clock.ticks_for_minutes(120),
-            )
-        )
-    start = cfg.meeting_minute - cfg.meeting_call_minutes
-    if (
-        majority
-        and member
-        and inst.last_meeting_day != sim.clock.day
-        and start <= minute < cfg.meeting_minute
-    ):
-        h = c.needs.hunger / 100
-        e = c.needs.energy / 100
-        election_due = inst.leader_id is None or sim.clock.day >= inst.next_election_day
-        out.append(
-            Scored(
-                kind=IntentionKind.ATTEND_MEETING,
-                location_id=inst.location_id,
-                institution_id=inst.id,
-                factors={
-                    "duty": 0.25 + 0.35 * p.conscientiousness,
-                    "grievance": 0.4 * grievance(sim, c),
-                    "stake": 0.6 * view.factors.get("stake", 0.0),
-                    "status": 0.25 * p.status_desire,
-                    "leader": 0.35 if c.id == inst.leader_id else 0.0,
-                    "election": 0.2 * p.ambition if election_due else 0.0,
-                    "fatigue": -0.6 * (1 - e) ** 2,
-                    "hunger": -0.7 * h**2,
-                    "effort": -0.25,
-                },
-                duration_ticks=max(1, (cfg.meeting_minute - minute) // sim.clock.tick_minutes + 1),
-            )
-        )
-    return out
 
 
 # -- validation and application ------------------------------------------------------------------
@@ -472,8 +388,10 @@ def apply_actions(sim: Simulation, by_kind: dict[ActionKind, list[Action]]) -> N
             _done(sim, c, "found", "too late")
         elif drive is None:
             _start_drive(sim, c)
+        elif c.id in drive.signer_ids:
+            _done(sim, c, "found", "already signed")
         else:
-            _sign(sim, drive, c)  # someone else started one this very tick
+            _sign(sim, drive, c)  # learned of another drive on arrival
     for a in by_kind.get(ActionKind.JOIN, []):
         c = sim.citizens[a.citizen_id]
         target = _target(sim, a.institution_id)
@@ -539,6 +457,7 @@ def _start_drive(sim: Simulation, c: Citizen) -> None:
         capacity=sim.cfg.memory.capacity,
     )
     believe(c, f"drive:{drive.id}", 1, KnowledgeSource.EXPERIENCE, tick)
+    believe(c, "signed_drive", drive.id, KnowledgeSource.EXPERIENCE, tick)
     _done(sim, c, "found", "drive started")
     post_notices(sim)
     _check_drive(sim, drive)
@@ -558,6 +477,7 @@ def _sign(sim: Simulation, drive: FoundingDrive, c: Citizen) -> None:
     believe(
         c, f"drive:{drive.id}", len(drive.signer_ids), KnowledgeSource.EXPERIENCE, sim.clock.tick
     )
+    believe(c, "signed_drive", drive.id, KnowledgeSource.EXPERIENCE, sim.clock.tick)
     _done(sim, c, "join", "signed")
     _check_drive(sim, drive)
     post_notices(sim)
@@ -837,6 +757,12 @@ def _learn_council(sim: Simulation, inst: Institution, c: Citizen) -> None:
     tick = sim.clock.tick
     obs = KnowledgeSource.OBSERVATION
     believe(c, f"council:{inst.id}", len(inst.member_ids), obs, tick)
+    believe(c, f"treasury:{inst.id}", inst.balance, obs, tick)
+    believe(c, "population", len(sim.alive), obs, tick)
+    # The agenda includes the current laws. It corrects stale beliefs about repeals.
+    for key in list(c.beliefs):
+        if key.startswith(f"law:{inst.id}:") and inst.law_of(key.rsplit(":", 1)[-1]) is None:
+            believe(c, key, 0, obs, tick)
     for law in inst.laws:
         main = REGISTRY[law.rule_type].main_param
         believe(c, f"law:{inst.id}:{law.rule_type}", law.params[main], obs, tick)
@@ -949,7 +875,9 @@ class Option:
         self.action = action  # "law" (enact or change) | "repeal"
         self.rule_type = rule_type
         self.params = params
-        self.replaces = replaces
+        # Capture the public terms. Enforcement resolves the live law by id.
+        self.replaces = dict(replaces.params) if replaces else None
+        self.replaces_id = replaces.id if replaces else None
 
     @property
     def key(self) -> str:
@@ -965,7 +893,7 @@ class Option:
         return f"Introduce a {rule.title(self.params).lower()}"
 
 
-def options_for(sim: Simulation, inst: Institution, c: Citizen, view: Outlook) -> list[Option]:
+def options_for(sim: Simulation, inst: Institution, view: Outlook) -> list[Option]:
     out: list[Option] = []
     for rule_type in sim.cfg.institutions.rule_types:
         rule = REGISTRY.get(rule_type)
@@ -978,24 +906,24 @@ def options_for(sim: Simulation, inst: Institution, c: Citizen, view: Outlook) -
             if age < sim.cfg.institutions.revisit_days * sim.clock.ticks_per_day:
                 continue
             out.append(Option("repeal", rule_type, dict(current.params), current))
-        for params in rule.options(sim, c, view):
+        for params in rule.options(view):
             if current is not None and params == current.params:
                 continue
             out.append(Option("law", rule_type, params, current))
     return out
 
 
-def support(sim: Simulation, c: Citizen, view: Outlook, option: Option) -> tuple[float, Factors]:
-    """How much `c` wants this option to pass, with the reasons."""
+def support(view: Outlook, option: Option) -> tuple[float, Factors]:
+    """How much the citizen wants this option to pass, with the reasons."""
     rule = REGISTRY[option.rule_type]
     factors: Factors = {}
     if option.action == "repeal":
-        for k, v in rule.appraise(sim, c, view, option.params).items():
+        for k, v in rule.appraise(view, option.params).items():
             factors[k] = -v
     else:
-        factors = dict(rule.appraise(sim, c, view, option.params))
+        factors = dict(rule.appraise(view, option.params))
         if option.replaces is not None:
-            for k, v in rule.appraise(sim, c, view, option.replaces.params).items():
+            for k, v in rule.appraise(view, option.replaces).items():
                 factors[k] = factors.get(k, 0.0) - v
     return sum(factors.values()), factors
 
@@ -1017,10 +945,10 @@ def _best_option(
 ) -> tuple[Option, float, Factors] | None:
     view = outlook(sim, c, inst)
     best: tuple[Option, float, Factors] | None = None
-    for opt in options_for(sim, inst, c, view):
+    for opt in options_for(sim, inst, view):
         if _recently_rejected(sim, inst, opt.key):
             continue
-        s, f = support(sim, c, view, opt)
+        s, f = support(view, opt)
         if best is None or s > best[1]:
             best = (opt, s, f)
     return best
@@ -1053,7 +981,7 @@ def _agenda_item(sim: Simulation, inst: Institution, present: list[Citizen]) -> 
             _cast(voter, sim.clock.tick, title, "yes", own, own_factors)
             continue
         view = outlook(sim, voter, inst)
-        s, factors = support(sim, voter, view, option)
+        s, factors = support(view, option)
         rel = voter.relationships.get(proposer.id)
         if rel is not None:
             factors["proposer"] = 0.2 * rel.affinity
@@ -1090,11 +1018,11 @@ def _decree_session(sim: Simulation, inst: Institution) -> None:
     own_view = outlook(sim, ruler, inst)
     for _ in range(sim.cfg.institutions.proposals_per_meeting):
         best: tuple[Option, float, Factors] | None = None
-        for opt in options_for(sim, inst, ruler, own_view):
+        for opt in options_for(sim, inst, own_view):
             if _recently_rejected(sim, inst, opt.key):
                 continue
-            own, _f = support(sim, ruler, own_view, opt)
-            heard = [support(sim, c, views[c.id], opt)[0] for c in people]
+            own, _f = support(own_view, opt)
+            heard = [support(views[c.id], opt)[0] for c in people]
             public = sum(heard) / len(heard) if heard else 0.0
             factors = {
                 "own_view": (1 - benevolence) * own,
@@ -1161,8 +1089,8 @@ def _decide(
         )
         inst.record(tick, f"Rejected: {title} ({how})")
     elif option.action == "repeal":
-        law = option.replaces
-        if law is not None and law in inst.laws:
+        law = inst.law_of(option.rule_type)
+        if law is not None and law.id == option.replaces_id:
             _retire(sim, inst, law)
         sim.civic_stats.laws_repealed += 1
         sim.emit(
@@ -1181,8 +1109,9 @@ def _decide(
         )
         inst.record(tick, f"Repealed: {REGISTRY[option.rule_type].label} ({how})")
     else:
-        if option.replaces is not None and option.replaces in inst.laws:
-            _retire(sim, inst, option.replaces)
+        current = inst.law_of(option.rule_type)
+        if current is not None and current.id == option.replaces_id:
+            _retire(sim, inst, current)
         law = Law(
             id=f"{inst.id}-law-{inst.next_law_seq}",
             rule_type=option.rule_type,
