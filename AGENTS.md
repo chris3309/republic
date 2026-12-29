@@ -7,6 +7,9 @@ These conventions apply to humans and coding agents working in this repo.
 - The simulation engine is the single authority over world state. Nothing
   outside `backend/src/republic/simulation/engine.py` and the ledger mutates
   citizens, businesses or inventories during a run.
+- The one exception is an experiment's intervention
+  (`experiments/interventions.py`): it runs between ticks, moves money only
+  through the ledger and records an `intervention` event.
 - Never script outcomes (revolutions, friendships, collapses). Add mechanics
   and let outcomes emerge. If a behaviour needs a new rule, write the rule
   down in `docs/SIMULATION_RULES.md` in the same change.

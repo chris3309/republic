@@ -109,6 +109,8 @@ class EventType(StrEnum):
     PLAN_MADE = "plan_made"
     PLAN_ENDED = "plan_ended"
     REFLECTED = "reflected"
+    # A change made by an experiment mid-run (experiments/interventions.py).
+    INTERVENTION = "intervention"
 
 
 class Event(BaseModel):

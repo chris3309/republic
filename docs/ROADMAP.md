@@ -133,6 +133,17 @@
 - [ ] Learning from others: advice passed on in conversation, and children learning from their parents
 - [ ] Reflections worded, or drawn, by a model (Tier 3) within the same budgets
 
+## Milestone 10: Experiments
+
+- [x] Experiment specs: a baseline and variant arms, seeds, days, config overrides and starting government
+- [x] Mid-run interventions at a given day: config values (or factors), natural resources, redistribution through the ledger, personality nudges, languages, the Ring of Gyges, rent cap, evictions; recorded as `intervention` events
+- [x] Parallel batch runner (process pool), always on the mock provider unless real models are allowed explicitly
+- [x] Branching: arms continue a shared history from `branch_day`, or start from a saved snapshot, optionally reseeded
+- [x] Paired comparison reports (means, spreads, differences from the baseline with standard errors, trajectories, divergence day, followed citizens, rankings); CSV and JSON export
+- [x] Presets: Garden of Eden, Tower of Babel (with languages in conversations), Ring of Gyges, Veil of Ignorance, State of Nature, Automation, Philosopher King, Great Reset, Free Will
+- [ ] Experiments from the UI: start a batch, watch progress, read the report and open any run in the town view
+- [ ] Parquet export; proper statistical tests
+
 ## Next
 
 1. **More goods and needs**: safety, autonomy and self-esteem needs, so that
@@ -142,9 +153,8 @@
 3. **Banking and loans**; public budgets beyond the council's treasury.
 4. **More institutions**: parties, unions, charities and courts as
    `Institution` kinds with their own decision procedures (see Milestone 3).
-5. **Experiments**: a config-diff runner for batches of seeds, comparison
-   reports, dataset export (Parquet), interventions mid-run (shocks, new
-   rules), and branching from the UI.
+5. **Experiments in the UI**: start batches, read reports and branch from
+   the town view (the runner itself is Milestone 10).
 6. **Semantic memory**: embeddings in pgvector once LLM dialogue produces
    free-text memories worth searching.
 7. **Scale**: profile and vectorise the hot paths (needs, perception) for
