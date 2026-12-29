@@ -189,6 +189,7 @@ uv run republic run --citizens 50 --days 7 --out runs/demo   # also writes event
 uv run republic replay runs/demo/snapshot.json --days 2      # continue from a snapshot
 uv run republic benchmark                                    # 100 citizens, 30 days
 uv run republic benchmark --no-housing                       # the same without the housing market
+uv run republic benchmark-views                              # how fast tabs open while a slow model runs
 uv run republic run --citizens 40 --days 20 --government philosopher_king
 ```
 
