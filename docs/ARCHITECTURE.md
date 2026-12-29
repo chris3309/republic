@@ -342,9 +342,15 @@ subscribers.
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.
 
-On startup the server resumes simulations from their latest snapshot, or
-creates a default 20-citizen town if there are none, so the app is watchable
-with no configuration.
+- `GET /api/new-town`: what the start page suggests for a new town (the
+  server's DEFAULT_* settings), the population limits, the minutes in a tick,
+  and the model a new town would use, with the reason it can't be set up if
+  it can't.
+
+On startup the server resumes simulations from their latest snapshot. With
+none, it waits for the app's start page (`/` in the frontend) to found a town;
+`CREATE_FIRST_TOWN=true` makes it create a 20-citizen town itself, as for a
+server used without the app. Each town is shown at `/town/{id}`.
 
 **Views while a tick runs.** With a real model a tick can take as long as the
 model does. The world must not be read halfway through a tick, so with any

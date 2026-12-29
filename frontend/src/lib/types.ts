@@ -26,6 +26,25 @@ export interface SimulationSummary {
   held_back: boolean;
 }
 
+/** Mirrors `NewTownDefaults`: what the start page suggests for a new town. */
+export interface NewTownDefaults {
+  population: number;
+  min_population: number;
+  max_population: number;
+  speed: number;
+  /** Simulated minutes in one tick. */
+  tick_minutes: number;
+  model_share: number;
+  minds_wait: boolean;
+  /** The provider and model a new town would use, e.g. "mock" or "ollama:llama3.2:3b". */
+  cognition_provider: string;
+  /** Why that provider cannot be set up on the server, if it can't. */
+  cognition_problem: string | null;
+}
+
+/** Starting conditions for government (`government_preset` in the API). */
+export type Government = "free" | "forbidden" | "off" | "philosopher_king" | "ruler";
+
 export type LocationKind =
   | "house"
   | "grocery"

@@ -164,6 +164,7 @@
 - [x] Compact prompts, a situation cache, budgets per kind and `republic estimate-minds` for slow local models
 - [x] Minds compared in the Society tab, plan and decisions in the inspector, and the "Minds" experiment
 - [x] A form for new towns, with the share of model minds, and a menu to switch between towns
+- [x] A start page that explains a new town's settings (citizens, seed, government, model minds, speed) before it starts
 - [ ] A run with a real model, and prompts tuned on what it does
 
 ## Next
@@ -206,7 +207,8 @@
   always happen at the square at 18:00; there is no lending at interest and
   no way to renegotiate a deadline.
 - The UI can create towns and switch between them, but not delete one, and it sets
-  only the main options; the rest is API-only (`POST /api/simulations`).
+  only the main options (on the start page); the rest is API-only
+  (`POST /api/simulations`).
 - A slow model (more than a few seconds a line) does not speak for model minds
   unless the town waits for every answer.
 - Docker images are defined but were not built in the development

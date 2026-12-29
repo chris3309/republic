@@ -9,7 +9,8 @@ import type { SimulationSummary } from "@/lib/types";
 import type { Towns } from "@/lib/useTowns";
 import { simTime } from "@/lib/utils";
 
-const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32];
+/** Ticks per real second that the speed buttons offer (the start page too). */
+export const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32];
 
 export function TopBar({
   summary,

@@ -105,6 +105,7 @@ def run_view_benchmark(
     with tempfile.TemporaryDirectory() as folder:
         app = create_app(
             Settings(
+                create_first_town=True,
                 database_url=f"sqlite:///{Path(folder) / 'views.db'}",
                 default_population=citizens,
                 default_speed=SPEED,

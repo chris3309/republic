@@ -29,6 +29,9 @@ services:
     stop_grace_period: 90s
     environment:
       DATABASE_URL: postgresql+psycopg://republic:republic@db:5432/republic
+      # Off: the app's start page sets up the first town. On: the server
+      # creates and runs one by itself when the database has none.
+      CREATE_FIRST_TOWN: ${CREATE_FIRST_TOWN:-false}
       DEFAULT_POPULATION: ${DEFAULT_POPULATION:-20}
       DEFAULT_SPEED: ${DEFAULT_SPEED:-2}
       DEFAULT_MODEL_SHARE: ${DEFAULT_MODEL_SHARE:-0}

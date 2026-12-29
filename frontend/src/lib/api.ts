@@ -1,5 +1,7 @@
 import type {
+  Government,
   Metrics,
+  NewTownDefaults,
   SimEvent,
   SimulationSummary,
   SnapshotInfo,
@@ -45,6 +47,9 @@ export interface NewTown {
   model_share: number;
   /** Whether every tick waits for all of the model's answers. */
   minds_wait: boolean;
+  government?: Government;
+  /** Whether it runs as soon as it exists (otherwise it waits, paused). */
+  start?: boolean;
 }
 
 export interface EventFilters {
@@ -66,6 +71,7 @@ export function eventQuery(filters: EventFilters): string {
 }
 
 export const api = {
+  newTownDefaults: () => request<NewTownDefaults>("/api/new-town"),
   simulations: () => request<SimulationSummary[]>("/api/simulations"),
   world: (id: string) => request<WorldView>(`/api/simulations/${id}/world`),
   /** What a panel shows, by its path below the simulation. Use it through `viewCache.ts`. */

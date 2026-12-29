@@ -36,9 +36,11 @@ validated predictions of human behaviour.
 docker compose up --build
 ```
 
-Then open http://localhost:3000. The backend creates a 20-citizen town on
-first start and runs it. Data lives in PostgreSQL (the image includes pgvector
-for later).
+Then open http://localhost:3000. The start page explains the main settings
+(citizens, seed, government, model minds, speed) and founds the town when you
+press **Found the town**; towns you already have are listed beside it. Set
+`CREATE_FIRST_TOWN=true` to have the server create and run a 20-citizen town by
+itself instead. Data lives in PostgreSQL (the image includes pgvector for later).
 
 ## Local setup on Linux (no Docker)
 
@@ -94,12 +96,12 @@ it with `OLLAMA_HOST=0.0.0.0` (on a systemd install:
 
 Give some citizens a **model mind** and the model makes their bigger decisions
 (children, partners, homes, businesses, promises, votes, goals), plans their
-mornings and speaks for them. Everyone else goes by the rules. Click the town's
-name in the top bar, then **New town**, and set the share of model minds. Or use
-the settings below.
+mornings and speaks for them. Everyone else goes by the rules. Set the share of
+model minds on the start page (click the town's name in the top bar, then
+**New town**, to get back to it). Or use the settings below.
 
 ```bash
-echo "DEFAULT_MODEL_SHARE=0.15" >> .env       # for the first town of an empty database
+echo "DEFAULT_MODEL_SHARE=0.15" >> .env       # what the start page suggests for new towns
 uv run republic estimate-minds --citizens 20 --model-share 0.15 --seconds-per-call 20
 uv run republic run --days 3 --model-share 0.15
 ```
