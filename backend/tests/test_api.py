@@ -50,7 +50,12 @@ def clean_database() -> Iterator[None]:
 
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
-    settings = Settings(database_url=_url(tmp_path), default_population=12, default_speed=0.5)
+    settings = Settings(
+        create_first_town=True,
+        database_url=_url(tmp_path),
+        default_population=12,
+        default_speed=0.5,
+    )
     with TestClient(create_app(settings)) as c:
         yield c
 
@@ -207,7 +212,12 @@ def test_websocket_streams_ticks(client: TestClient) -> None:
 
 
 def test_resume_after_restart(tmp_path: Path) -> None:
-    settings = Settings(database_url=_url(tmp_path), default_population=10, default_speed=0.5)
+    settings = Settings(
+        create_first_town=True,
+        database_url=_url(tmp_path),
+        default_population=10,
+        default_speed=0.5,
+    )
     with TestClient(create_app(settings)) as c:
         sim_id = _default_id(c)
         c.post(f"/api/simulations/{sim_id}/control", json={"action": "pause"})
@@ -254,7 +264,12 @@ def test_civics_endpoint_and_government_presets(client: TestClient) -> None:
 
 
 def test_server_answers_while_a_tick_waits_on_a_model(tmp_path: Path) -> None:
-    settings = Settings(database_url=_url(tmp_path), default_population=10, default_speed=0.5)
+    settings = Settings(
+        create_first_town=True,
+        database_url=_url(tmp_path),
+        default_population=10,
+        default_speed=0.5,
+    )
     with TestClient(create_app(settings)) as c:
         sim_id = _default_id(c)
         c.post(f"/api/simulations/{sim_id}/control", json={"action": "pause"})
@@ -334,7 +349,9 @@ def test_same_seed_creates_independent_runs(client: TestClient) -> None:
 def test_restore_preserves_genesis_and_paused_cursor(tmp_path: Path) -> None:
     from republic.persistence.models import TransactionRow
 
-    app = create_app(Settings(database_url=_url(tmp_path), default_population=10))
+    app = create_app(
+        Settings(create_first_town=True, database_url=_url(tmp_path), default_population=10)
+    )
     with TestClient(app) as client:
         sim_id = _default_id(client)
         path = f"/api/simulations/{sim_id}"
@@ -446,6 +463,7 @@ def test_a_town_with_model_minds(client: TestClient) -> None:
 
 def test_the_first_town_gets_the_minds_of_the_settings(tmp_path: Path) -> None:
     settings = Settings(
+        create_first_town=True,
         database_url=_url(tmp_path),
         default_population=10,
         default_speed=0.5,
@@ -456,3 +474,52 @@ def test_the_first_town_gets_the_minds_of_the_settings(tmp_path: Path) -> None:
         view = c.get(f"/api/simulations/{_default_id(c)}/minds").json()
         assert view["waits"]
         assert {g["mind"]: g["people"] for g in view["groups"]} == {"rules": 8, "model": 2}
+
+
+def test_an_empty_database_waits_for_the_start_page(tmp_path: Path) -> None:
+    settings = Settings(
+        database_url=_url(tmp_path),
+        default_population=9,
+        default_speed=0.5,
+        default_model_share=0.25,
+    )
+    with TestClient(create_app(settings)) as c:
+        assert c.get("/api/simulations").json() == []
+        defaults = c.get("/api/new-town").json()
+        assert defaults["population"] == 9
+        assert defaults["speed"] == 0.5
+        assert defaults["tick_minutes"] == 15
+        assert defaults["model_share"] == 0.25
+        assert defaults["minds_wait"] is False
+        assert (defaults["min_population"], defaults["max_population"]) == (2, 500)
+        assert defaults["cognition_provider"] == "mock"
+        assert defaults["cognition_problem"] is None
+        made = c.post(
+            "/api/simulations",
+            json={"name": "Eden", "seed": 7, "population": 6, "start": False, "government": "off"},
+        )
+        assert made.status_code == 201
+        town = made.json()
+        assert (town["name"], town["seed"], town["population"], town["running"]) == (
+            "Eden",
+            7,
+            6,
+            False,
+        )
+        assert [t["id"] for t in c.get("/api/simulations").json()] == [town["id"]]
+
+
+def test_the_start_page_hears_when_the_model_cannot_be_set_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COGNITION_PROVIDER", "openai")
+    monkeypatch.setenv("COGNITION_MODEL", "gpt-4o-mini")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    with TestClient(create_app(Settings(database_url=_url(tmp_path)))) as c:
+        defaults = c.get("/api/new-town").json()
+        assert defaults["cognition_provider"] == "openai:gpt-4o-mini"
+        assert "OPENAI_API_KEY" in defaults["cognition_problem"]
+        refused = c.post("/api/simulations", json={"population": 4})
+        assert refused.status_code == 400
+        assert "OPENAI_API_KEY" in refused.json()["detail"]

@@ -28,7 +28,10 @@ VIEWS = ["civics", "relationships", "families", "agreements"]
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
     settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'test.db'}", default_population=12, default_speed=0.5
+        create_first_town=True,
+        database_url=f"sqlite:///{tmp_path / 'test.db'}",
+        default_population=12,
+        default_speed=0.5,
     )
     with TestClient(create_app(settings)) as c:
         yield c

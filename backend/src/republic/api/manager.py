@@ -23,6 +23,7 @@ from time import monotonic
 
 from republic.api.finished_views import FinishedView, FinishedViews
 from republic.api.schemas import (
+    NewTownDefaults,
     PerformanceReport,
     SimulationSummary,
     StatusMessage,
@@ -37,12 +38,17 @@ from republic.api.views import (
     summary,
     world_view,
 )
-from republic.cognition.factory import ProviderConfigError, ProviderSettings
+from republic.cognition.factory import (
+    ProviderConfigError,
+    ProviderSettings,
+    provider_label,
+    setup_problem,
+)
 from republic.cognition.service import CognitionRecord
 from republic.economy.ledger import Transaction
 from republic.events.models import Event
 from republic.persistence.repository import Repository
-from republic.simulation.config import MindsConfig, SimulationConfig
+from republic.simulation.config import CognitionConfig, MindsConfig, SimulationConfig
 from republic.simulation.engine import Simulation, TickResult
 from republic.simulation.runner import SimulationController
 
@@ -300,8 +306,12 @@ class SimulationManager:
         default_speed: float = 2.0,
         provider_settings: ProviderSettings | None = None,
         default_minds: MindsConfig | None = None,
+        create_first_town: bool = False,
     ):
         self.repo = repo
+        # Off, a database with no towns stays empty until someone sets one up
+        # (the app's start page); on, the server creates and runs one itself.
+        self.create_first_town = create_first_town
         self.default_minds = default_minds or MindsConfig()
         # New simulations use the Tier 3 provider chosen in the environment;
         # resumed ones keep the provider saved in their snapshot.
@@ -339,7 +349,7 @@ class SimulationManager:
             self.sims[row.id] = managed
             managed.start()
             log.info("resumed %s at tick %s", row.id, sim.clock.tick)
-        if not self.sims:
+        if not self.sims and self.create_first_town:
             try:
                 self.create(self._first_town(), self.default_speed)
             except ProviderConfigError as exc:
@@ -347,6 +357,20 @@ class SimulationManager:
                 log.error("%s; starting the first town with the mock provider", exc)
                 self.provider_settings = ProviderSettings(cognition_provider="mock")
                 self.create(self._first_town(), self.default_speed)
+
+    def new_town_defaults(self) -> NewTownDefaults:
+        """What a new town gets unless asked otherwise, and the model it would use."""
+        cognition = CognitionConfig()
+        self.provider_settings.apply_defaults(cognition)
+        return NewTownDefaults(
+            population=self.default_population,
+            speed=self.default_speed,
+            tick_minutes=SimulationConfig().tick_minutes,
+            model_share=self.default_minds.model_share,
+            minds_wait=self.default_minds.wait,
+            cognition_provider=provider_label(cognition),
+            cognition_problem=setup_problem(cognition, self.provider_settings),
+        )
 
     def _first_town(self) -> SimulationConfig:
         minds = self.default_minds.model_copy(deep=True)

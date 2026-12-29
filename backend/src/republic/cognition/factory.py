@@ -116,17 +116,36 @@ def default_model(provider: str) -> str | None:
     return {"openai": DEFAULT_OPENAI_MODEL, "ollama": DEFAULT_OLLAMA_MODEL}.get(provider)
 
 
+def provider_label(cfg: CognitionConfig) -> str:
+    """The name a provider made from `cfg` goes by, e.g. "mock" or "ollama:llama3.2:3b"."""
+    if cfg.provider == "mock":
+        return "mock"
+    return f"{cfg.provider}:{cfg.model or default_model(cfg.provider) or ''}"
+
+
+def setup_problem(cfg: CognitionConfig, env: ProviderSettings) -> str | None:
+    """Why a provider for `cfg` cannot be made on this machine, or None if it can.
+
+    Only what can be told without calling the model (a missing API key, an
+    unknown provider); whether the model answers shows once it is asked.
+    """
+    if cfg.provider not in PROVIDERS:
+        return f"unknown cognition provider {cfg.provider!r} (choose from {', '.join(PROVIDERS)})"
+    using_openai = env.openai_base_url.rstrip("/") == DEFAULT_OPENAI_BASE_URL
+    if cfg.provider == "openai" and using_openai and not env.openai_api_key:
+        return "provider 'openai' needs OPENAI_API_KEY (set it in the environment or .env)"
+    return None
+
+
 def make_provider(cfg: CognitionConfig, env: ProviderSettings | None = None) -> CognitionProvider:
     if cfg.provider == "mock":
         return MockCognitionProvider()
     env = env or ProviderSettings()
     model = cfg.model or default_model(cfg.provider) or ""
     if cfg.provider == "openai":
-        using_openai = env.openai_base_url.rstrip("/") == DEFAULT_OPENAI_BASE_URL
-        if using_openai and not env.openai_api_key:
-            raise ProviderConfigError(
-                "provider 'openai' needs OPENAI_API_KEY (set it in the environment or .env)"
-            )
+        problem = setup_problem(cfg, env)
+        if problem:
+            raise ProviderConfigError(problem)
         base = KNOWN_PRICES.get(model, OpenAIPrices())
         prices = OpenAIPrices(
             input_per_mtok=(

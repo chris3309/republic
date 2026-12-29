@@ -1,7 +1,10 @@
 """FastAPI application: REST endpoints and the live WebSocket feed.
 
 Start with `uv run republic serve` (or `uvicorn republic.api.app:create_app
---factory`). On first start the server creates a 20-citizen town and runs it.
+--factory`). With no towns in the database the server waits for the app's
+start page to set one up (`POST /api/simulations`, defaults from
+`GET /api/new-town`); with CREATE_FIRST_TOWN=true it creates a 20-citizen town
+itself and runs it.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from republic.api.schemas import (
     CreateSimulation,
     FamilyOverview,
     MindsView,
+    NewTownDefaults,
     PerformanceReport,
     RelationshipGraph,
     RestoreRequest,
@@ -102,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         default_minds=MindsConfig(
             model_share=settings.default_model_share, wait=settings.default_minds_wait
         ),
+        create_first_town=settings.create_first_town,
     )
 
     @asynccontextmanager
@@ -144,6 +149,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/simulations")
     async def list_simulations() -> list[SimulationSummary]:
         return [m.summary() for m in manager.sims.values()]
+
+    @app.get("/api/new-town")
+    async def new_town_defaults() -> NewTownDefaults:
+        """What the start page suggests for a new town, and the model it would use."""
+        return manager.new_town_defaults()
 
     @app.post("/api/simulations", status_code=201)
     async def create_simulation(body: CreateSimulation) -> SimulationSummary:

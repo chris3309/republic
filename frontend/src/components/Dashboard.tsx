@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { CitizenPanel } from "@/components/panels/CitizenPanel";
 import { EconomyPanel } from "@/components/panels/EconomyPanel";
@@ -17,17 +18,20 @@ import { type Towns, useTowns } from "@/lib/useTowns";
 
 type Tab = "inspect" | "events" | "economy" | "society" | "families" | "government" | "performance";
 
-export function Dashboard() {
-  const towns = useTowns();
-  if (!towns.simId) {
+export function Dashboard({ simId }: { simId: string }) {
+  const towns = useTowns(simId);
+  if (towns.loaded && !towns.towns.some((t) => t.id === simId)) {
     return (
-      <div className="flex h-screen items-center justify-center text-sm text-stone-500">
-        {towns.error ?? "Connecting to the simulation..."}
+      <div className="flex h-screen flex-col items-center justify-center gap-3 text-sm text-stone-400">
+        <p>This town is not on the server any more.</p>
+        <Link href="/" className="text-amber-200 underline underline-offset-2 hover:text-amber-100">
+          Go to the start page
+        </Link>
       </div>
     );
   }
   // The key makes another town start from scratch: no tab, selection or map of the last one.
-  return <Town key={towns.simId} simId={towns.simId} towns={towns} />;
+  return <Town key={simId} simId={simId} towns={towns} />;
 }
 
 function Town({ simId, towns }: { simId: string; towns: Towns }) {

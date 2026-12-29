@@ -60,10 +60,15 @@ class SimulationSummary(BaseModel):
     held_back: bool = False
 
 
+# How many founders a new town may have.
+MIN_POPULATION = 2
+MAX_POPULATION = 500
+
+
 class CreateSimulation(BaseModel):
     name: str = "Republic"
     seed: int = 42
-    population: int = Field(default=20, ge=2, le=500)
+    population: int = Field(default=20, ge=MIN_POPULATION, le=MAX_POPULATION)
     start: bool = True
     speed: float = Field(default=2.0, gt=0, le=64)
     # Starting conditions for government (see simulation/config.py, government_preset).
@@ -72,6 +77,23 @@ class CreateSimulation(BaseModel):
     model_share: float = Field(default=0.0, ge=0.0, le=1.0)
     # Whether ticks wait for the model's answers.
     minds_wait: bool = False
+
+
+class NewTownDefaults(BaseModel):
+    """What the start page suggests for a new town (server settings), and its limits."""
+
+    population: int
+    min_population: int = MIN_POPULATION
+    max_population: int = MAX_POPULATION
+    speed: float
+    # Simulated minutes in one tick.
+    tick_minutes: int
+    model_share: float
+    minds_wait: bool
+    # The Tier 3 provider and model a new town would use, e.g. "mock" or
+    # "ollama:llama3.2:3b", and why it could not be set up, if it can't.
+    cognition_provider: str
+    cognition_problem: str | None = None
 
 
 class ControlRequest(BaseModel):
