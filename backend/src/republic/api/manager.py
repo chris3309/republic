@@ -42,7 +42,7 @@ from republic.cognition.service import CognitionRecord
 from republic.economy.ledger import Transaction
 from republic.events.models import Event
 from republic.persistence.repository import Repository
-from republic.simulation.config import SimulationConfig
+from republic.simulation.config import MindsConfig, SimulationConfig
 from republic.simulation.engine import Simulation, TickResult
 from republic.simulation.runner import SimulationController
 
@@ -297,8 +297,10 @@ class SimulationManager:
         default_population: int = 20,
         default_speed: float = 2.0,
         provider_settings: ProviderSettings | None = None,
+        default_minds: MindsConfig | None = None,
     ):
         self.repo = repo
+        self.default_minds = default_minds or MindsConfig()
         # New simulations use the Tier 3 provider chosen in the environment;
         # resumed ones keep the provider saved in their snapshot.
         self.provider_settings = provider_settings or ProviderSettings()
@@ -336,16 +338,17 @@ class SimulationManager:
             managed.start()
             log.info("resumed %s at tick %s", row.id, sim.clock.tick)
         if not self.sims:
-            config = SimulationConfig(population=self.default_population)
             try:
-                self.create(config, self.default_speed)
+                self.create(self._first_town(), self.default_speed)
             except ProviderConfigError as exc:
                 # Start anyway so the town is visible; the UI shows "mock".
                 log.error("%s; starting the first town with the mock provider", exc)
                 self.provider_settings = ProviderSettings(cognition_provider="mock")
-                self.create(
-                    SimulationConfig(population=self.default_population), self.default_speed
-                )
+                self.create(self._first_town(), self.default_speed)
+
+    def _first_town(self) -> SimulationConfig:
+        minds = self.default_minds.model_copy(deep=True)
+        return SimulationConfig(population=self.default_population, minds=minds)
 
     def create(
         self, config: SimulationConfig, speed: float = 2.0, running: bool = True

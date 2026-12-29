@@ -18,6 +18,7 @@ Nothing here is random.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import (
@@ -28,16 +29,29 @@ from republic.agents.citizen import (
     IntentionKind,
     Reflection,
 )
-from republic.agents.insight_choices import GOAL, confidence, key, leaning, leanings
+from republic.agents.insight_choices import GOAL, clearest, key, leaning, leanings, verdict
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later, is_waiting
+from republic.minds.models import DecidedBy
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
 
-CLEAR = 0.25  # an insight nearer to 0 than this says neither yes nor no
 FORGOTTEN = 0.3  # evidence below which an insight is gone
+
+
+@dataclass(frozen=True, slots=True)
+class Lesson:
+    """What a model mind says an experience taught it (minds/lessons.py)."""
+
+    subject: str  # as in `by_subject`
+    good: bool
+    text: str  # untrusted
+
+
 REASONS_KEPT = 3  # the latest experiences an insight remembers it rests on
 
 # What they conclude when it tends to go badly, varies, or tends to go well:
@@ -127,8 +141,12 @@ def quiet_moment(sim: Simulation, c: Citizen) -> None:
         return
     p = c.personality
     push = cfg.threshold * (1.5 - (p.openness + p.conscientiousness) / 2)
-    if on_their_mind(sim, c) >= push:
+    if on_their_mind(sim, c) < push:
+        return
+    if not uses_model(sim, c):
         reflect(sim, c)
+    elif not is_waiting(sim, c, "lessons"):  # minds/lessons.py carries on from here
+        decide_later(sim, c, "lessons", None, {"until": sim.clock.tick})
 
 
 def daily(sim: Simulation) -> None:
@@ -159,26 +177,79 @@ def lessons(sim: Simulation, c: Citizen, most: int = 4) -> list[str]:
     cfg = sim.cfg.reflection
     if not cfg.enabled:
         return []
-    clear = [i for i in c.insights.values() if _verdict(i) != 0]
-    clear.sort(key=lambda i: (-abs(i.value) * confidence(i, cfg), key(i.topic, i.about)))
-    return [i.text for i in clear[:most]]
+    return clearest(c.insights, cfg, most)
 
 
 # -- reflecting ----------------------------------------------------------------
 
 
-def reflect(sim: Simulation, c: Citizen) -> None:
+def reflect(sim: Simulation, c: Citizen, by: DecidedBy = "rules") -> None:
     """Go over everything on their mind and draw conclusions from it."""
     on_mind, c.experiences = c.experiences, []
+    groups = by_subject(on_mind)
+    realised = [_revise(sim, c, k, group) for k, group in groups.items()]
+    _conclude(sim, c, on_mind, realised, by)
+
+
+def by_subject(on_mind: list[Experience]) -> dict[str, list[Experience]]:
+    """What is on their mind, sorted by the shop, person, place... it was about."""
     groups: dict[str, list[Experience]] = {}
     for e in on_mind:
         groups.setdefault(key(e.topic, e.about), []).append(e)
-    realised = [_revise(sim, c, k, group) for k, group in groups.items()]
-    for topic in dict.fromkeys(e.topic for e in on_mind):  # each once, in order
-        realised.append(_generalise(sim, c, topic, [e for e in on_mind if e.topic == topic]))
+    return groups
+
+
+def draw_lessons(
+    sim: Simulation, c: Citizen, until: int, lessons: list[Lesson], by: DecidedBy
+) -> bool:
+    """A model mind draws its own lessons from what happened up to a tick, and
+    lets go of the rest.
+
+    Only the choice of subjects and the wording are the model's. How well a
+    thing tends to go, and how sure they are of it, comes from what happened.
+    Their own words are kept only if they agree with that.
+    """
+    on_mind = [e for e in c.experiences if e.tick <= until]
+    groups = by_subject(on_mind)
+    chosen = [lesson for lesson in lessons if lesson.subject in groups]
+    if not chosen:
+        return False
+    c.experiences = [e for e in c.experiences if e.tick > until]
+    realised: list[Insight | None] = []
+    considered: list[Experience] = []
+    for lesson in chosen:
+        group = groups[lesson.subject]
+        considered.extend(group)
+        news = _revise(sim, c, lesson.subject, group)
+        insight = c.insights[lesson.subject]
+        agrees = verdict(insight) == (1 if lesson.good else -1)
+        if agrees and lesson.text:
+            insight.text, insight.own_words = lesson.text, True
+            news = insight
+        realised.append(news)
+    _conclude(sim, c, considered, realised, by)
+    return True
+
+
+def _conclude(
+    sim: Simulation,
+    c: Citizen,
+    considered: list[Experience],
+    realised: list[Insight | None],
+    by: DecidedBy,
+) -> None:
+    """See what holds in general, and remember what is new to them."""
+    for topic in dict.fromkeys(e.topic for e in considered):  # each once, in order
+        group = [e for e in considered if e.topic == topic]
+        realised.append(_generalise(sim, c, topic, group))
     news = [i for i in realised if i is not None]
     c.reflections.append(
-        Reflection(tick=sim.clock.tick, considered=len(on_mind), conclusions=[i.text for i in news])
+        Reflection(
+            tick=sim.clock.tick,
+            considered=len(considered),
+            conclusions=[i.text for i in news],
+            decided_by=by,
+        )
     )
     del c.reflections[: -sim.cfg.reflection.history_kept]
     sim.state.reflection_stats.reflections += 1
@@ -189,7 +260,7 @@ def reflect(sim: Simulation, c: Citizen) -> None:
         f"{c.name} thought things over: “{' '.join(i.text for i in news)}”",
         [c.id],
         c.location_id,
-        data={"considered": len(on_mind), "conclusions": len(news)},
+        data={"considered": len(considered), "conclusions": len(news)},
         importance=0.2,
     )
     for i in news:
@@ -259,14 +330,16 @@ def _hold(
         because=reasons[-REASONS_KEPT:],
     )
     insight.text = _in_words(sim, insight)
+    if old is not None and old.own_words and verdict(old) == verdict(insight):
+        insight.text, insight.own_words = old.text, True  # they still see it that way
     c.insights[k] = insight
     stats = sim.state.reflection_stats
     if old is None:
         stats.formed += 1
-        return insight if _verdict(insight) != 0 else None
-    if _verdict(insight) == _verdict(old):
+        return insight if verdict(insight) != 0 else None
+    if verdict(insight) == verdict(old):
         return None
-    if _verdict(old) != 0:
+    if verdict(old) != 0:
         stats.changed += 1
     return insight
 
@@ -281,16 +354,9 @@ def _alike(c: Citizen, topic: str) -> list[Insight]:
     return [i for i in c.insights.values() if i.topic == topic and i.about is not None]
 
 
-def _verdict(insight: Insight) -> int:
-    """-1: tends to go badly, 0: could go either way, 1: tends to go well."""
-    if abs(insight.value) < CLEAR:
-        return 0
-    return 1 if insight.value > 0 else -1
-
-
 def _in_words(sim: Simulation, insight: Insight) -> str:
     words = ABOUT_ALL if insight.general else ABOUT_ONE
-    text = words[insight.topic][_verdict(insight) + 1]
+    text = words[insight.topic][verdict(insight) + 1]
     if insight.about is None:
         return text
     name = AIMS[insight.about] if insight.topic == GOAL else sim.name_of(insight.about)

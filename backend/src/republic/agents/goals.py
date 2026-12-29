@@ -20,6 +20,8 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from pydantic import JsonValue
+
 from republic.agents import experience, plans
 from republic.agents.citizen import Citizen, Goal, GoalKind, GoalStatus, LifeStage
 from republic.agents.goal_choices import in_a_sentence
@@ -35,12 +37,16 @@ from republic.housing.models import Tenure
 from republic.housing.registry import housing_on, tenure
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later
+from republic.minds.models import DecidedBy
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
 
 LONG_TERM = (GoalKind.BUILD_SAVINGS, GoalKind.OWN_HOME, GoalKind.START_BUSINESS)
 HEADWAY = 0.005  # smaller gains in progress do not count as getting anywhere
+NO_GOAL = "none"  # what a model mind can answer besides a goal
 IN_REACH = 0.1  # nobody sets out for a home or business with less than this share of its cost
 
 
@@ -150,7 +156,7 @@ def appeal(sim: Simulation, c: Citizen, kind: GoalKind) -> dict[str, float] | No
     }
 
 
-def _aim(sim: Simulation, c: Citizen, kind: GoalKind, now: float) -> tuple[str, float, float]:
+def aim(sim: Simulation, c: Citizen, kind: GoalKind, now: float) -> tuple[str, float, float]:
     """Description, starting measure and target of a new goal."""
     if kind == GoalKind.FIND_WORK:
         return "Find a job", 0.0, 1.0
@@ -182,35 +188,64 @@ def _recently_given_up(sim: Simulation, c: Citizen, kind: GoalKind) -> bool:
     )
 
 
-def _take_on_new(sim: Simulation, c: Citizen) -> None:
-    cfg = sim.cfg.goals
+def open_goals(sim: Simulation, c: Citizen) -> dict[GoalKind, dict[str, float]]:
+    """The goals they could take on today, each with the named factors for it."""
     held = [g.kind for g in c.goals]
     known = known_leanings(sim, c)
-    wanted: list[tuple[float, GoalKind, dict[str, float]]] = []
+    found = {}
     for kind in GoalKind:  # an Enum iterates in the order its members are written
         if kind in held or _recently_given_up(sim, c, kind):
             continue
         factors = appeal(sim, c, kind)
-        if factors is None:
-            continue
-        factors.update(goal_experience_factor(known, kind))
+        if factors is not None:
+            found[kind] = factors | goal_experience_factor(known, kind)
+    return found
+
+
+def has_room_for(sim: Simulation, c: Citizen, kind: GoalKind) -> bool:
+    cfg = sim.cfg.goals
+    long_term = sum(1 for g in c.goals if g.kind in LONG_TERM)
+    return len(c.goals) < cfg.max_active and (
+        kind not in LONG_TERM or long_term < cfg.max_long_term
+    )
+
+
+def _take_on_new(sim: Simulation, c: Citizen) -> None:
+    cfg = sim.cfg.goals
+    wanted: list[tuple[float, GoalKind, dict[str, float]]] = []
+    for kind, factors in open_goals(sim, c).items():
         total = sum(factors.values())
         chance = 1.0 / (1.0 + math.exp(-total / cfg.adoption_temperature))
         if sim.rng.goals.random() < chance:
             wanted.append((total, kind, factors))
     wanted.sort(key=lambda w: -w[0])  # most appealing first; ties keep their order
+    if uses_model(sim, c):  # minds/aims.py carries on from here
+        fitting: list[JsonValue] = [k.value for _, k, _ in wanted if has_room_for(sim, c, k)]
+        decide_later(sim, c, "goal", str(fitting[0]) if fitting else NO_GOAL, {"wanted": fitting})
+        return
     for _, kind, factors in wanted:
-        if len(c.goals) >= cfg.max_active:
-            return
-        long_term = sum(1 for g in c.goals if g.kind in LONG_TERM)
-        if kind in LONG_TERM and long_term >= cfg.max_long_term:
-            continue
-        _set_goal(sim, c, kind, factors)
+        if has_room_for(sim, c, kind):
+            _set_goal(sim, c, kind, factors)
 
 
-def _set_goal(sim: Simulation, c: Citizen, kind: GoalKind, factors: dict[str, float]) -> Goal:
+def take_on(sim: Simulation, c: Citizen, kind: GoalKind, by: DecidedBy) -> bool:
+    """A model mind takes this goal on, if it still can."""
+    factors = open_goals(sim, c).get(kind)
+    if factors is None or not has_room_for(sim, c, kind):
+        return False
+    _set_goal(sim, c, kind, factors, by)
+    return True
+
+
+def _set_goal(
+    sim: Simulation,
+    c: Citizen,
+    kind: GoalKind,
+    factors: dict[str, float],
+    by: DecidedBy = "rules",
+) -> Goal:
     now = measure(sim, c, kind)
-    description, start, target = _aim(sim, c, kind, now)
+    description, start, target = aim(sim, c, kind, now)
     progress = round(max(0.0, min(1.0, (now - start) / (target - start))), 4)
     goal = Goal(
         kind=kind,
@@ -224,6 +259,7 @@ def _set_goal(sim: Simulation, c: Citizen, kind: GoalKind, factors: dict[str, fl
         progress=progress,
         best_progress=progress,
         factors={k: round(v, 4) for k, v in factors.items()},
+        decided_by=by,
     )
     c.goals.append(goal)
     _count(sim.state.goal_stats.adopted, kind)

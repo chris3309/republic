@@ -29,6 +29,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from republic.analytics.metrics import compute_metrics
+from republic.analytics.minds import outcomes
 from republic.cognition.factory import make_provider
 from republic.events.models import Event, EventType
 from republic.experiments import interventions
@@ -73,6 +74,8 @@ class RunResult(BaseModel):
     interventions: list[str]
     invariant_violations: list[str]
     subjects: list[SubjectOutcome] = []
+    # How each of the spec's groups of founders ended up (analytics/minds.py).
+    groups: dict[str, dict[str, float]] = {}
 
 
 class ExperimentResult(BaseModel):
@@ -317,6 +320,12 @@ def run_arm(
         interventions=done,
         invariant_violations=violations[:50],
         subjects=subjects,
+        groups={
+            name: outcomes(
+                sim, [sim.citizens[start.founders[i]] for i in members if i < len(start.founders)]
+            )
+            for name, members in spec.groups.items()
+        },
     )
     return result.model_dump(mode="json")
 

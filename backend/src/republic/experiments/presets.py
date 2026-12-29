@@ -402,6 +402,62 @@ def free_will() -> ExperimentSpec:
     )
 
 
+def minds() -> ExperimentSpec:
+    # Every second founder, for towns of up to 200. Citizens are drawn one after
+    # another from the same stream, so the two halves are alike on average.
+    even, odd = list(range(0, 200, 2)), list(range(1, 200, 2))
+    return ExperimentSpec(
+        name="minds",
+        title="Minds",
+        question="Do citizens whose decisions a model makes fare differently from the "
+        "neighbours who go by the rules?",
+        description="The same town twice. In the baseline everyone decides by the rules. In the "
+        "other arm every second founder has a model mind: it makes their bigger decisions, plans "
+        "their mornings and words what they learn. The rules of the world are the same for all. "
+        "The groups below are the same people in both arms.",
+        population=30,
+        days=30,
+        seeds=[1, 2, 3],
+        groups={"even_founders": even, "odd_founders": odd},
+        arms=[
+            Arm(
+                name="all_rules",
+                description="Everyone goes by the rules.",
+                # Without this, rare crises would go to the Tier 3 provider here
+                # but not in the other arm, where the model is for model minds only.
+                overrides={"cognition.global_daily_budget": 0},
+            ),
+            Arm(
+                name="half_model",
+                description="Every second founder (the even ones) has a model mind.",
+                overrides={
+                    "cognition.global_daily_budget": 0,
+                    "minds.founders": list(even),
+                    "minds.wait": True,
+                },
+            ),
+        ],
+        focus=[
+            "population",
+            "median_balance",
+            "gini",
+            "friendships",
+            "mean_trust",
+            "promise_keep_rate",
+            "businesses_founded",
+            "councils",
+        ],
+        limitations=[
+            "On the mock provider a model mind follows the rules' own choice three times out of "
+            "four and picks at random otherwise. That tests the machinery; it says nothing about "
+            "how a real model would live. For that, set `cognition.provider` in the second arm "
+            "and pass --allow-models.",
+            "The two halves live in one town, so what one half does also changes the other's "
+            "life. Compare each group with the same people in the baseline as well.",
+        ],
+    )
+
+
 PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "garden_of_eden": garden_of_eden,
     "tower_of_babel": tower_of_babel,
@@ -412,6 +468,7 @@ PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "philosopher_king": philosopher_king,
     "great_reset": great_reset,
     "free_will": free_will,
+    "minds": minds,
 }
 
 

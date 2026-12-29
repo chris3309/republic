@@ -13,8 +13,9 @@ import time
 
 import httpx
 
-from republic.cognition import prompt, speech
+from republic.cognition import mind, prompt, speech
 from republic.cognition.http import ProviderError, post_json
+from republic.cognition.mind import MindRequest
 from republic.cognition.provider import CognitionRequest, ProviderResult, estimate_tokens
 from republic.cognition.speech import SpeechRequest
 
@@ -50,9 +51,16 @@ class OllamaCognitionProvider:
         self._client = httpx.Client(timeout=timeout_seconds, transport=transport)
 
     def payload(
-        self, messages: list[dict[str, str]], schema: dict[str, object], seed: int
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, object],
+        seed: int,
+        max_tokens: int | None = None,
     ) -> dict[str, object]:
-        options: dict[str, object] = {"num_predict": self.max_output_tokens, "seed": seed}
+        options: dict[str, object] = {
+            "num_predict": min(max_tokens or self.max_output_tokens, self.max_output_tokens),
+            "seed": seed,
+        }
         if self.temperature is not None:
             options["temperature"] = self.temperature
         body: dict[str, object] = {
@@ -77,18 +85,32 @@ class OllamaCognitionProvider:
         return self.complete(
             speech.speech_messages(request),
             speech.speech_schema(request),
-            _seed(request.request_hash()),
+            _seed(request.request_hash()) if request.seed is None else request.seed,
+            request.max_tokens,
+        )
+
+    def answer(self, request: MindRequest) -> ProviderResult:
+        # The seed comes from the citizen, so each has their own way of deciding.
+        return self.complete(
+            mind.mind_messages(request),
+            mind.mind_schema(request, bounded=True),
+            request.seed,
+            request.max_tokens,
         )
 
     def complete(
-        self, messages: list[dict[str, str]], schema: dict[str, object], seed: int
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, object],
+        seed: int,
+        max_tokens: int | None = None,
     ) -> ProviderResult:
         started = time.monotonic()
         try:
             data = post_json(
                 self._client,
                 self._url,
-                self.payload(messages, schema, seed),
+                self.payload(messages, schema, seed, max_tokens),
                 retries=self.max_retries,
             )
         except ProviderError as exc:
@@ -96,7 +118,7 @@ class OllamaCognitionProvider:
                 # Some Ollama versions refuse the flag for models that cannot
                 # think at all. Stop sending it and ask again.
                 self.think = None
-                return self.complete(messages, schema, seed)
+                return self.complete(messages, schema, seed, max_tokens)
             if "not found" in str(exc):
                 raise ProviderError(
                     f"{exc}. Run `ollama pull {self.model}` on the Ollama machine."

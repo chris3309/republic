@@ -60,6 +60,11 @@ from republic.institutions import civics
 from republic.institutions.models import CivicStats, Institution
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, daily_forgetting, remember
+from republic.minds import crisis, morning
+from republic.minds import desk as minds
+from republic.minds.assignment import assign_founders, in_use, uses_model
+from republic.minds.desk import MindDesk
+from republic.minds.kinds import KINDS
 from republic.simulation.clock import SimClock
 from republic.simulation.config import SimulationConfig, WealthDistribution
 from republic.simulation.invariants import check_invariants
@@ -223,6 +228,7 @@ class Simulation:
             self.cfg.cognition,
             state.cognition,
         )
+        self.minds = MindDesk(KINDS, self.cognition, self.cfg.minds, state.minds, state.clock.tick)
         self.occupants: dict[str, list[str]] = {}
         self.cells: dict[tuple[int, int], list[str]] = {}
         self.priority: dict[str, int] = {}
@@ -343,6 +349,7 @@ class Simulation:
         )
         sim = cls(state, provider)
         sim.rng = rngs
+        assign_founders(sim)
         if event_sink is not None:
             sim.log.add_sink(event_sink)
         if transaction_sink is not None:
@@ -661,12 +668,18 @@ class Simulation:
         self._identity_changes = []
         self._map_changed = False
 
+        # 0. What model minds have made up their minds about since the last tick.
+        minds.collect(self)
+
         # 1. Environment.
         # A tick straddling 06:00 still belongs to yesterday. Plan on the first
         # tick starting at or after 06:00, even when the tick size does not divide a day.
         since_dawn = (self.clock.minute_of_day - 6 * 60) % (24 * 60)
         if since_dawn < self.clock.tick_minutes and self.state.last_planning_day != self.clock.day:
             self._start_day()
+            minds.settle(self)
+            morning.daily(self)  # once the day's bigger decisions are made
+            minds.settle(self)
 
         # 2. Needs.
         rough = housing_on(self)
@@ -675,7 +688,7 @@ class Simulation:
             self._check_wellbeing(c)
 
         # 3. Observations.
-        self._build_indexes()
+        self.look_around()
         for c in self.alive:
             observe(self, c)
 
@@ -697,6 +710,7 @@ class Simulation:
             else:
                 valid.append(action)
         self._apply(valid)
+        minds.settle(self)
 
         # 8. Events are recorded as they happen (see emit).
         # 9. Memories and relationships are updated by the social and economy modules.
@@ -739,6 +753,7 @@ class Simulation:
                 d.amount = min(d.capacity, d.amount + d.regrowth_per_day)
         self.ledger.reset_daily()
         self.cognition.reset_daily()
+        minds.new_day(self)
         for c in self.alive:
             if tick > 0:
                 c.income_yesterday = c.income_today
@@ -749,6 +764,7 @@ class Simulation:
             c.income_today = 0
             c.spent_today = 0
             c.cognition_calls_today = 0
+            c.mind_calls_today = {}
             daily_forgetting(c, tick, self.cfg.memory)
         market.daily_planning(self)
         daily_demographics(self)
@@ -872,7 +888,7 @@ class Simulation:
                 )
 
     # -- phase 3 ----------------------------------------------------------------
-    def _build_indexes(self) -> None:
+    def look_around(self) -> None:
         self.occupants = {}
         self.cells = {}
         radius = self.cfg.social.perception_radius
@@ -908,7 +924,7 @@ class Simulation:
                 importance=0.6,
             )
 
-    def _decide(
+    def decide(
         self,
         c: Citizen,
         view: CitizenObservation,
@@ -916,11 +932,14 @@ class Simulation:
         trigger: str = "replan",
         pick: Scored | None = None,
         rationale: str | None = None,
+        by_rules: bool = False,  # the pick was drawn from the scores already
     ) -> None:
         if not scored:
             return
-        if pick is None:
-            pick, probs = choose(view.personality, scored, self.rng.decisions.random())
+        if pick is None or by_rules:
+            roll = 0.0 if by_rules else self.rng.decisions.random()
+            drawn, probs = choose(view.personality, scored, roll)
+            pick = pick or drawn
             source = IntentionSource.UTILITY
             tier = 2
         else:
@@ -940,6 +959,8 @@ class Simulation:
         actions: dict[str, Action] = {}
         pending: list[tuple[Citizen, str, CognitionRequest, dict[str, Scored]]] = []
         scored_for: dict[str, tuple[CitizenObservation, list[Scored]]] = {}
+        crises: list[crisis.Crisis] = []
+        only_minds = in_use(self)
         for c in self.alive:
             injected = self._injected.pop(c.id, None)
             if injected is not None:
@@ -957,7 +978,11 @@ class Simulation:
             scored = score_candidates(view)
             # Only adults escalate to Tier 3.
             trigger = check_trigger(view)
-            if trigger is not None and scored:
+            if trigger is not None and scored and uses_model(self, c):
+                c.last_trigger_day[trigger] = self.clock.day
+                crises.append((c, trigger, view, scored))
+                continue
+            if trigger is not None and scored and not only_minds:
                 if self.cognition.has_global_budget(pending=len(pending)):
                     request, by_id = build_request(
                         view, citizen_context(self, c, tags=[trigger]), trigger, scored
@@ -966,19 +991,21 @@ class Simulation:
                     scored_for[c.id] = view, scored
                     continue
                 self.state.cognition.stats.budget_denials += 1
-            self._decide(c, view, scored)
+            self.decide(c, view, scored)
 
         if pending:
             outcomes = self.cognition.decide_batch([p[2] for p in pending])
             for (c, trigger, _req, by_id), outcome in zip(pending, outcomes, strict=True):
+                c.model_fallbacks += outcome.response is None  # True counts as 1
                 if not outcome.denied:
+                    c.model_calls += 1
                     c.cognition_calls_today += 1
                     c.last_trigger_day[trigger] = self.clock.day
                 view, typed = scored_for[c.id]
                 pick = by_id.get(outcome.response.action_id) if outcome.response else None
                 if pick is not None and outcome.response is not None:
                     rationale = sanitize(outcome.response.rationale)
-                    self._decide(c, view, typed, trigger, pick, rationale)
+                    self.decide(c, view, typed, trigger, pick, rationale)
                     self.emit(
                         EventType.COGNITION_DECISION,
                         f"{c.name} thought hard ({trigger.replace('_', ' ')}) and decided: "
@@ -1002,7 +1029,9 @@ class Simulation:
                         data={"trigger": trigger, "error": (outcome.error or "")[:200]},
                         importance=0.3,
                     )
-                    self._decide(c, view, typed, trigger=f"fallback:{trigger}")
+                    self.decide(c, view, typed, trigger=f"fallback:{trigger}")
+        if crises:
+            crisis.think_hard(self, crises)
 
         for c in self.alive:
             if c.id not in actions:
@@ -1070,6 +1099,7 @@ class Simulation:
         if it.kind == IntentionKind.APPOINTMENT:
             # At the agreed place: talk to the other party if they are here,
             # otherwise wait for them.
+            plans.did(self, c, IntentionKind.APPOINTMENT, it.term_id)
             other = self.citizens.get(it.target_citizen_id or "")
             if (
                 other is not None
@@ -1242,6 +1272,8 @@ class Simulation:
             if biz is None and c.location_id in self.business_at:
                 # A higher-priority claim won this site in the same tick.
                 c.venture = None
+            elif biz is not None:
+                plans.did(self, c, IntentionKind.FOUND_BUSINESS, a.location_id)
             c.intention = None
             self._history(c, "found", "ok" if biz else "site taken", biz.name if biz else None)
         for a in by_kind.get(ActionKind.READ_BOARD, []):
@@ -1255,6 +1287,9 @@ class Simulation:
             self._history(c, "read_board", "ok", f"{changed} new facts")
         if self.cfg.institutions.enabled:
             civics.apply_actions(self, by_kind)
+            for a in by_kind.get(ActionKind.ATTEND, []):
+                c = self.citizens[a.citizen_id]
+                plans.did(self, c, IntentionKind.ATTEND_MEETING, a.institution_id)
         # Contested resources, in this tick's priority order.
         for a in by_kind.get(ActionKind.WORK, []):
             c = self.citizens[a.citizen_id]

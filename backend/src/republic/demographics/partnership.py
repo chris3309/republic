@@ -18,6 +18,8 @@ from republic.events.models import EventType
 from republic.housing.registry import housing_on, is_house, relocate, settle_moves
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import asked_today, decide_later
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -105,14 +107,29 @@ def _maybe_propose(sim: Simulation, a: Citizen, b: Citizen) -> None:
         return
     p = a.personality
     chance = cfg.proposal_chance * (0.5 + 0.5 * p.risk_tolerance + 0.3 * p.extraversion)
-    rng = sim.rng.demographics
-    if rng.random() >= chance:
+    asks = sim.rng.demographics.random() < chance
+    if uses_model(sim, a):
+        if not asked_today(sim, a, "propose"):
+            decide_later(sim, a, "propose", "ask" if asks else "wait", {"other": b.id})
         return
-    tick = sim.clock.tick
-    if wants_partner(sim, b, a) and rng.random() < 0.9:
+    if asks:
+        propose(sim, a, b)
+
+
+def propose(sim: Simulation, a: Citizen, b: Citizen) -> None:
+    accepts = wants_partner(sim, b, a) and sim.rng.demographics.random() < 0.9
+    if uses_model(sim, b):
+        decide_later(sim, b, "accept", "yes" if accepts else "no", {"other": a.id})
+        return
+    if accepts:
         form_partnership(sim, a, b)
-        return
-    # Declined: the proposer is hurt a little; both remember it.
+    else:
+        decline(sim, a, b)
+
+
+def decline(sim: Simulation, a: Citizen, b: Citizen) -> None:
+    """`b` says no: the proposer is hurt a little; both remember it."""
+    tick = sim.clock.tick
     rel = a.relationship(b.id)
     rel.attachment = round(max(0.0, rel.attachment - 0.15), 5)
     rel.affinity = max(-1.0, rel.affinity - 0.05)

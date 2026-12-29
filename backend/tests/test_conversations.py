@@ -66,7 +66,7 @@ def gather(sim: Simulation, people: list[Citizen]) -> None:
         c.activity = Activity.IDLE
         c.travel = None
         c.needs.energy = 90.0
-    sim._build_indexes()
+    sim.look_around()
 
 
 def total_money(sim: Simulation) -> int:

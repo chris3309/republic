@@ -52,10 +52,12 @@ def plan_factor_name(kind: GoalKind) -> str:
 def focus(needs: PersonalNeeds, kind: GoalKind) -> float:
     """0..1: how much attention is left for a goal. Hunger above 50 and energy
     below 40 crowd goals out, except that hunger never distracts from food."""
+    return _attention(needs, for_food=kind == GoalKind.SECURE_FOOD)
+
+
+def _attention(needs: PersonalNeeds, for_food: bool) -> float:
     rested = min(1.0, needs.energy / 40)
-    if kind == GoalKind.SECURE_FOOD:
-        return rested
-    return min(rested, (100 - needs.hunger) / 50)
+    return rested if for_food else min(rested, (100 - needs.hunger) / 50)
 
 
 def _is_due(goal: HeldGoal, option: Scored) -> bool:
@@ -64,6 +66,18 @@ def _is_due(goal: HeldGoal, option: Scored) -> bool:
         and goal.due.kind == option.kind
         and goal.due.target in (None, option.business_id, option.location_id)
     )
+
+
+def day_plan_factor(c: CitizenObservation, option: Scored) -> dict[str, float]:
+    """What a model mind's plan for the day adds to an option whose hour has
+    come: as much as a step of a plan for a goal, crowded out the same way."""
+    names = (None, option.target, option.location_id, option.term_id)
+    due = next((d for d in c.mind_plan if d.kind == option.kind and d.target in names), None)
+    if due is None:
+        return {}
+    for_food = option.kind in (IntentionKind.BUY_FOOD, IntentionKind.FORAGE)
+    pull = PLAN_PULL * due.strength * _attention(c.needs, for_food)
+    return {"mind_plan": pull} if pull > 0 else {}
 
 
 def goal_factors(c: CitizenObservation, option: Scored) -> dict[str, float]:

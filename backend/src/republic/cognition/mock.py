@@ -10,7 +10,9 @@ model or API key.
 from __future__ import annotations
 
 import json
+import random
 
+from republic.cognition.mind import AnswerForm, MindOption, MindRequest, user_message
 from republic.cognition.provider import (
     AllowedAction,
     CognitionRequest,
@@ -18,9 +20,47 @@ from republic.cognition.provider import (
     estimate_tokens,
 )
 
+# How often the mock agrees with the rules when it stands in for a model mind.
+MIND_AGREES = 0.75
+
 
 class MockCognitionProvider:
     name = "mock"
+    # Answers without waiting, so questions to it need no threads.
+    instant = True
+
+    def answer(self, request: MindRequest) -> ProviderResult:
+        """A model mind that mostly thinks like the rules and sometimes does not.
+
+        It draws from the question's own seed, so the same question to the same
+        citizen always gets the same answer.
+        """
+        raw = json.dumps(self._mind_answer(request, random.Random(request.seed)))
+        return ProviderResult(
+            raw_text=raw,
+            tokens_in=estimate_tokens(user_message(request)),
+            tokens_out=estimate_tokens(raw),
+        )
+
+    def _mind_answer(self, request: MindRequest, rng: random.Random) -> dict[str, object]:
+        options = request.options
+        if request.form == AnswerForm.DAY:
+            count = min(request.most, len(options))
+            chosen = sorted(rng.sample(range(len(options)), count))
+            hours = sorted(rng.sample(range(7, 20), count))
+            plan = [{"id": options[i].id, "hour": h} for i, h in zip(chosen, hours, strict=True)]
+            return {"plan": plan, "why": "That should make for a good day."}
+        if request.form == AnswerForm.LESSONS:
+            lessons = [
+                {"id": o.id, "good": rng.random() < 0.5, "lesson": "I will keep this in mind."}
+                for o in options[: request.most]
+            ]
+            return {"lessons": lessons}
+        same = next((o for o in options if o.key == request.stand_in), None)
+        pick: MindOption = (
+            same if same is not None and rng.random() < MIND_AGREES else rng.choice(options)
+        )
+        return {"pick": pick.id, "why": "It feels right to me."}
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
         action, why = self._choose(request)

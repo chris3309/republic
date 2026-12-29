@@ -140,6 +140,7 @@ class CivicObservation:
     grievance: float
     stake: float
     friends_inside: float
+    joins: bool | None = None  # settled by a model mind; None leaves it to the scores
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,3 +185,5 @@ class CitizenObservation:
     civic: CivicObservation | None
     may_escalate: bool
     last_trigger_day: Mapping[str, int]
+    # What a model mind planned to do around now (minds/morning.py).
+    mind_plan: tuple[DueStep, ...] = ()

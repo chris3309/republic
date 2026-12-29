@@ -31,6 +31,8 @@ from republic.housing.registry import (
 )
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -132,11 +134,33 @@ def collect_rent(sim: Simulation) -> None:
                 capacity=sim.cfg.memory.capacity,
             )
         if (
-            sim.state.housing.rules.evictions
-            and lease.missed_payments >= sim.cfg.housing.missed_payments_before_eviction
-            and _landlord_evicts(sim, prop, payers)
+            not sim.state.housing.rules.evictions
+            or lease.missed_payments < sim.cfg.housing.missed_payments_before_eviction
         ):
+            continue
+        evicts = _landlord_evicts(sim, prop, payers)
+        if owner is not None and owner.alive and uses_model(sim, owner):
+            rule = "evict" if evicts else "wait"
+            decide_later(sim, owner, "evict", rule, {"house": prop.house_id})
+        elif evicts:
             evict(sim, prop)
+
+
+def tenants(sim: Simulation, house_id: str) -> list[Citizen]:
+    return adult_residents(sim, house_id)
+
+
+def may_evict(sim: Simulation, owner: Citizen, house_id: str) -> bool:
+    """Whether this landlord may put the tenants of this house out right now."""
+    prop = sim.properties.get(house_id)
+    return (
+        prop is not None
+        and prop.owner_id == owner.id
+        and prop.lease is not None
+        and sim.state.housing.rules.evictions
+        and prop.lease.missed_payments >= sim.cfg.housing.missed_payments_before_eviction
+        and bool(tenants(sim, house_id))
+    )
 
 
 def eviction_probability(sim: Simulation, prop: Property, tenants: list[Citizen]) -> float:

@@ -36,6 +36,7 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from republic.cognition.mind import MindRequest
 from republic.cognition.mock import MockCognitionProvider
 from republic.cognition.ollama_provider import (
     DEFAULT_OLLAMA_BASE_URL,
@@ -182,4 +183,7 @@ class UnavailableProvider:
         raise ProviderConfigError(self.reason)
 
     def speak(self, request: SpeechRequest) -> ProviderResult:
+        raise ProviderConfigError(self.reason)
+
+    def answer(self, request: MindRequest) -> ProviderResult:
         raise ProviderConfigError(self.reason)

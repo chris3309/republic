@@ -19,6 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from republic.cognition.mind import SYSTEM_PROMPT
 from republic.cognition.provider import CitizenContext
 
 EVERYONE = "everyone"
@@ -81,9 +82,16 @@ class SpeechRequest(BaseModel):
     turn: int
     max_turns: int
     moves: list[Move]
+    # For a speaker with a model mind: who they are and who they are with, in
+    # plain lines (minds/words.py). Makes for a much shorter prompt.
+    about: list[str] = []
+    seed: int | None = None
+    max_tokens: int | None = None
 
     def prompt_payload(self) -> str:
-        return self.model_dump_json()
+        if self.about:
+            return speech_user_message(self)
+        return self.model_dump_json(exclude={"about", "seed", "max_tokens"})
 
     def request_hash(self) -> str:
         return hashlib.sha256(self.prompt_payload().encode()).hexdigest()[:24]
@@ -137,7 +145,25 @@ Answer with a JSON object only:
 """
 
 
+def _in_brief(request: SpeechRequest) -> str:
+    return "\n".join(
+        [
+            *request.about,
+            f"You are talking at {request.place}.",
+            "Said so far:",
+            *(request.transcript or ["(nothing yet)"]),
+            "What do you say? You can:",
+            *(f"{m.id}: {m.description}" for m in request.moves),
+            f"Say it to: {', '.join(request.addressees())}.",
+            'Answer: {"move": "<id>", "to": "<name>", "tone": "warm|neutral|cold|hostile", '
+            '"text": "<one or two short sentences that fit the move>"}',
+        ]
+    )
+
+
 def speech_user_message(request: SpeechRequest) -> str:
+    if request.about:
+        return _in_brief(request)
     ctx = request.context
     about: dict[str, Any] = {
         "name": ctx.name,
@@ -167,8 +193,11 @@ def speech_user_message(request: SpeechRequest) -> str:
 
 
 def speech_messages(request: SpeechRequest) -> list[dict[str, str]]:
+    # Model minds share one system prompt for all they are asked, so that Ollama
+    # can reuse its cached start of the prompt.
+    system = SYSTEM_PROMPT if request.about else SPEECH_SYSTEM_PROMPT
     return [
-        {"role": "system", "content": SPEECH_SYSTEM_PROMPT},
+        {"role": "system", "content": system},
         {"role": "user", "content": speech_user_message(request)},
     ]
 

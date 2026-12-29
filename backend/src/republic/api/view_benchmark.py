@@ -29,6 +29,7 @@ from republic.api.manager import SimulationManager
 from republic.api.settings import Settings
 from republic.api.timings import Spread
 from republic.cognition.factory import ProviderSettings
+from republic.cognition.mind import MindRequest
 from republic.cognition.mock import MockCognitionProvider
 from republic.cognition.provider import CognitionRequest, ProviderResult
 from republic.cognition.speech import EVERYONE, SpeechRequest, SpeechResponse
@@ -51,6 +52,10 @@ class SlowProvider:
     def decide(self, request: CognitionRequest) -> ProviderResult:
         time.sleep(self.seconds)
         return self._rules.decide(request)
+
+    def answer(self, request: MindRequest) -> ProviderResult:
+        time.sleep(self.seconds)
+        return self._rules.answer(request)
 
     def speak(self, request: SpeechRequest) -> ProviderResult:
         time.sleep(self.seconds)

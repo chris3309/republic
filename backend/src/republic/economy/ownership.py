@@ -17,6 +17,9 @@ from republic.economy.business import (
 from republic.economy.ledger import RAW
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later
+from republic.minds.models import DecidedBy
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -122,7 +125,7 @@ def check_insolvency(sim: Simulation) -> None:
             wind_down(sim, biz, "bankruptcy")
 
 
-def _competitor_price(sim: Simulation, biz: Business, owner: Citizen) -> int | None:
+def competitor_price(sim: Simulation, biz: Business, owner: Citizen) -> int | None:
     """The lowest price among competitors, as the owner knows it.
 
     Grocers know rival shops' prices only through their own beliefs; producers
@@ -155,7 +158,31 @@ def owner_price(sim: Simulation, biz: Business) -> None:
     if owner is None:
         market.adjust_price(sim, biz)
         return
-    cfg = sim.cfg.businesses
+    options = pricing_options(sim, biz, owner)
+    names = list(options)
+    utilities = {n: sum(factors.values()) for n, (_, factors) in options.items()}
+    best = max(utilities.values())
+    temperature = sim.cfg.businesses.pricing_temperature
+    weights = [math.exp((utilities[n] - best) / temperature) for n in names]
+    total = sum(weights)
+    r = sim.rng.business.random() * total
+    acc = 0.0
+    choice = names[-1]
+    for n, w in zip(names, weights, strict=True):
+        acc += w
+        if r < acc:
+            choice = n
+            break
+    if uses_model(sim, owner):  # minds/business.py carries on from here
+        decide_later(sim, owner, "pricing", choice, {"business": biz.id})
+    else:
+        set_price(sim, biz, choice)
+
+
+def pricing_options(
+    sim: Simulation, biz: Business, owner: Citizen
+) -> dict[str, tuple[int, dict[str, float]]]:
+    """Each thing the owner could do: the new price, and named factors for it."""
     p = owner.personality
     old = biz.price
     step = max(1, round(old * sim.cfg.economy.price_adjust_rate))
@@ -166,7 +193,7 @@ def owner_price(sim: Simulation, biz: Business) -> None:
     trend = (y.units_sold - biz.demand_ema) / max(1.0, biz.demand_ema)
     trend = max(-1.0, min(1.0, trend))
     losing = 1.0 if y.revenue < y.wages_paid + y.purchases else 0.0
-    rival = _competitor_price(sim, biz, owner)
+    rival = competitor_price(sim, biz, owner)
     gap = (old - rival) / rival if rival else 0.0
     if biz.business_kind == BusinessKind.GROCERY:
         floor = max(1, math.ceil(market.reference_price(sim, BusinessKind.FARM) * 1.1))
@@ -211,22 +238,23 @@ def owner_price(sim: Simulation, biz: Business) -> None:
                 "baseline": -0.35,
             },
         )
-    # Prices below cost are not an option; a cap in force limits the rest.
-    names = [n for n, (price, _) in options.items() if price >= floor or n == "hold"]
-    utilities = {n: sum(options[n][1].values()) for n in names}
-    best = max(utilities.values())
-    weights = [math.exp((utilities[n] - best) / cfg.pricing_temperature) for n in names]
-    total = sum(weights)
-    r = sim.rng.business.random() * total
-    acc = 0.0
-    choice = names[-1]
-    for n, w in zip(names, weights, strict=True):
-        acc += w
-        if r < acc:
-            choice = n
-            break
+    # Prices below cost are not an option.
+    return {n: o for n, o in options.items() if o[0] >= floor or n == "hold"}
+
+
+def set_price(sim: Simulation, biz: Business, choice: str, by: DecidedBy = "rules") -> bool:
+    """Do what the owner chose. A cap in force limits the new price. Returns
+    False if the choice is no longer open to them."""
+    owner = _owner(sim, biz)
+    options = pricing_options(sim, biz, owner) if owner is not None else {}
+    if owner is None or choice not in options:
+        return False
+    utilities = {n: sum(factors.values()) for n, (_, factors) in options.items()}
+    old = biz.price
+    stock = biz.inventory.get(biz.product, 0)
     new = market.clamp_price(sim, biz, max(1, options[choice][0]))
     biz.pricing = PricingChoice(
+        decided_by=by,
         day=sim.clock.day,
         choice=choice,
         old_price=old,
@@ -244,6 +272,7 @@ def owner_price(sim: Simulation, biz: Business) -> None:
             data={"business_id": biz.id, "old": old, "new": new, "stock": stock, "choice": choice},
             importance=0.35,
         )
+    return True
 
 
 def _restock_budget(sim: Simulation, biz: Business) -> int:

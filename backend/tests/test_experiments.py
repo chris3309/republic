@@ -29,6 +29,7 @@ from republic.experiments.spec import (
     ReputationImmune,
     SetConfig,
     SetDeposit,
+    SetMinds,
     SplitLanguages,
     build_config,
 )
@@ -376,7 +377,7 @@ def test_systems_added_since_can_be_compared_and_switched_off_mid_run() -> None:
 
 
 def test_every_preset_runs() -> None:
-    assert len(PRESETS) == 9
+    assert len(PRESETS) == 10
     for name in PRESETS:
         spec = preset(name)
         assert spec.question and spec.limitations and len(spec.arms) >= 2
@@ -392,6 +393,54 @@ def test_every_preset_runs() -> None:
         assert all(r.invariant_violations == [] for r in res.runs), name
         text = render_markdown(summarize(res))
         assert spec.title in text
+
+
+# -- model minds ---------------------------------------------------------------
+
+
+def test_two_arms_that_differ_only_in_who_has_a_model_mind() -> None:
+    spec = spec_of(
+        Arm(name="rules"),
+        Arm(name="minds", overrides={"minds.founders": [0, 2], "minds.wait": True}),
+        Arm(name="later", interventions=[SetMinds(day=1, citizens=[1])]),
+        days=2,
+        groups={"asked": [0, 2], "others": [1, 3, 500]},  # there is no number 500
+    )
+    res = run_experiment(spec, workers=1)
+    rules, minds, later = (res.runs_of(a.name)[0] for a in spec.arms)
+    assert rules.groups["asked"]["model_calls"] == 0
+    assert minds.groups["asked"]["model_calls"] > 0
+    assert minds.groups["others"]["model_calls"] == 0
+    assert later.groups["others"]["model_calls"] > 0
+    assert later.daily_digests[0] == rules.daily_digests[0]  # the same until day 1
+    assert "now decides by a model" in later.interventions[0]
+    summary = summarize(res)
+    assert summary.arms[1].groups_vs_baseline["asked"]["model_calls"].mean > 0
+    assert "## Groups of founders" in render_markdown(summary)
+
+
+def test_minds_can_be_given_back_to_the_rules() -> None:
+    sim = make_sim(population=6)
+    ids = founders(sim)
+    interventions.apply(sim, SetMinds(everyone=True), ids)
+    assert all(c.mind == "model" for c in sim.alive)
+    interventions.apply(sim, SetMinds(everyone=True, mind="rules"), ids)
+    before = sim.state.minds.next_no
+    sim.run(20)
+    assert sim.state.minds.next_no == before  # nobody is asked anything
+
+
+def test_cli_estimates_calls_and_takes_any_setting(capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["estimate-minds", "--citizens", "6", "--days", "1", "--seconds-per-call", "10"]
+    assert main([*args, "--set", "minds.founders=[0]", "--json"]) == 0
+    estimate = json.loads(capsys.readouterr().out)
+    assert estimate["model_minds"] == 1 and estimate["calls_per_day"] > 0
+    assert main(args) == 0
+    assert "Planning the day" in capsys.readouterr().out
+    assert main([*args, "--model-share", "0"]) == 2
+    assert main([*args, "--set", "minds.no_such=1"]) == 2
+    assert main(["run", "--citizens", "6", "--days", "1", "--model-share", "0.5", "--quiet"]) == 0
+    assert "model minds      3" in capsys.readouterr().out
 
 
 # -- reports and export --------------------------------------------------------

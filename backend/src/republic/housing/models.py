@@ -12,6 +12,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from republic.minds.models import DecidedBy
+
 
 class Tenure(StrEnum):
     """How a citizen holds the place they live in (derived, never stored)."""
@@ -106,6 +108,7 @@ class HousingPlan(BaseModel):
     options: dict[str, float] = {}
     choice: str | None = None
     outcome: str | None = None
+    decided_by: DecidedBy = "rules"
     wants_investment: bool = False
     invest_probability: float = 0.0
     invest_factors: dict[str, float] = {}

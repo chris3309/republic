@@ -503,6 +503,66 @@ class ReflectionConfig(BaseModel):
     history_kept: int = Field(default=5, ge=1)
 
 
+class KindBudget(BaseModel):
+    """Model calls a day for one kind of decision."""
+
+    per_mind: int = Field(default=2, ge=0)
+    per_town: int = Field(default=60, ge=0)
+
+
+class MindDeadlines(BaseModel):
+    """Ticks an answer may take before the rules decide instead (minds/desk.py).
+
+    With `minds.wait = false` the town moves on while a model thinks, so these
+    have to cover the time a call takes: at one tick a second, an answer that
+    takes 20 seconds is 20 ticks late.
+    """
+
+    crisis: int = Field(default=16, ge=1)
+    life: int = Field(default=48, ge=1)
+    plan: int = Field(default=24, ge=1)
+    reflection: int = Field(default=96, ge=1)
+
+
+class MindsConfig(BaseModel):
+    """Citizens whose decisions a model makes. Documented in
+    DECISION_ENGINE.md §7. With `model_share = 0` and no `founders`, nobody has
+    a model mind and runs are identical to the engine without this section."""
+
+    # Share of the founding citizens who start with a model mind, drawn on the
+    # `minds` random stream. `founders` names them by index instead.
+    model_share: float = Field(default=0.0, ge=0.0, le=1.0)
+    founders: list[int] = []
+    # Children take the mind of one of their parents; without this, they all
+    # think by the rules. A minor's decisions always go by the rules.
+    inherit: bool = True
+    # False: the town goes on while a model thinks, and an answer is used from
+    # the first tick after it arrives. True: the tick waits for its answers.
+    wait: bool = False
+    # Questions waiting for a model before the least urgent go back to the rules.
+    max_waiting: int = Field(default=100, ge=1)
+    deadline_ticks: MindDeadlines = MindDeadlines()
+    # How long (ticks) an answer is reused for the same question in the same
+    # situation. 0 asks every time.
+    cache_ticks: int = Field(default=288, ge=0)
+    # Daily calls per kind of decision, for the kinds that should differ from
+    # their defaults (minds/registry.py). The money caps in `cognition` apply too.
+    budgets: dict[str, KindBudget] = {}
+    # Most tokens in the answer to one question (plans and lessons get twice that).
+    max_answer_tokens: int = Field(default=80, ge=16, le=1000)
+    # How strongly the morning's plan pulls when its hour comes. 0 = no effect.
+    plan_influence: float = Field(default=1.0, ge=0.0, le=3.0)
+    # With `wait = false`, the longest one tick waits for spoken lines, which
+    # have to be said within the tick. 0 leaves all of them to the rules.
+    dialogue_seconds: float = Field(default=20.0, ge=0.0)
+    # Latest decisions each citizen keeps on record.
+    log_kept: int = Field(default=20, ge=1)
+
+    @property
+    def any_at_start(self) -> bool:
+        return self.model_share > 0 or bool(self.founders)
+
+
 class WorldConfig(BaseModel):
     movement_points_per_tick: int = 10
     house_capacity: int = 3
@@ -529,6 +589,7 @@ class SimulationConfig(BaseModel):
     goals: GoalsConfig = GoalsConfig()
     planning: PlanningConfig = PlanningConfig()
     reflection: ReflectionConfig = ReflectionConfig()
+    minds: MindsConfig = MindsConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).

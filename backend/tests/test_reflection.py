@@ -49,7 +49,7 @@ def ada(sim: Simulation) -> Citizen:
     c.activity = Activity.IDLE
     c.needs.hunger, c.needs.energy = 20, 90
     c.personality.openness = c.personality.conscientiousness = 0.5
-    sim._build_indexes()
+    sim.look_around()
     return c
 
 
@@ -79,7 +79,7 @@ def setting_out(
         started_tick=sim.clock.tick,
         expires_tick=sim.clock.tick + 8,
     )
-    sim._build_indexes()
+    sim.look_around()
     experience.set_out(sim, c)
     assert c.attempt is not None and c.attempt.about == about
     return c.attempt

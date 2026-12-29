@@ -60,7 +60,7 @@ def jobless(sim: Simulation) -> Citizen:
     c.position = sim.locations[c.home_id].entrance
     c.activity = Activity.IDLE
     c.needs.hunger, c.needs.energy = 20, 90
-    sim._build_indexes()
+    sim.look_around()
     return c
 
 

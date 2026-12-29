@@ -91,7 +91,7 @@ def jobless(sim: Simulation) -> Citizen:
     c.needs.hunger, c.needs.energy = 20, 90
     c.personality.patience = c.personality.conscientiousness = 0.6
     c.beliefs = {k: b for k, b in c.beliefs.items() if not k.startswith("opening:")}
-    sim._build_indexes()
+    sim.look_around()
     return c
 
 

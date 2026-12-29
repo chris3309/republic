@@ -6,6 +6,7 @@ from republic.agents.citizen import Citizen
 from republic.agents.insight_choices import confidence
 from republic.agreements.keeping import describe_term, is_immune
 from republic.agreements.models import Agreement
+from republic.analytics.minds import mind_overview
 from republic.api.schemas import (
     AgreementList,
     AgreementView,
@@ -22,6 +23,7 @@ from republic.api.schemas import (
     HousingView,
     InsightView,
     InstitutionView,
+    MindsView,
     PersonRef,
     PromiseRecord,
     PropertyView,
@@ -112,6 +114,7 @@ def identity(c: Citizen) -> CitizenIdentity:
         life_stage=c.life_stage.value,
         home_id=c.home_id,
         appearance=c.appearance,
+        mind=c.mind,
     )
 
 
@@ -391,7 +394,17 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         housing=housing_view(sim, c),
         civic=c.civic,
         roles=civic_roles(sim, c),
+        day_plan=c.day_plan,
+        mind_log=list(reversed(c.mind_log)),
+        minds_waiting=[
+            w.request.question for w in sim.state.minds.waiting if w.request.citizen_id == c.id
+        ],
     )
+
+
+def minds_view(sim: Simulation) -> MindsView:
+    # Python note: `**` passes the fields of one object as arguments to another.
+    return MindsView(as_of_tick=sim.clock.tick, **dict(mind_overview(sim)))
 
 
 def civic_roles(sim: Simulation, c: Citizen) -> list[str]:

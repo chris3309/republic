@@ -28,6 +28,9 @@ from republic.demographics.care import dependants, home_crowding
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
+from republic.minds.assignment import inherit_mind, uses_model
+from republic.minds.desk import decide_later, is_waiting
+from republic.minds.models import DecidedBy
 from republic.simulation.rng import seeded_uuid
 from republic.simulation.state import Pregnancy
 
@@ -99,28 +102,53 @@ def decide(sim: Simulation, c: Citizen, partner: Citizen) -> bool:
     return wants
 
 
+def could_have_a_child(sim: Simulation, c: Citizen, partner: Citizen) -> bool:
+    if not (fertile(sim, c) and fertile(sim, partner)):
+        return False
+    if expecting(sim, c) is not None or expecting(sim, partner) is not None:
+        return False
+    gaps = [_youngest_child_years(sim, c), _youngest_child_years(sim, partner)]
+    shortest = sim.cfg.demographics.min_years_between_births
+    return not any(g is not None and g < shortest for g in gaps)
+
+
 def daily_family_planning(sim: Simulation) -> None:
-    cfg = sim.cfg.demographics
-    rng = sim.rng.demographics
-    daily_conception = 1.0 - (1.0 - cfg.conception_chance_per_year) ** (1.0 / cfg.days_per_year)
     for c in sim.alive:
         if c.partner_id is None or c.id > c.partner_id:
             continue  # each couple once, from the lower id
         partner = sim.citizens[c.partner_id]
-        if not (fertile(sim, c) and fertile(sim, partner)):
-            continue
-        if expecting(sim, c) is not None or expecting(sim, partner) is not None:
-            continue
-        gaps = [_youngest_child_years(sim, c), _youngest_child_years(sim, partner)]
-        if any(g is not None and g < cfg.min_years_between_births for g in gaps):
+        if not could_have_a_child(sim, c, partner):
             continue
         # Both decide independently; both must want a child.
-        a_wants = decide(sim, c, partner)
-        b_wants = decide(sim, partner, c)
-        if not (a_wants and b_wants):
+        wants = {c.id: decide(sim, c, partner), partner.id: decide(sim, partner, c)}
+        asked = [p for p in (c, partner) if uses_model(sim, p)]
+        if any(not wants[p.id] for p in (c, partner) if p not in asked):
             continue
-        if rng.random() >= daily_conception:
-            continue
+        if not asked:
+            _try_for_child(sim, c, partner)
+        for p in asked:  # minds/family.py carries on from here
+            decide_later(sim, p, "child", "yes" if wants[p.id] else "no")
+
+
+def made_up_mind(sim: Simulation, c: Citizen, wants: bool, by: DecidedBy) -> bool:
+    """A model mind knows whether it wants a child. Once both partners do, the
+    couple tries. Returns False if the question no longer arises."""
+    partner = sim.citizens.get(c.partner_id or "")
+    if partner is None or c.family_plan is None or not could_have_a_child(sim, c, partner):
+        return False
+    c.family_plan = c.family_plan.model_copy(update={"wants_child": wants, "decided_by": by})
+    theirs = partner.family_plan
+    agreed = wants and theirs is not None and theirs.wants_child
+    same_day = theirs is not None and theirs.day == c.family_plan.day
+    if agreed and same_day and not is_waiting(sim, partner, "child"):
+        _try_for_child(sim, c, partner)
+    return True
+
+
+def _try_for_child(sim: Simulation, c: Citizen, partner: Citizen) -> None:
+    cfg = sim.cfg.demographics
+    daily_conception = 1.0 - (1.0 - cfg.conception_chance_per_year) ** (1.0 / cfg.days_per_year)
+    if sim.rng.demographics.random() < daily_conception:
         _conceive(sim, c, partner)
 
 
@@ -253,6 +281,7 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
     child.needs.social = 10.0
     child.needs.purpose = 60.0
     sim.add_citizen(child)
+    inherit_mind(sim, child, all_parents)
 
     def bond(x: Citizen, y: Citizen, familiarity: float, affinity: float, trust: float) -> None:
         x.relationships[y.id] = Relationship(

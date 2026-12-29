@@ -35,6 +35,7 @@ from republic.agents.citizen import Activity, Citizen, IntentionKind
 from republic.agents.knowledge import money_need
 from republic.events.models import EventType
 from republic.institutions.models import (
+    Ballot,
     CastVote,
     CivicView,
     FoundingDrive,
@@ -47,6 +48,9 @@ from republic.institutions.models import (
 from republic.institutions.rules import REGISTRY, Factors, Outlook, Params, outlook
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import belief_int, believe, remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later
+from republic.minds.models import DecidedBy
 from republic.simulation.config import RulerMode
 from republic.simulation.rng import weighted_choice
 from republic.simulation.state import Notice
@@ -59,6 +63,9 @@ ACTIONS = (ActionKind.FOUND, ActionKind.JOIN, ActionKind.ATTEND)
 CIVIC_NOTICE_KINDS = ("drive", "council", "law")
 VOTES_REMEMBERED = 6
 COUNCIL_NAME = "Town Council"
+# What a model mind can say about the council (minds/civic.py).
+JOIN, SUPPORT, OPPOSE, LEAVE = "join", "support", "oppose", "leave"
+NOTHING = "nothing"  # no proposal today
 
 
 def _sigmoid(x: float) -> float:
@@ -116,7 +123,20 @@ def daily(sim: Simulation) -> None:
             _civic_view(sim, c)
         else:
             c.civic = None
+    town_council = council(sim)
+    for c in sim.alive:
+        if town_council is not None and _has_a_say(town_council, c) and uses_model(sim, c):
+            best = _best_option(sim, town_council, c)
+            threshold = sim.cfg.institutions.propose_threshold
+            rule = best[0].key if best is not None and best[1] > threshold else NOTHING
+            decide_later(sim, c, "propose_law", rule)
     post_notices(sim)
+
+
+def _has_a_say(inst: Institution, c: Citizen) -> bool:
+    return c.id == inst.leader_id or (
+        inst.procedure == Procedure.MAJORITY and c.id in inst.member_ids
+    )
 
 
 def _spending(law: Law) -> int:
@@ -222,13 +242,34 @@ def _civic_view(sim: Simulation, c: Citizen) -> None:
         organised_day=previous.organised_day if previous else -1000,
     )
     inst = council(sim)
-    if (
-        inst is not None
-        and c.id in inst.member_ids
-        and prob < cfg.leave_below
-        and not (inst.procedure == Procedure.DECREE and c.id == inst.leader_id)
-    ):
+    leaves = inst is not None and may_leave(inst, c) and prob < cfg.leave_below
+    if uses_model(sim, c):  # minds/civic.py carries on from here
+        member = inst is not None and c.id in inst.member_ids
+        rule = LEAVE if leaves else SUPPORT if supports or member else OPPOSE
+        decide_later(sim, c, "council_view", rule)
+    elif leaves and inst is not None:
         leave(sim, inst, c, "lost interest")
+
+
+def may_leave(inst: Institution, c: Citizen) -> bool:
+    ruler = inst.procedure == Procedure.DECREE and c.id == inst.leader_id
+    return c.id in inst.member_ids and not ruler
+
+
+def made_up_mind(sim: Simulation, c: Citizen, choice: str, by: DecidedBy) -> bool:
+    """A model mind has a view on the council, and on taking part in it."""
+    if c.civic is None:
+        return False
+    inst = council(sim)
+    c.civic.decided_by = by
+    if by in ("model", "cache"):
+        c.civic.supports = choice not in (OPPOSE, LEAVE)
+        c.civic.joins = choice == JOIN
+    if choice == LEAVE:
+        if inst is None or not may_leave(inst, c):
+            return False
+        leave(sim, inst, c, "lost interest")
+    return True
 
 
 # -- notices and perception ------------------------------------------------------------------
@@ -670,6 +711,8 @@ def after_actions(sim: Simulation) -> None:
     """Hold the day's meetings at the meeting hour (lifecycle phase 7, last)."""
     if not sim.cfg.institutions.enabled:
         return
+    for inst in sim.state.institutions:
+        close_ballots(sim, inst)
     if not sim.clock.is_minute(sim.cfg.institutions.meeting_minute):
         return
     for inst in list(sim.state.institutions):
@@ -954,52 +997,156 @@ def _best_option(
     return best
 
 
+def proposals(
+    sim: Simulation, inst: Institution, c: Citizen
+) -> list[tuple[Option, float, Factors]]:
+    """What a member could table, with how much they want each, best first."""
+    view = outlook(sim, c, inst)
+    pending = [b.rule_type for b in inst.ballots]
+    found = [
+        (opt, *support(view, opt))
+        for opt in options_for(sim, inst, view)
+        if opt.rule_type not in pending and not _recently_rejected(sim, inst, opt.key)
+    ]
+    return sorted(found, key=lambda f: -f[1])  # ties keep the order of the rules
+
+
+def _wish(sim: Simulation, inst: Institution, c: Citizen) -> tuple[Option, float, Factors] | None:
+    """The proposal this member wants to table, if any. Model minds made up
+    their minds about it earlier in the day (minds/civic.py)."""
+    if c.civic is not None and c.civic.proposal is not None:
+        chosen = [p for p in proposals(sim, inst, c) if p[0].key == c.civic.proposal]
+        return chosen[0] if chosen else None
+    best = _best_option(sim, inst, c)
+    return best if best is not None and best[1] > sim.cfg.institutions.propose_threshold else None
+
+
 def _agenda_item(sim: Simulation, inst: Institution, present: list[Citizen]) -> str | None:
     """One member may table a proposal; everyone present votes. Returns a summary."""
     cfg = sim.cfg.institutions
     rng = sim.rng.civics
     wishes: list[tuple[Citizen, Option, float, Factors]] = []
     for c in present:
-        best = _best_option(sim, inst, c)
-        if best is not None and best[1] > cfg.propose_threshold:
-            wishes.append((c, *best))
+        wish = _wish(sim, inst, c)
+        if wish is not None:
+            wishes.append((c, *wish))
     if not wishes:
         return None
     weights = []
     for c, _opt, s, _f in wishes:
         p = c.personality
-        w = s * (0.5 + 0.5 * p.extraversion + 0.5 * p.ambition)
+        # A model mind may table something it has little to gain from.
+        w = max(s, cfg.propose_threshold) * (0.5 + 0.5 * p.extraversion + 0.5 * p.ambition)
         weights.append(w * (2.0 if c.id == inst.leader_id else 1.0))
     proposer, option, own, own_factors = weighted_choice(rng, wishes, weights)
+    if proposer.civic is not None:
+        proposer.civic.proposal = None if proposer.civic.proposal is None else NOTHING
     title = option.title()
-    yes: list[str] = []
-    no: list[str] = []
-    abstained = 0
+    ballot = Ballot(
+        no=inst.next_ballot,
+        action=option.action,
+        rule_type=option.rule_type,
+        params=dict(option.params),
+        replaces_id=option.replaces_id,
+        title=title,
+        proposer_id=proposer.id,
+        factors=own_factors,
+        attendance=len(present),
+    )
+    inst.next_ballot += 1
+    ask: list[tuple[Citizen, str]] = []
     for voter in present:
         if voter.id == proposer.id:
-            yes.append(voter.id)
+            ballot.yes.append(voter.id)
             _cast(voter, sim.clock.tick, title, "yes", own, own_factors)
             continue
-        view = outlook(sim, voter, inst)
-        s, factors = support(view, option)
-        rel = voter.relationships.get(proposer.id)
-        if rel is not None:
-            factors["proposer"] = 0.2 * rel.affinity
-            s += factors["proposer"]
+        s, factors = vote_factors(sim, inst, voter, option, proposer)
         s += rng.gauss(0.0, cfg.vote_noise)
-        if s > cfg.abstain_band:
-            yes.append(voter.id)
-            vote = "yes"
-        elif s < -cfg.abstain_band:
-            no.append(voter.id)
-            vote = "no"
+        vote = "yes" if s > cfg.abstain_band else "no" if s < -cfg.abstain_band else "abstain"
+        if uses_model(sim, voter):
+            ballot.waiting.append(voter.id)
+            ask.append((voter, vote))
         else:
-            abstained += 1
-            vote = "abstain"
-        _cast(voter, sim.clock.tick, title, vote, s, factors)
-    passed = len(yes) > cfg.pass_share * (len(yes) + len(no))
-    _decide(sim, inst, proposer, option, own_factors, yes, no, abstained, len(present), passed)
-    return f"{title} {'passed' if passed else 'failed'} ({len(yes)}-{len(no)})"
+            ballot.count(voter.id, vote)
+            _cast(voter, sim.clock.tick, title, vote, s, factors)
+    if not ask:
+        passed = _count_votes(sim, inst, ballot)
+        return (
+            f"{title} {'passed' if passed else 'failed'} ({len(ballot.yes)}-{len(ballot.no_votes)})"
+        )
+    # The vote stays open until those who are still thinking have decided.
+    inst.ballots.append(ballot)
+    for voter, vote in ask:
+        decide_later(sim, voter, "vote", vote, {"council": inst.id, "ballot": ballot.no})
+    return f"{title} (still voting)"
+
+
+def vote_factors(
+    sim: Simulation, inst: Institution, voter: Citizen, option: Option, proposer: Citizen
+) -> tuple[float, Factors]:
+    s, factors = support(outlook(sim, voter, inst), option)
+    rel = voter.relationships.get(proposer.id)
+    if rel is not None:
+        factors["proposer"] = 0.2 * rel.affinity
+        s += factors["proposer"]
+    return s, factors
+
+
+def open_ballot(sim: Simulation, council_id: str, no: int) -> tuple[Institution, Ballot] | None:
+    for inst in sim.state.institutions:
+        for ballot in inst.ballots:
+            if inst.id == council_id and ballot.no == no:
+                return inst, ballot
+    return None
+
+
+def on_the_ballot(inst: Institution, ballot: Ballot) -> Option:
+    """The proposal behind a vote that is still open."""
+    law = inst.law_of(ballot.rule_type)
+    replaces = law if law is not None and law.id == ballot.replaces_id else None
+    return Option(ballot.action, ballot.rule_type, dict(ballot.params), replaces)
+
+
+def late_vote(sim: Simulation, c: Citizen, council_id: str, no: int, vote: str) -> bool:
+    """A model mind votes. The last vote settles the matter."""
+    found = open_ballot(sim, council_id, no)
+    if found is None or c.id not in found[1].waiting:
+        return False
+    inst, ballot = found
+    ballot.waiting.remove(c.id)
+    ballot.count(c.id, vote)
+    proposer = sim.citizens[ballot.proposer_id]
+    s, factors = vote_factors(sim, inst, c, on_the_ballot(inst, ballot), proposer)
+    _cast(c, sim.clock.tick, ballot.title, vote, s, factors)
+    close_ballots(sim, inst)
+    return True
+
+
+def close_ballots(sim: Simulation, inst: Institution) -> None:
+    """Count every vote nobody is still thinking about. The dead do not vote."""
+    for ballot in list(inst.ballots):
+        ballot.waiting = [v for v in ballot.waiting if sim.citizens[v].alive]
+        if not ballot.waiting:
+            inst.ballots.remove(ballot)
+            _count_votes(sim, inst, ballot)
+
+
+def _count_votes(sim: Simulation, inst: Institution, ballot: Ballot) -> bool:
+    yes, no = ballot.yes, ballot.no_votes
+    passed = len(yes) > sim.cfg.institutions.pass_share * (len(yes) + len(no))
+    _decide(
+        sim,
+        inst,
+        sim.citizens[ballot.proposer_id],
+        on_the_ballot(inst, ballot),
+        ballot.factors,
+        yes,
+        no,
+        ballot.abstained,
+        ballot.attendance,
+        passed,
+    )
+    return passed
 
 
 def _decree_session(sim: Simulation, inst: Institution) -> None:
@@ -1016,6 +1163,13 @@ def _decree_session(sim: Simulation, inst: Institution) -> None:
     people = [c for c in sim.alive if c.is_adult and c.id != ruler.id]
     views = {c.id: outlook(sim, c, inst) for c in people}
     own_view = outlook(sim, ruler, inst)
+    if ruler.civic is not None and ruler.civic.proposal is not None:
+        # A ruler with a model mind has already chosen what to decree today.
+        wish = _wish(sim, inst, ruler)
+        if wish is not None:
+            _cast(ruler, sim.clock.tick, wish[0].title(), "decree", wish[1], wish[2])
+            _decide(sim, inst, ruler, wish[0], wish[2], [ruler.id], [], 0, 1, True)
+        return
     for _ in range(sim.cfg.institutions.proposals_per_meeting):
         best: tuple[Option, float, Factors] | None = None
         for opt in options_for(sim, inst, own_view):

@@ -7,6 +7,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 from republic.institutions.organization import Organization
+from republic.minds.models import DecidedBy
 
 
 class BusinessKind(StrEnum):
@@ -37,6 +38,7 @@ class PricingChoice(BaseModel):
     new_price: int
     options: dict[str, float] = {}  # option -> utility
     factors: dict[str, float] = {}  # factors of the chosen option
+    decided_by: DecidedBy = "rules"
 
 
 class DailyStats(BaseModel):

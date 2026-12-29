@@ -156,3 +156,8 @@ class CognitionRow(Base):
     cost_micro_usd: Mapped[int] = mapped_column(BigInteger)
     valid: Mapped[bool]
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Who settled it ("model", "cache" or "fallback") and why the rules did.
+    decided_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    asked_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int] = mapped_column(Integer, server_default="0")

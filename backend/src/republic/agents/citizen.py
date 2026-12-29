@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicView
 from republic.memory.models import Belief, Memory
+from republic.minds.models import DecidedBy, Mind
 from republic.world.grid import Tile
 
 Unit = float  # values on 0..1
@@ -235,6 +236,7 @@ class Plan(BaseModel):
     # When they expect to have the money they need, if they can tell.
     expected_tick: int | None = None
     factors: dict[str, float] = {}  # why this approach
+    decided_by: DecidedBy = "rules"
 
 
 class PlanOutcome(StrEnum):
@@ -273,6 +275,7 @@ class Goal(BaseModel):
     progress: float = Field(default=0.0, ge=0.0, le=1.0)
     best_progress: float = 0.0  # the furthest they had got at a morning review
     factors: dict[str, float] = {}  # why they took it on
+    decided_by: DecidedBy = "rules"
     status: GoalStatus = GoalStatus.ACTIVE
     resolved_tick: int | None = None
     # Planning ahead: the plan being followed, and earlier ones (oldest first).
@@ -312,6 +315,8 @@ class Insight(BaseModel):
     about: str | None
     general: bool = False
     text: str  # in their own words
+    # A model mind put it like this itself (untrusted); otherwise the engine did.
+    own_words: bool = False
     value: float = Field(ge=-1.0, le=1.0)  # how well it tends to go
     evidence: float = Field(gt=0.0)  # how much it rests on; fades with time
     times: int  # experiences behind it so far
@@ -326,6 +331,7 @@ class Reflection(BaseModel):
     tick: int
     considered: int  # experiences they went over
     conclusions: list[str] = []  # what they had not thought before
+    decided_by: DecidedBy = "rules"
 
 
 class CandidateScore(BaseModel):
@@ -354,6 +360,7 @@ class FamilyPlan(BaseModel):
     wants_child: bool
     probability: float
     factors: dict[str, float] = {}
+    decided_by: DecidedBy = "rules"
 
 
 class VenturePlan(BaseModel):
@@ -374,6 +381,42 @@ class VentureDecision(BaseModel):
     site_id: str
     funds_needed: int
     factors: dict[str, float] = {}
+    decided_by: DecidedBy = "rules"
+
+
+class MindDecision(BaseModel):
+    """A question put to a citizen's model mind and how it was settled
+    (minds/desk.py). Citizens who think by the rules have none."""
+
+    tick: int  # when it was settled
+    asked_tick: int
+    kind: str
+    question: str
+    choice: str  # the options taken, in the engine's words
+    decided_by: DecidedBy
+    reason: str | None = None  # why the rules stood in for the model
+    why: str = ""  # the model's own sentence; untrusted text
+    latency_ms: int = 0
+
+
+class DayItem(BaseModel):
+    """One thing to do today, and around when."""
+
+    kind: IntentionKind
+    target: str | None  # the business, person or place, if it matters which
+    what: str
+    from_tick: int
+    to_tick: int
+    done: bool = False
+
+
+class DayPlan(BaseModel):
+    """What a model mind means to do today (minds/morning.py)."""
+
+    day: int
+    made_tick: int
+    items: list[DayItem]
+    why: str = ""  # untrusted text
 
 
 class ActionRecord(BaseModel):
@@ -424,6 +467,7 @@ class Citizen(BaseModel):
     # Enterprise (see economy/enterprise.py).
     venture: VenturePlan | None = None
     venture_decision: VentureDecision | None = None
+    ventures_founded: int = 0
     ventures_failed: int = 0
 
     # Physical state.
@@ -449,8 +493,21 @@ class Citizen(BaseModel):
     recent_decisions: list[DecisionRecord] = []
     action_history: list[ActionRecord] = []
 
+    # Who decides for them (minds/). The seed is where every question put to
+    # their model mind gets its own seed from; 0 until they have such a mind.
+    mind: Mind = "rules"
+    mind_seed: int = 0
+    mind_log: list[MindDecision] = []  # latest last
+    mind_calls_today: dict[str, int] = {}  # by kind of decision
+    mind_asked: dict[str, int] = {}  # the tick each kind was last asked
+    day_plan: DayPlan | None = None
+    model_calls: int = 0  # answers, lines and crises put to a model, all their life
+    model_fallbacks: int = 0  # times the rules had to stand in
+
     # Social state.
     relationships: dict[str, Relationship] = {}
+    promises_kept: int = 0  # over their whole life, as are the ones below
+    promises_broken: int = 0
     reputation: float = 0.0  # mean affinity others hold towards them (computed)
     trustworthiness: float = 0.0  # mean trust others hold in them (computed daily)
 

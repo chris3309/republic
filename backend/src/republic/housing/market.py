@@ -35,6 +35,9 @@ from republic.housing.registry import (
 from republic.housing.rent import pay_together
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later
+from republic.minds.models import DecidedBy
 from republic.simulation.rng import weighted_choice
 from republic.simulation.state import Notice
 from republic.world.grid import LocationKind
@@ -44,6 +47,9 @@ if TYPE_CHECKING:
 
 DECISION_TEMPERATURE = 0.3
 MAX_ATTEMPTS = 3
+# What a model mind can choose besides a particular place (minds/home.py).
+STAY = "stay"
+LOOK = "look"  # move, but they know of no place to take
 
 
 # -- founding ------------------------------------------------------------------
@@ -328,6 +334,7 @@ def daily_housing_decisions(sim: Simulation) -> None:
     day = sim.clock.day
     unmet = 0
     decided: list[str] = []
+    asked: list[tuple[Citizen, str]] = []
     for c in order:
         if c.id in decided or not c.alive:
             continue
@@ -341,18 +348,53 @@ def daily_housing_decisions(sim: Simulation) -> None:
             plan.move_factors = {k: round(v, 4) for k, v in factors.items()}
             plan.move_probability = round(prob, 4)
             plan.wants_move = rng.random() < prob
-        if plan.wants_move:
+        if factors is not None and uses_model(sim, c):
             plan.options = _options(sim, c, unit)
-            moved = _try_options(sim, c, unit, plan)
-            if not moved:
+            best = max(plan.options, key=lambda o: plan.options[o], default=LOOK)
+            asked.append((c, best if plan.wants_move else STAY))
+        elif plan.wants_move:
+            plan.options = _options(sim, c, unit)
+            if not _move(sim, c, unit, plan):
                 unmet += 1
-                plan.outcome = plan.outcome or "found nothing"
-            for u in unit:
-                if u is not c and u.is_adult:
-                    u.housing_plan = plan.model_copy()
-            continue
-        _consider_investing(sim, c, plan)
+        else:
+            _consider_investing(sim, c, plan)
     sim.state.housing.stats.unmet_seekers = unmet
+    for c, rule in asked:  # minds/home.py carries on from here
+        decide_later(sim, c, "home", rule)
+
+
+def _move(sim: Simulation, c: Citizen, unit: list[Citizen], plan: HousingPlan) -> bool:
+    """Try the places in the plan. The rest of the household shares the plan."""
+    moved = _try_options(sim, c, unit, plan)
+    if not moved:
+        plan.outcome = plan.outcome or "found nothing"
+    for u in unit:
+        if u is not c and u.is_adult:
+            u.housing_plan = plan.model_copy()
+    return moved
+
+
+def made_up_mind(sim: Simulation, c: Citizen, choice: str, by: DecidedBy) -> bool:
+    """A model mind stays, or goes for one place it knows of. Returns False if
+    that place is no longer among those it could take."""
+    plan = c.housing_plan
+    unit = moving_unit(sim, c)
+    if plan is None or move_factors(sim, c, unit) is None:
+        return False
+    options = _options(sim, c, unit)
+    if by in ("model", "cache") and choice not in (STAY, LOOK):
+        if choice not in options:
+            return False
+        options = {choice: options[choice]}
+    plan = plan.model_copy(
+        update={"wants_move": choice != STAY, "options": options, "decided_by": by}
+    )
+    c.housing_plan = plan
+    if not plan.wants_move:
+        _consider_investing(sim, c, plan)
+    elif not _move(sim, c, unit, plan):
+        sim.state.housing.stats.unmet_seekers += 1
+    return True
 
 
 def _try_options(sim: Simulation, c: Citizen, unit: list[Citizen], plan: HousingPlan) -> bool:

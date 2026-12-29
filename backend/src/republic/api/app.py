@@ -26,6 +26,7 @@ from republic.api.schemas import (
     ControlRequest,
     CreateSimulation,
     FamilyOverview,
+    MindsView,
     PerformanceReport,
     RelationshipGraph,
     RestoreRequest,
@@ -39,7 +40,7 @@ from republic.api.timings import EndpointLog, TimeRequests
 from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
-from republic.simulation.config import SimulationConfig, government_preset
+from republic.simulation.config import MindsConfig, SimulationConfig, government_preset
 
 log = logging.getLogger("republic.api")
 # Which tick an answer is from, for lists that have no room to say so themselves.
@@ -95,7 +96,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     engine = make_engine(settings.database_url)
     repo = Repository(engine)
     manager = SimulationManager(
-        repo, default_population=settings.default_population, default_speed=settings.default_speed
+        repo,
+        default_population=settings.default_population,
+        default_speed=settings.default_speed,
+        default_minds=MindsConfig(
+            model_share=settings.default_model_share, wait=settings.default_minds_wait
+        ),
     )
 
     @asynccontextmanager
@@ -143,6 +149,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def create_simulation(body: CreateSimulation) -> SimulationSummary:
         config = SimulationConfig(name=body.name, seed=body.seed, population=body.population)
         config.institutions = government_preset(body.government)
+        config.minds.model_share = body.model_share
+        config.minds.wait = body.minds_wait
         try:
             m = manager.create(config, speed=body.speed, running=body.start)
         except ProviderConfigError as exc:
@@ -194,6 +202,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/simulations/{sim_id}/families", response_model=FamilyOverview)
     async def get_families(sim_id: str) -> Response:
         return await finished(managed(sim_id), "families")
+
+    @app.get("/api/simulations/{sim_id}/minds", response_model=MindsView)
+    async def get_minds(sim_id: str) -> Response:
+        """Model minds next to rule-based ones, and how the model keeps up."""
+        return await finished(managed(sim_id), "minds")
 
     # Handlers below that only query the database are plain `def` functions:
     # FastAPI runs those on a worker thread, so a slow query does not hold up

@@ -39,15 +39,19 @@ from republic.agents.goal_choices import in_a_sentence
 from republic.agents.goal_measures import business_cost, home_cost
 from republic.agents.knowledge import expected_daily_food_cost, expected_wage
 from republic.agents.observation import CitizenObservation
-from republic.agents.observe_choices import held_goals
+from republic.agents.observe_choices import decision_observation, held_goals
 from republic.agents.utility import is_night
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later
+from republic.minds.models import DecidedBy
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
 
+NO_PLAN = "none"  # what a model mind can answer besides an approach
 PLANNERS = (LifeStage.ADOLESCENT, LifeStage.ADULT)
 HEADWAY = 0.005  # smaller gains in progress do not count as getting anywhere
 
@@ -103,6 +107,13 @@ def did(sim: Simulation, c: Citizen, kind: IntentionKind, target: str | None = N
             ):
                 step.status = StepStatus.DONE
                 sim.state.plan_stats.steps_done += 1
+    if c.day_plan is not None and c.day_plan.day == sim.clock.day:
+        if kind == IntentionKind.VISIT and c.intention is not None:
+            target = c.intention.target_citizen_id
+        for item in c.day_plan.items:
+            anywhere = kind == IntentionKind.BUY_FOOD
+            if item.kind == kind and (anywhere or item.target in (None, target)):
+                item.done = True
 
 
 def on_track(sim: Simulation, goal: Goal) -> bool:
@@ -211,21 +222,66 @@ def _busy(c: Citizen, view: CitizenObservation) -> list[planning.Window]:
 
 def _make(sim: Simulation, c: Citizen, view: CitizenObservation, goal: Goal) -> None:
     cfg = sim.cfg.planning
-    days = planning.days_ahead(view.personality, cfg.min_days, cfg.max_days)
-    prospects = outlook(sim, c, goal)
     # Whatever they decide, they sleep on it before thinking it over again.
     goal.next_planning_tick = _midnight(sim) + sim.clock.ticks_per_day
-    options = planning.options(view, goal.kind, prospects, days)
+    options = ways(sim, c, view, goal)
     if not options:
         return
     roll = sim.rng.plans.random()
     choice = planning.choose_approach(options, cfg.choice_temperature, roll)
-    if choice is None:
-        return
-    busy = _busy(c, view)
-    steps = planning.steps(view, goal.kind, choice.approach, prospects, days, busy)
+    if uses_model(sim, c):  # minds/aims.py carries on from here
+        rule = choice.approach.value if choice is not None else NO_PLAN
+        decide_later(sim, c, "approach", rule, {"goal": goal.kind.value})
+    elif choice is not None:
+        _follow(sim, c, view, goal, choice)
+
+
+def ways(
+    sim: Simulation, c: Citizen, view: CitizenObservation, goal: Goal
+) -> list[planning.Option]:
+    """The approaches to this goal that are open to them."""
+    cfg = sim.cfg.planning
+    days = planning.days_ahead(view.personality, cfg.min_days, cfg.max_days)
+    return planning.options(view, goal.kind, outlook(sim, c, goal), days)
+
+
+def days_for(
+    sim: Simulation, c: Citizen, view: CitizenObservation, goal: Goal, way: planning.Option
+) -> list[PlanStep]:
+    """When they would do what, going about it this way. Empty: no time for it."""
+    cfg = sim.cfg.planning
+    days = planning.days_ahead(view.personality, cfg.min_days, cfg.max_days)
+    prospects = outlook(sim, c, goal)
+    return planning.steps(view, goal.kind, way.approach, prospects, days, _busy(c, view))
+
+
+def made_up_mind(sim: Simulation, c: Citizen, goal_kind: str, choice: str, by: DecidedBy) -> bool:
+    """A model mind knows how to go about a goal, or leaves it for today."""
+    goal = next((g for g in c.goals if g.kind == goal_kind), None)
+    if goal is None or goal.plan is not None:
+        return False
+    if choice == NO_PLAN:
+        return True
+    view = decision_observation(sim, c)
+    way = next((w for w in ways(sim, c, view, goal) if w.approach == choice), None)
+    return way is not None and _follow(sim, c, view, goal, way, by)
+
+
+def _follow(
+    sim: Simulation,
+    c: Citizen,
+    view: CitizenObservation,
+    goal: Goal,
+    choice: planning.Option,
+    by: DecidedBy = "rules",
+) -> bool:
+    """Spread the approach over the days ahead. False if there is no time for it."""
+    cfg = sim.cfg.planning
+    days = planning.days_ahead(view.personality, cfg.min_days, cfg.max_days)
+    prospects = outlook(sim, c, goal)
+    steps = days_for(sim, c, view, goal, choice)
     if not steps:
-        return
+        return False
     method = planning.METHODS[choice.approach]
     goal.plan = Plan(
         approach=choice.approach,
@@ -236,6 +292,7 @@ def _make(sim: Simulation, c: Citizen, view: CitizenObservation, goal: Goal) -> 
         steps=steps,
         expected_tick=planning.expected_arrival(view, goal.kind, choice.approach, prospects),
         factors={k: round(v, 4) for k, v in choice.factors.items()},
+        decided_by=by,
     )
     made = sim.state.plan_stats.made
     made[choice.approach.value] = made.get(choice.approach.value, 0) + 1
@@ -251,6 +308,7 @@ def _make(sim: Simulation, c: Citizen, view: CitizenObservation, goal: Goal) -> 
         data={"goal": goal.kind.value, "approach": choice.approach.value, "steps": len(steps)},
         importance=0.1,
     )
+    return True
 
 
 # -- following up --------------------------------------------------------------

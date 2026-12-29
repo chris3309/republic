@@ -422,3 +422,37 @@ def test_request_performance(client: TestClient, monkeypatch: pytest.MonkeyPatch
         monitor.finish(monitor.start(request), RuntimeError())
     latest = client.get(url).json()
     assert len(latest["recent"]) == latest["failures"] == 100
+
+
+def test_a_town_with_model_minds(client: TestClient) -> None:
+    body = {"name": "Minds", "seed": 5, "population": 8, "start": False, "model_share": 0.5}
+    body["minds_wait"] = True
+    sim_id = client.post("/api/simulations", json=body).json()["id"]
+    client.post(f"/api/simulations/{sim_id}/control", json={"action": "step", "steps": 2})
+    identities = client.get(f"/api/simulations/{sim_id}/world").json()["identities"]
+    minds = [c["id"] for c in identities if c["mind"] == "model"]
+    assert len(minds) == 4
+    view = client.get(f"/api/simulations/{sim_id}/minds").json()
+    assert view["in_use"] and view["waits"] and view["as_of_tick"] == 2
+    assert view["done"] > 0
+    assert {g["mind"]: g["people"] for g in view["groups"]} == {"rules": 4, "model": 4}
+    detail = client.get(f"/api/simulations/{sim_id}/citizens/{minds[0]}").json()
+    assert detail["identity"]["mind"] == "model"
+    assert detail["day_plan"]["items"]
+    assert detail["mind_log"][0]["decided_by"] in ("model", "cache", "fallback")
+    share = {**body, "model_share": 1.5}
+    assert client.post("/api/simulations", json=share).status_code == 422
+
+
+def test_the_first_town_gets_the_minds_of_the_settings(tmp_path: Path) -> None:
+    settings = Settings(
+        database_url=_url(tmp_path),
+        default_population=10,
+        default_speed=0.5,
+        default_model_share=0.2,
+        default_minds_wait=True,
+    )
+    with TestClient(create_app(settings)) as c:
+        view = c.get(f"/api/simulations/{_default_id(c)}/minds").json()
+        assert view["waits"]
+        assert {g["mind"]: g["people"] for g in view["groups"]} == {"rules": 8, "model": 2}

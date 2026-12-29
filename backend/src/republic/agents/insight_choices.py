@@ -20,6 +20,7 @@ from republic.simulation.config import ReflectionConfig
 
 GOAL = "goal"  # the topic for goals reached and given up; other topics are intentions
 
+CLEAR = 0.25  # an insight nearer to 0 than this says neither yes nor no
 WEIGHT = 0.4  # of an insight held without any doubt
 GOAL_WEIGHT = 0.3  # the same, when deciding whether to take a goal on
 
@@ -43,6 +44,20 @@ def key(topic: str, subject: str | None) -> str:
 def confidence(insight: Insight, cfg: ReflectionConfig) -> float:
     """0..1: how sure they are. One experience is not much to go on."""
     return insight.evidence / (insight.evidence + cfg.doubt)
+
+
+def verdict(insight: Insight) -> int:
+    """-1: tends to go badly, 0: could go either way, 1: tends to go well."""
+    if abs(insight.value) < CLEAR:
+        return 0
+    return 1 if insight.value > 0 else -1
+
+
+def clearest(insights: Mapping[str, Insight], cfg: ReflectionConfig, most: int) -> list[str]:
+    """What they are surest they have learned, in their own words."""
+    clear = [i for i in insights.values() if verdict(i) != 0]
+    clear.sort(key=lambda i: (-abs(i.value) * confidence(i, cfg), key(i.topic, i.about)))
+    return [i.text for i in clear[:most]]
 
 
 def leanings(insights: Mapping[str, Insight], cfg: ReflectionConfig) -> dict[str, float]:
