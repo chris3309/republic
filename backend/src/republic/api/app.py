@@ -18,6 +18,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from republic.api.families import family_overview
 from republic.api.manager import ManagedSimulation, SimulationManager
 from republic.api.schemas import (
     AgreementView,
@@ -25,6 +26,7 @@ from republic.api.schemas import (
     CivicOverview,
     ControlRequest,
     CreateSimulation,
+    FamilyOverview,
     ModelPerformance,
     RelationshipGraph,
     RestoreRequest,
@@ -195,6 +197,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         m = managed(sim_id)
         async with m.lock:
             return relationship_graph(m.sim)
+
+    @app.get("/api/simulations/{sim_id}/families")
+    async def get_families(sim_id: str) -> FamilyOverview:
+        m = managed(sim_id)
+        async with m.lock:
+            return family_overview(m.sim)
 
     @app.get("/api/simulations/{sim_id}/events")
     async def get_events(

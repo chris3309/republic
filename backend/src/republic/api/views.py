@@ -308,8 +308,14 @@ def promise_record(sim: Simulation, c: Citizen) -> PromiseRecord:
     )
 
 
-def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
+def occupation(sim: Simulation, c: Citizen) -> str:
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
+    if employer:
+        return f"Owner, {employer.name}" if employer.owner_id == c.id else employer.name
+    return "Unemployed" if c.is_adult else STAGE_LABELS[c.life_stage.value]
+
+
+def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
     rels = []
     for rel in sorted(
         c.relationships.values(), key=lambda r: (-r.familiarity, -r.affinity, r.target_id)
@@ -331,11 +337,7 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
     return CitizenDetail(
         identity=identity(c),
         biography=c.biography,
-        occupation=f"Owner, {employer.name}"
-        if employer and employer.owner_id == c.id
-        else employer.name
-        if employer
-        else ("Unemployed" if c.is_adult else STAGE_LABELS[c.life_stage.value]),
+        occupation=occupation(sim, c),
         view=citizen_view(c),
         location_name=sim.locations[c.location_id].name if c.location_id else None,
         personality=c.personality,

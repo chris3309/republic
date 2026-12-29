@@ -51,6 +51,8 @@
 - [x] Estates pass to partner, children or housemates through the ledger
 - [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
 - [x] Family card in the citizen inspector, families chart, children drawn smaller
+- [x] Families tab: couples and their children, people growing close, past couples, and a family tree for anyone with feelings in both directions
+- [ ] Remember partners who died without children (the link is cleared at death, so the Families tab cannot show them)
 
 ## Milestone 3: Institutions (in progress)
 

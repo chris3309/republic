@@ -348,6 +348,65 @@ export interface FamilyView {
   family_plan: FamilyPlan | null;
 }
 
+/** How one person feels about another, and how much the other likes them. */
+export interface FamilyTie {
+  person_id: string;
+  label: "partner" | "former partner" | "family" | "friend" | "rival";
+  affinity: number;
+  trust: number;
+  /** Romantic; 0 outside couples. */
+  attachment: number;
+  /** Null when the other is dead. */
+  their_affinity: number | null;
+}
+
+export interface FamilyMember {
+  id: string;
+  name: string;
+  age: number;
+  alive: boolean;
+  life_stage: LifeStage;
+  occupation: string;
+  home_name: string;
+  /** Sleeping rough at `home_name`. */
+  homeless: boolean;
+  died_day: number | null;
+  partner_id: string | null;
+  former_partner_ids: string[];
+  parent_ids: string[];
+  children_ids: string[];
+  /** Founders recorded as family; the exact relation is not known. */
+  relative_ids: string[];
+  ties: FamilyTie[];
+}
+
+export interface CoupleView {
+  partner_ids: [string, string];
+  status: "together" | "widowed" | "apart";
+  /** Simulated day (0-based); only while together. */
+  since_day: number | null;
+  same_home: boolean;
+  children_ids: string[];
+  expecting_due_day: number | null;
+}
+
+export interface ClosePair {
+  person_ids: [string, string];
+  /** The first's attachment to the second, then the reverse. */
+  attachments: [number, number];
+}
+
+export interface FamilyOverview {
+  people: FamilyMember[];
+  couples: CoupleView[];
+  growing_close: ClosePair[];
+  /** Both must reach this to become partners. */
+  partnership_attachment: number;
+  /** Either falling below this ends a partnership. */
+  separation_attachment: number;
+  relatives: string[][];
+}
+
 export interface TermView {
   /** Written by the engine. */
   description: string;
