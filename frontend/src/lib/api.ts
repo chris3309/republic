@@ -5,6 +5,7 @@ import type {
   SimEvent,
   SimulationSummary,
   SnapshotInfo,
+  StorySummary,
   WorldView,
 } from "./types";
 
@@ -15,6 +16,16 @@ export function wsUrl(simId: string): string {
   return `${base}/ws/simulations/${simId}`;
 }
 
+/** The server refused. `reason` is what it said about it, if it did in words. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string | null,
+  ) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -22,18 +33,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`${init?.method ?? "GET"} ${path} failed: ${res.status}${await reason(res)}`);
+    const why = await reason(res);
+    const message = `${init?.method ?? "GET"} ${path} failed: ${res.status}`;
+    throw new ApiError(why ? `${message} (${why})` : message, why);
   }
   return (await res.json()) as T;
 }
 
 /** What the server says went wrong, if it says so in words. */
-async function reason(res: Response): Promise<string> {
+async function reason(res: Response): Promise<string | null> {
   try {
     const body = (await res.json()) as { detail?: unknown };
-    return typeof body.detail === "string" ? ` (${body.detail})` : "";
+    return typeof body.detail === "string" ? body.detail : null;
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -96,6 +109,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ snapshot_id: snapshotId }),
     }),
+  /** Have someone's life summed up. Takes as long as the model needs. */
+  writeBiography: (id: string, citizenId: string) =>
+    request<StorySummary>(`/api/simulations/${id}/citizens/${citizenId}/story/summary`, { method: "POST" }),
   create: (body: NewTown) =>
     request<SimulationSummary>("/api/simulations", { method: "POST", body: JSON.stringify(body) }),
 };

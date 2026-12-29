@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { CitizenPanel } from "@/components/panels/CitizenPanel";
 import { EconomyPanel } from "@/components/panels/EconomyPanel";
@@ -18,8 +19,10 @@ import { type Towns, useTowns } from "@/lib/useTowns";
 
 type Tab = "inspect" | "events" | "economy" | "society" | "families" | "government" | "performance";
 
+/** `?citizen=<id>` in the address begins with that citizen selected. */
 export function Dashboard({ simId }: { simId: string }) {
   const towns = useTowns(simId);
+  const first = useSearchParams().get("citizen");
   if (towns.loaded && !towns.towns.some((t) => t.id === simId)) {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-3 text-sm text-stone-400">
@@ -31,13 +34,14 @@ export function Dashboard({ simId }: { simId: string }) {
     );
   }
   // The key makes another town start from scratch: no tab, selection or map of the last one.
-  return <Town key={simId} simId={simId} towns={towns} />;
+  return <Town key={simId} simId={simId} towns={towns} first={first} />;
 }
 
-function Town({ simId, towns }: { simId: string; towns: Towns }) {
+/** `first`: the citizen to show to begin with. */
+function Town({ simId, towns, first }: { simId: string; towns: Towns; first: string | null }) {
   const { state, control } = useSimulation(simId);
-  const [tab, setTab] = useState<Tab>("events");
-  const [citizenId, setCitizenId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>(first ? "inspect" : "events");
+  const [citizenId, setCitizenId] = useState<string | null>(first);
   const [locationId, setLocationId] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<Overlay>("none");
   const [showLabels, setShowLabels] = useState(false);

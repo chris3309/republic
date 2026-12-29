@@ -167,6 +167,14 @@
 - [x] A start page that explains a new town's settings (citizens, seed, government, model minds, speed) before it starts
 - [ ] A run with a real model, and prompts tuned on what it does
 
+## Milestone 13: Life stories
+
+- [x] A page per citizen with a dated timeline of the moments that mattered, told from the recorded events
+- [x] The people who mattered most, with reasons, and a money trail that adds up to the last credit
+- [x] A biography on demand, written by the model from the timeline alone, with limits of its own; a template without a model
+- [x] Stories of branched towns go back to before the branch
+- [ ] Thefts in the timeline (once there are any)
+
 ## Next
 
 1. **More goods and needs**: safety, autonomy and self-esteem needs, so that

@@ -28,6 +28,7 @@ def _reset_postgres() -> None:
     eng = create_engine(url)
     with eng.begin() as conn:
         for table in (
+            "biographies",
             "event_actors",
             "cognition_records",
             "metrics",

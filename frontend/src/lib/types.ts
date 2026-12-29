@@ -648,6 +648,147 @@ export interface MindsView extends FinishedTickView {
   lines_by_model: number;
 }
 
+export interface StoryPersonRef {
+  id: string;
+  name: string;
+  alive: boolean;
+}
+
+export type MomentKind =
+  | "beginning"
+  | "death"
+  | "family"
+  | "friendship"
+  | "home"
+  | "work"
+  | "business"
+  | "council"
+  | "promise"
+  | "goal"
+  | "lesson"
+  | "hardship"
+  | "kindness";
+
+/** Something that happened to someone, in the words of the event log. */
+export interface Moment {
+  seq: number;
+  tick: number;
+  day: number;
+  time: string;
+  kind: MomentKind;
+  text: string;
+  /** Others who were part of it. */
+  people: StoryPersonRef[];
+  /** The same thing happened more often: how many times in all, and until when. */
+  times: number;
+  until_day: number | null;
+  /** How they remember it, if they still do. */
+  remembered: string | null;
+  weight: number;
+  turning_point: boolean;
+}
+
+export interface Timeline {
+  /** Oldest first. */
+  moments: Moment[];
+  /** Smaller moments there was no room for. */
+  left_out: number;
+}
+
+export interface ImportantPerson {
+  person: StoryPersonRef;
+  role: string;
+  met_day: number | null;
+  affinity: number;
+  trust: number;
+  their_affinity: number | null;
+  reasons: string[];
+  remembered: string | null;
+  weight: number;
+}
+
+export interface MoneyFlow {
+  reason: string;
+  label: string;
+  amount: number;
+  times: number;
+  first_day: number;
+  last_day: number;
+  /** Who it came from or went to, most first. */
+  parties: { id: string; name: string; amount: number }[];
+}
+
+export interface DayBalance {
+  day: number;
+  balance: number;
+}
+
+/** Every credit they ever had: `before + total_in - total_out === balance`. */
+export interface MoneyTrail {
+  balance: number;
+  total_in: number;
+  total_out: number;
+  /** What they had when the record begins. 0 unless part of the record is lost. */
+  before: number;
+  came_from: MoneyFlow[];
+  went_to: MoneyFlow[];
+  savings: DayBalance[];
+}
+
+export interface StoryLesson {
+  text: string;
+  /** Worded by their model mind, not by the engine. */
+  own_words: boolean;
+  value: number;
+  confidence: number;
+  times: number;
+  since_day: number;
+}
+
+export interface StoryGoal {
+  description: string;
+  progress: number;
+  since_day: number;
+}
+
+/** A short biography, written from the timeline alone. */
+export interface StorySummary {
+  text: string;
+  /** The model that wrote it; "mock" for the rule-based template. */
+  written_by: string;
+  tick: number;
+  day: number;
+  /** Nothing has been added to the timeline since. */
+  up_to_date: boolean;
+}
+
+export interface LifeStory extends FinishedTickView {
+  as_of_time: string;
+  id: string;
+  first_name: string;
+  last_name: string;
+  age: number;
+  life_stage: string;
+  appearance: Appearance;
+  mind: Mind;
+  character: string;
+  occupation: string;
+  home_name: string;
+  alive: boolean;
+  died_day: number | null;
+  parents: StoryPersonRef[];
+  children: StoryPersonRef[];
+  timeline: Timeline;
+  /** Who mattered most, first. */
+  people: ImportantPerson[];
+  money: MoneyTrail;
+  lessons: StoryLesson[];
+  goals: StoryGoal[];
+  /** Set if what happened before that day is not on record any more. */
+  record_from_day: number | null;
+  summary: StorySummary | null;
+}
+
 export interface CitizenDetail extends FinishedTickView {
   identity: CitizenIdentity;
   biography: string;
@@ -849,7 +990,7 @@ export interface RequestTiming {
   id: number;
   tick: number;
   citizen_id: string;
-  kind: "decision" | "speech" | "mind";
+  kind: "decision" | "speech" | "mind" | "biography";
   trigger: string;
   status: "running" | "returned" | "failed" | "timeout";
   elapsed_ms: number;

@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from republic.cognition.biography import BiographyRequest
 from republic.cognition.mind import MindRequest
 from republic.cognition.provider import CognitionRequest, ProviderResult
 from republic.cognition.speech import SpeechRequest
@@ -18,7 +19,7 @@ class RequestTiming(BaseModel, frozen=True):
     id: int
     tick: int
     citizen_id: str
-    kind: Literal["decision", "speech", "mind"]
+    kind: Literal["decision", "speech", "mind", "biography"]
     trigger: str
     status: Literal["running", "returned", "failed", "timeout"]
     elapsed_ms: int
@@ -42,12 +43,16 @@ class RequestMonitor:
         self._active: dict[int, tuple[float, RequestTiming]] = {}
         self._recent: deque[RequestTiming] = deque(maxlen=100)
 
-    def start(self, request: CognitionRequest | SpeechRequest | MindRequest) -> int:
-        kind: Literal["decision", "speech", "mind"] = "decision"
+    def start(
+        self, request: CognitionRequest | SpeechRequest | MindRequest | BiographyRequest
+    ) -> int:
+        kind: Literal["decision", "speech", "mind", "biography"] = "decision"
         if isinstance(request, SpeechRequest):
             kind = "speech"
         elif isinstance(request, MindRequest):
             kind = "mind"
+        elif isinstance(request, BiographyRequest):
+            kind = "biography"
         with self._lock:
             self._next_id += 1
             row = RequestTiming(

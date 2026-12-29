@@ -6,6 +6,7 @@ import type {
   CitizenDetail,
   CivicOverview,
   FamilyOverview,
+  LifeStory,
   MindsView,
   PerformanceReport,
   RelationshipGraph,
@@ -53,6 +54,11 @@ function put(key: string, view: View<unknown>): void {
 /** Called with every live update, so that views already up to date are not asked for again. */
 export function noteTick(simId: string, tick: number): void {
   latestTick.set(simId, tick);
+}
+
+/** The live updates have stopped, so how far the simulation is now is not known. */
+export function forgetTick(simId: string): void {
+  latestTick.delete(simId);
 }
 
 /** Forget everything about a simulation: its history was rewound. */
@@ -138,6 +144,8 @@ export function useView<T>(simId: string, path: string | null, everyMs: number, 
 
 export const useCitizen = (simId: string, citizenId: string) =>
   useView<CitizenDetail>(simId, `citizens/${citizenId}`, 1000);
+export const useStory = (simId: string, citizenId: string, written: number) =>
+  useView<LifeStory>(simId, `citizens/${citizenId}/story`, 5000, written);
 export const useCivics = (simId: string, lastCivicEvent: number) =>
   useView<CivicOverview>(simId, "civics", 6000, lastCivicEvent);
 export const useRelationships = (simId: string) => useView<RelationshipGraph>(simId, "relationships", 8000);

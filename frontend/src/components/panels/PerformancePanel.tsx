@@ -14,6 +14,7 @@ function duration(ms: number | null) {
 /** What a call was about. Triggers look like "mind:child:17" for model minds. */
 function what(call: RequestTiming) {
   if (call.kind === "speech") return "Conversation";
+  if (call.kind === "biography") return "Biography";
   return humanize(call.kind === "mind" ? (call.trigger.split(":")[1] ?? "decision") : call.trigger);
 }
 

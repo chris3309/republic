@@ -25,9 +25,15 @@ function remember(id: string): void {
   }
 }
 
-/** Where a town is shown. */
-export function townPath(id: string): string {
-  return `/town/${encodeURIComponent(id)}`;
+/** Where a town is shown, if you like with a citizen selected. */
+export function townPath(id: string, citizenId?: string): string {
+  const path = `/town/${encodeURIComponent(id)}`;
+  return citizenId ? `${path}?citizen=${encodeURIComponent(citizenId)}` : path;
+}
+
+/** Where a citizen's life story is told. */
+export function storyPath(id: string, citizenId: string): string {
+  return `${townPath(id)}/citizen/${encodeURIComponent(citizenId)}`;
 }
 
 /** The towns on the server, while looking at one of them (`simId`, from the address). */

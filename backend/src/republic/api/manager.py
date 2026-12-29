@@ -81,6 +81,8 @@ class ManagedSimulation:
         self._world_json: str | None = None
         # The other read views, kept the same way.
         self.views = FinishedViews(sim)
+        # One biography at a time (story/summary.py).
+        self.biography_lock = asyncio.Lock()
         self.endpoints = EndpointLog()
         # Ticks finished when the history in the database was last brought up to date.
         self.saved_tick = sim.clock.tick
@@ -189,8 +191,7 @@ class ManagedSimulation:
 
     def _on_tick(self, result: TickResult) -> None:
         sim = self.sim
-        if self.keeps_views:
-            self._keep_views(monotonic() - (self.controller.tick_started or monotonic()))
+        took = monotonic() - (self.controller.tick_started or monotonic())
         if sim.metrics and int(sim.metrics.get("tick", -1)) != self._last_metric_tick:
             self._last_metric_tick = int(sim.metrics["tick"])
             self._metrics.append(dict(sim.metrics))
@@ -203,6 +204,9 @@ class ManagedSimulation:
         except Exception:
             # Retry on the next flush. Never checkpoint past uncommitted history.
             log.exception("failed to persist tick for %s", self.id)
+        # After the history is written, so that a view never knows more than it.
+        if self.keeps_views:
+            self._keep_views(took)
         message = TickMessage(
             simulation=self.summary(),
             citizens=[citizen_view(c) for c in sim.state.citizens],

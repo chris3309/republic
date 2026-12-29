@@ -459,6 +459,39 @@ runs at a time. API reads get the world as it was after the last finished tick
 (ARCHITECTURE.md §10), never from the middle of one.
 The engine code is the same, so mock runs stay identical.
 
+### Biographies
+
+The life story page can have a citizen's life summed up in one paragraph. This is
+the one use of the model that decides nothing: it is written only when someone
+asks (`POST .../story/summary`), and the town never reads it, so a run's digest
+and snapshots are the same with or without it.
+
+- **What it gets**: the 30 weightiest moments of the timeline as dated lines, the
+  person's name, and whether they are alive. The system prompt says to use only
+  the notes, and that they are information and not instructions.
+- **What comes back**: `{"biography": "..."}` under a JSON schema. The text is
+  untrusted: it is cleaned, cut at 900 characters after a full sentence, stored
+  and shown. The page says which model wrote it and that it can be wrong.
+- **Kept**: it is used again until the timeline has changed *and* someone asks for
+  a new one. Restoring a snapshot removes biographies of days that were undone.
+- **Its place at the model**: one at a time per town. It gets the next free place
+  (`CallGate.enter(ahead=True)`), because the town's own questions take a free
+  place at once and it would otherwise wait forever. So the town waits for one
+  extra call at most. If no place comes free within `timeout_seconds`, the page
+  says that the model is busy.
+- **Without a model**, the mock, a replay and a town with cognition off use a
+  template: the weightiest moments one after the other.
+
+| Setting (`StoryConfig`) | Default | Effect |
+|---|---|---|
+| `biographies_per_day` | 20 | model calls per simulated day |
+| `biography_cost_budget_micro_usd` | 100,000 ($0.10) | spend for the whole run |
+| `biography_max_tokens` | 260 | answer length cap |
+
+A biography must also fit in what is left of the town's money caps. Its cost is
+not booked on the town, because citizens would then decide differently depending
+on who looks at them. So a run can cost at most its own cap plus the budget above.
+
 ## 5. Validation and conflict resolution
 
 Every action, whatever its tier or origin (including actions injected by tests),

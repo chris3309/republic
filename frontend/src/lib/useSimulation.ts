@@ -16,7 +16,7 @@ import type {
   Tile,
   WorldView,
 } from "./types";
-import { clearViews, noteTick } from "./viewCache";
+import { clearViews, forgetTick, noteTick } from "./viewCache";
 
 /** Draw at most four updates a second, however fast the ticks arrive. */
 const RENDER_EVERY_MS = 250;
@@ -115,6 +115,7 @@ export function useSimulation(simId: string) {
       };
       ws.onerror = () => setState((s) => ({ ...s, error: "Live connection lost. Reconnecting..." }));
       ws.onmessage = (msg: MessageEvent<string>) => {
+        if (closed) return;
         const data = JSON.parse(msg.data) as ServerMessage;
         const tick = data.type === "hello" ? data.world.simulation.tick : data.simulation.tick;
         const rewound = tick < lastTick.current;
@@ -164,6 +165,7 @@ export function useSimulation(simId: string) {
       dropPending();
       if (retry) clearTimeout(retry);
       wsRef.current?.close();
+      forgetTick(simId);
     };
   }, [simId, loadHistory]);
 

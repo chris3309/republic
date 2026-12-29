@@ -574,6 +574,18 @@ class MindsConfig(BaseModel):
         return self.model_share > 0 or bool(self.founders)
 
 
+class StoryConfig(BaseModel):
+    """Biographies written on demand for the life story page (story/summary.py).
+
+    They are for whoever looks at the town and never go back into it, so they
+    have limits of their own, on top of the money caps in `cognition`.
+    """
+
+    biographies_per_day: int = Field(default=20, ge=0)  # model calls per simulated day
+    biography_cost_budget_micro_usd: int = Field(default=100_000, ge=0)  # whole run: $0.10
+    biography_max_tokens: int = Field(default=260, ge=16, le=1000)
+
+
 class WorldConfig(BaseModel):
     movement_points_per_tick: int = 10
     house_capacity: int = 3
@@ -601,6 +613,7 @@ class SimulationConfig(BaseModel):
     planning: PlanningConfig = PlanningConfig()
     reflection: ReflectionConfig = ReflectionConfig()
     minds: MindsConfig = MindsConfig()
+    story: StoryConfig = StoryConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).
