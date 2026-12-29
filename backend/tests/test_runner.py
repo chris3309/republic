@@ -118,3 +118,24 @@ def test_stopping_mid_tick_waits_for_the_tick() -> None:
         assert not ctl.lock.locked()
 
     asyncio.run(scenario())
+
+
+def test_export_detaches_sinks_before_continuation(tmp_path: Path) -> None:
+    sim = make_sim()
+    run_headless(sim, 3, tmp_path)
+    sim.run(10)
+    again = run_headless(sim, 12, tmp_path)
+    baseline = make_sim()
+    baseline.run(25)
+    assert again.digest == baseline.digest
+
+
+def test_daily_planning_on_non_divisor_ticks() -> None:
+    sim = make_sim(population=8, tick_minutes=7)
+    dawns = []
+    for _ in range(415):
+        result = sim.step()
+        for event in result.events:
+            if event.type == "day_started":
+                dawns.append(result.tick)
+    assert dawns == [0, 206, 412]

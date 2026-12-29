@@ -277,3 +277,115 @@ def test_migrations_retry_while_the_database_starts(monkeypatch: pytest.MonkeyPa
     calls.clear()
     with pytest.raises(OperationalError):
         asyncio.run(app_module.migrate_when_ready("postgresql://x", attempts=2, wait_seconds=0))
+
+
+@pytest.mark.parametrize("speed", [0, -1, 65])
+def test_invalid_initial_speed_is_rejected(client: TestClient, speed: int) -> None:
+    response = client.post("/api/simulations", json={"speed": speed})
+    assert response.status_code == 422
+    assert len(client.get("/api/simulations").json()) == 1
+
+
+def test_same_seed_creates_independent_runs(client: TestClient) -> None:
+    body = {"population": 12, "seed": 42, "start": False}
+    ids = [_default_id(client)]
+    for _ in range(2):
+        response = client.post("/api/simulations", json=body)
+        assert response.status_code == 201
+        ids.append(response.json()["id"])
+    assert len(set(ids)) == 3
+    worlds = [client.get(f"/api/simulations/{i}/world").json() for i in ids[1:]]
+    assert worlds[0]["citizens"] == worlds[1]["citizens"]
+
+
+def test_restore_preserves_genesis_and_paused_cursor(tmp_path: Path) -> None:
+    from republic.persistence.models import TransactionRow
+
+    app = create_app(Settings(database_url=_url(tmp_path), default_population=10))
+    with TestClient(app) as client:
+        sim_id = _default_id(client)
+        path = f"/api/simulations/{sim_id}"
+        client.post(f"{path}/control", json={"action": "pause"})
+        snap = client.get(f"{path}/snapshots").json()[0]
+        client.post(f"{path}/control", json={"action": "step", "steps": 3})
+        response = client.post(f"{path}/restore", json={"snapshot_id": snap["id"]})
+        assert response.json()["tick"] == 0
+        manager = app.state.manager
+        row = manager.repo.get_simulation(sim_id)
+        assert (row.current_tick, row.status) == (0, "paused")
+        sim = manager.get(sim_id).sim
+        with manager.repo.session() as session:
+            assert session.query(TransactionRow).count() == sim.ledger.totals.tx_count > 0
+        events = client.get(f"{path}/events").json()
+        assert len(events) == sim.log.next_seq > 0
+        assert any(e["type"] == "simulation_started" for e in events)
+        assert client.post(f"{path}/control", json={"action": "step"}).is_success
+
+
+def test_failed_batch_retries_once_without_replaying_committed_data(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from republic.api.manager import ManagedSimulation
+    from republic.persistence.models import TransactionRow
+    from republic.persistence.repository import Repository, create_schema, make_engine
+    from republic.simulation.config import SimulationConfig
+    from republic.simulation.engine import Simulation
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'retry.db'}")
+    create_schema(engine)
+    repo = Repository(engine)
+    sim = Simulation.create(SimulationConfig(population=10))
+    repo.create_simulation(sim.state.simulation_id, sim.cfg)
+    managed = ManagedSimulation(sim, repo, speed=1, running=False)
+    before = sim.ledger.totals.tx_count
+    with patch.object(repo, "write_batch", side_effect=RuntimeError("transient disconnect")):
+        sim.step()
+    with (
+        patch.object(repo, "update_simulation", side_effect=RuntimeError("status failed")),
+        pytest.raises(RuntimeError),
+    ):
+        managed.flush()
+    managed.flush()
+    with repo.session() as session:
+        assert session.query(TransactionRow).count() == sim.ledger.totals.tx_count - before > 0
+    assert repo.metrics_history(managed.id)
+    assert repo.query_events(managed.id)
+    engine.dispose()
+
+
+def test_request_performance(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from republic.cli import sample_request
+    from republic.cognition.performance import RequestMonitor
+    from republic.cognition.provider import ProviderResult
+
+    sim_id = _default_id(client)
+    url = f"/api/simulations/{sim_id}/performance"
+    assert client.get("/api/simulations/missing/performance").status_code == 404
+    monitor = RequestMonitor()
+    service = client.app.state.manager.get(sim_id).sim.cognition  # type: ignore[attr-defined]
+    monkeypatch.setattr(service, "monitor", monitor)
+    now = 10.0
+    monkeypatch.setattr("republic.cognition.performance.monotonic", lambda: now)
+    request = sample_request()
+    key = monitor.start(request)
+    now += 0.25
+    live = client.get(url).json()
+    assert live["active"][0]["elapsed_ms"] == 250
+    assert live["average_ms"] is None and live["recent"] == []
+    result = ProviderResult(raw_text="private response", tokens_in=42, tokens_out=7)
+    monitor.finish(key, TimeoutError("private error"))
+    monitor.finish(key, result)  # late response must not replace or duplicate the timeout
+    key = monitor.start(request)
+    now += 0.75
+    monitor.finish(key, result)
+    report = client.get(url).json()
+    assert report["active"] == []
+    assert report["average_ms"] == 500 and report["p95_ms"] == 750
+    assert report["failures"] == 1
+    assert [row["status"] for row in report["recent"]] == ["returned", "timeout"]
+    assert report["recent"][0]["tokens_in"] == 42
+    assert "private" not in json.dumps(report)
+    for _ in range(101):
+        monitor.finish(monitor.start(request), RuntimeError())
+    latest = client.get(url).json()
+    assert len(latest["recent"]) == latest["failures"] == 100

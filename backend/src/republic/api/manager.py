@@ -125,12 +125,16 @@ class ManagedSimulation:
         if sim.metrics and int(sim.metrics.get("tick", -1)) != self._last_metric_tick:
             self._last_metric_tick = int(sim.metrics["tick"])
             self._metrics.append(dict(sim.metrics))
-        if result.tick % FLUSH_EVERY_TICKS == 0:
-            self.flush()
-        if sim.clock.day != self._last_snapshot_day:
-            self._last_snapshot_day = sim.clock.day
-            self.flush()
-            self.save_snapshot("daily")
+        daily = sim.clock.day != self._last_snapshot_day
+        if daily or result.tick % FLUSH_EVERY_TICKS == 0:
+            try:
+                self.flush()
+                if daily:
+                    self.save_snapshot("daily")
+                    self._last_snapshot_day = sim.clock.day
+            except Exception:
+                # Retry on the next flush. Never checkpoint past uncommitted history.
+                log.exception("failed to persist tick for %s", self.id)
         message = TickMessage(
             simulation=summary(sim, self.controller.running, self.controller.speed, self.parent_id),
             citizens=[citizen_view(c) for c in sim.state.citizens],
@@ -198,23 +202,21 @@ class ManagedSimulation:
         Call from inside a tick, or with `lock` held, so the buffers are not
         being appended to while they are copied.
         """
-        # Copy then clear in place: the sinks hold references to these lists.
-        events, txs = list(self._events), list(self._transactions)
-        metrics, cognition = list(self._metrics), list(self._cognition)
+        # write_batch commits on return. Keep every buffer intact on rollback.
+        self.repo.write_batch(
+            self.id, self._events, self._transactions, self._metrics, self._cognition
+        )
+        # The sinks reference these lists. A separate status failure must not replay rows.
         self._events.clear()
         self._transactions.clear()
         self._metrics.clear()
         self._cognition.clear()
-        try:
-            self.repo.write_batch(self.id, events, txs, metrics, cognition)
-            self.repo.update_simulation(
-                self.id,
-                status=status or ("running" if self.controller.running else "paused"),
-                speed=self.controller.speed,
-                tick=self.sim.clock.tick,
-            )
-        except Exception:
-            log.exception("failed to persist a batch for %s", self.id)
+        self.repo.update_simulation(
+            self.id,
+            status=status or ("running" if self.controller.running else "paused"),
+            speed=self.controller.speed,
+            tick=self.sim.clock.tick,
+        )
 
     def save_snapshot(self, label: str) -> int:
         return self.repo.save_snapshot(
@@ -245,12 +247,23 @@ class SimulationManager:
                 continue
             sim = Simulation.from_snapshot_json(snap.state)
             # Drop anything recorded after the snapshot so history stays consistent.
-            self.repo.prune_from(row.id, snap.tick)
+            # Older servers accepted invalid speeds. Recover these worlds paused.
+            valid_speed = 0 < row.speed <= 64
+            speed = row.speed if valid_speed else self.default_speed
+            status = row.status if valid_speed else "paused"
+            self.repo.rewind(
+                row.id,
+                snap.tick,
+                next_event=sim.log.next_seq,
+                next_tx=sim.ledger.totals.next_seq,
+                status=status,
+                speed=speed,
+            )
             managed = ManagedSimulation(
                 sim,
                 self.repo,
-                speed=row.speed,
-                running=row.status == "running",
+                speed=speed,
+                running=status == "running",
                 parent_id=row.parent_id,
             )
             self.sims[row.id] = managed
@@ -272,12 +285,21 @@ class SimulationManager:
         self, config: SimulationConfig, speed: float = 2.0, running: bool = True
     ) -> ManagedSimulation:
         self.provider_settings.apply_defaults(config.cognition)
-        sim = Simulation.create(config)
-        self.repo.create_simulation(sim.state.simulation_id, config)
+        events: list[Event] = []
+        transactions: list[Transaction] = []
+        sim = Simulation.create(
+            config, event_sink=events.append, transaction_sink=transactions.append
+        )
+        sim.log.remove_sink(events.append)
+        sim.ledger.remove_sink(transactions.append)
+        # Keep the engine's seeded ID draw so API and CLI consume identical RNG streams.
+        sim.state.simulation_id = str(uuid.uuid4())
         managed = ManagedSimulation(sim, self.repo, speed=speed, running=running)
-        self.sims[managed.id] = managed
-        managed.flush()
+        self.repo.create_simulation(managed.id, config)
+        self.repo.write_batch(managed.id, events, transactions, [], [])
+        managed.save_status()
         managed.save_snapshot("initial")
+        self.sims[managed.id] = managed
         managed.start()
         return managed
 
@@ -307,9 +329,16 @@ class SimulationManager:
         if old.task is not None:
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(old.task, timeout=5)
-        old.flush()
-        self.repo.prune_from(sim_id, snap.tick)
+        # Snapshots already have their history committed. Discard later buffered ticks.
         sim = Simulation.from_snapshot_json(snap.state)
+        self.repo.rewind(
+            sim_id,
+            snap.tick,
+            next_event=sim.log.next_seq,
+            next_tx=sim.ledger.totals.next_seq,
+            status="paused",
+            speed=old.controller.speed,
+        )
         managed = ManagedSimulation(
             sim, self.repo, speed=old.controller.speed, running=False, parent_id=old.parent_id
         )

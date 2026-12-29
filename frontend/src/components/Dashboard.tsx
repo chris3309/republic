@@ -6,13 +6,14 @@ import { EconomyPanel } from "@/components/panels/EconomyPanel";
 import { EventFeed } from "@/components/panels/EventFeed";
 import { GovernmentPanel } from "@/components/panels/GovernmentPanel";
 import { LocationPanel } from "@/components/panels/LocationPanel";
+import { PerformancePanel } from "@/components/panels/PerformancePanel";
 import { SocietyPanel } from "@/components/panels/SocietyPanel";
 import { TopBar } from "@/components/panels/TopBar";
 import { type Overlay, TownCanvas } from "@/components/town/TownCanvas";
 import { Tabs } from "@/components/ui/tabs";
 import { useSimulation } from "@/lib/useSimulation";
 
-type Tab = "inspect" | "events" | "economy" | "society" | "government";
+type Tab = "inspect" | "events" | "economy" | "society" | "government" | "performance";
 
 export function Dashboard() {
   const { simId, state, control } = useSimulation();
@@ -96,6 +97,7 @@ export function Dashboard() {
               { value: "economy", label: "Economy" },
               { value: "society", label: "Society" },
               { value: "government", label: "Government" },
+              { value: "performance", label: "Performance" },
             ]}
           />
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -150,6 +152,9 @@ export function Dashboard() {
                 events={state.events}
                 onSelectCitizen={selectCitizen}
               />
+            )}
+            {tab === "performance" && simId && (
+              <PerformancePanel key={simId} simId={simId} identities={state.identities} />
             )}
             {tab === "society" && simId && (
               <SocietyPanel

@@ -20,6 +20,7 @@
 - [x] Tier 1 routines, Tier 2 utility scoring with recorded factors, Tier 3 cognition interface
 - [x] Mock and replay cognition providers; budgets, concurrency, timeouts, validation, token and cost tracking
 - [x] Real Tier 3 providers: OpenAI (and OpenAI-compatible servers) and local Ollama, schema-constrained answers, retries, money caps, `republic check-provider`
+- [x] Performance tab with active and recent model calls, latency percentiles, token counts and provider failures
 - [x] Memories and beliefs with provenance, retrieval scoring and forgetting
 - [x] Conversations, directional relationships, gossip with provenance and distortion, food sharing
 - [x] Multi-turn and group conversations (up to 5 people): turn-taking, structured moves (share facts, opinions, ask for and offer food), lines written by rules or by a model, transcripts as events and memories
@@ -27,6 +28,8 @@
 - [x] Metrics: money supply, wealth distribution, Gini, unemployment, wages, food, production, consumption, transactions, needs, friendships, LLM usage
 - [x] Invariant checks (money and resource conservation, no negatives, positions, employment)
 - [x] PostgreSQL persistence (SQLAlchemy + Alembic), SQLite fallback
+- [x] Independent runs with the same seed, persisted initial endowments and retryable history writes
+- [x] Shared spending limits for concurrent decisions and dialogue
 - [x] FastAPI REST API and WebSocket live updates
 - [x] Next.js + PixiJS town view: pan, zoom, smooth movement, selection, labels, overlays, day/night
 - [x] Citizen and building inspectors, filtered event feed, economy and society dashboards

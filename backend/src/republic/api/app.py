@@ -25,6 +25,7 @@ from republic.api.schemas import (
     CivicOverview,
     ControlRequest,
     CreateSimulation,
+    ModelPerformance,
     RelationshipGraph,
     RestoreRequest,
     SimulationSummary,
@@ -146,6 +147,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/simulations/{sim_id}")
     async def get_simulation(sim_id: str) -> SimulationSummary:
         return managed(sim_id).summary()
+
+    @app.get("/api/simulations/{sim_id}/performance")
+    async def get_performance(sim_id: str) -> ModelPerformance:
+        # Never wait for the tick lock: the request being inspected may hold it.
+        service = managed(sim_id).sim.cognition
+        return service.monitor.snapshot(service.provider.name)
 
     # Handlers that read the world take `m.lock`, so they wait for a running
     # tick to finish instead of reading it half-done. Ticks run on a worker

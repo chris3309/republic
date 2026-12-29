@@ -164,7 +164,10 @@ Costs are tracked from the token counts OpenAI reports. Prices are built in
 for gpt-4o-mini, gpt-4.1-mini and gpt-6-luna; for other models set
 `COGNITION_PRICE_INPUT_PER_MTOK` and `COGNITION_PRICE_OUTPUT_PER_MTOK` (USD
 per million tokens) or the cost budgets cannot apply. Each run stops calling
-the model after $0.50 per simulated day or $5 in total (`CognitionConfig`).
+the model when its next estimated call would exceed $0.50 per simulated day
+or $5 in total (`CognitionConfig`). Decisions and dialogue share these limits.
+The estimates depend on configured prices and provider usage reports. For a
+hard billing ceiling, set a spending limit with your provider if available.
 A server left running keeps simulating days, so keep an eye on the Economy
 tab's Tier 3 usage. `OPENAI_BASE_URL` points the same provider at any
 OpenAI-compatible server (vLLM, LM Studio, Ollama's `/v1`); no key is needed
@@ -267,6 +270,13 @@ explains why. These are emergent results of the current rules, not targets.
   its count and the proposer's reasons, and charts of support, membership,
   laws and the treasury. The citizen inspector shows each adult's civic view
   and how they voted, with their reasons.
+- **Performance** shows live elapsed time for each decision or conversation
+  request and the most recent 100 completed calls per simulation. The average
+  and 95th percentile include failures, timeouts and time spent retrying.
+  “Returned” means the provider answered, even if the simulation later rejected
+  its output. Mock calls run locally. The panel refreshes once a second while
+  open, even during a slow tick. Restarting the server or restoring a snapshot
+  starts a fresh timing history.
 
 ## Development
 

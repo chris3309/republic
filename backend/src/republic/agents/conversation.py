@@ -104,6 +104,7 @@ class ModelCall:
     result: ProviderResult | Exception
     valid: bool
     error: str | None
+    timeout_cost: int = 0
 
 
 @dataclass
@@ -114,6 +115,8 @@ class Conversation:
     at_work: bool = False
     seed: int = 0
     model_turns: int = 0  # how many lines the model may write
+    money_left: int = 0
+    peak_cost: int = 0
     turns: list[Turn] = field(default_factory=list)
     calls: list[ModelCall] = field(default_factory=list)
     offers: dict[str, Offer] = field(default_factory=dict)
@@ -527,16 +530,26 @@ def _model_turn(
         max_turns=max_turns(sim, convo),
         moves=moves,
     )
+    reserve = max(convo.peak_cost, sim.cognition.reserve_for(request))
+    if not convo.money_left or reserve > convo.money_left:
+        return None
     speak = getattr(sim.cognition.provider, "speak", None)
     try:
         if speak is None:
             raise LookupError("provider cannot speak")
-        result: ProviderResult = speak(request)
+        monitor = sim.cognition.monitor
+        result = monitor.run(monitor.start(request), lambda: speak(request))
     except Exception as exc:  # any provider failure means: use the rules
+        cost = reserve if isinstance(exc, TimeoutError) else 0
+        convo.money_left -= cost
         convo.calls.append(
-            ModelCall(request=request, result=exc, valid=False, error=str(exc)[:200])
+            ModelCall(
+                request=request, result=exc, valid=False, error=str(exc)[:200], timeout_cost=cost
+            )
         )
         return None
+    convo.money_left = max(0, convo.money_left - result.cost_micro_usd)
+    convo.peak_cost = max(convo.peak_cost, result.cost_micro_usd)
     try:
         response = parse_speech(result.raw_text)
     except ValueError as exc:
@@ -656,7 +669,9 @@ def _plan_deal(state: _Plan, offer: Offer) -> None:
 def apply(sim: Simulation, convo: Conversation) -> None:
     tick = sim.clock.tick
     for call in convo.calls:
-        sim.cognition.record_speech(call.request, call.result, call.valid, call.error)
+        sim.cognition.record_speech(
+            call.request, call.result, call.valid, call.error, call.timeout_cost
+        )
     names = {p: sim.name_of(p) for p in convo.participants}
     for t in convo.turns:
         to = f" to {names[t.to_id]}" if t.to_id else ""
@@ -1032,6 +1047,9 @@ def run_all(sim: Simulation, convos: list[Conversation]) -> None:
     for convo in convos:
         if convo.model_turns == 0:
             plan(sim, convo)
+    # Each worker plans against its own share. Completion order cannot affect spending.
+    for convo in voiced:
+        convo.money_left = service.remaining_money() // len(voiced)
     if len(voiced) > 1 and sim.cfg.cognition.max_concurrency > 1:
         with ThreadPoolExecutor(max_workers=sim.cfg.cognition.max_concurrency) as pool:
             list(pool.map(lambda c: plan(sim, c), voiced))

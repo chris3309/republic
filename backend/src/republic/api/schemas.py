@@ -18,6 +18,7 @@ from republic.agents.citizen import (
     VentureDecision,
     VenturePlan,
 )
+from republic.cognition.performance import ModelPerformance as ModelPerformance
 from republic.economy.business import PricingChoice
 from republic.events.models import Event
 from republic.housing.models import HousingPlan
@@ -47,7 +48,7 @@ class CreateSimulation(BaseModel):
     seed: int = 42
     population: int = Field(default=20, ge=2, le=500)
     start: bool = True
-    speed: float = 2.0
+    speed: float = Field(default=2.0, gt=0, le=64)
     # Starting conditions for government (see simulation/config.py, government_preset).
     government: Literal["free", "forbidden", "off", "philosopher_king", "ruler"] = "free"
 
