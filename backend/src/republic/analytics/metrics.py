@@ -155,6 +155,11 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "plans_no_headway": float(state.plan_stats.ended.get("no_headway", 0)),
         "plan_steps_done": float(state.plan_stats.steps_done),
         "plan_steps_missed": float(state.plan_stats.steps_missed),
+        # Insights citizens hold, and running totals (agents/reflection.py).
+        "insights_held": float(sum(len(c.insights) for c in alive)),
+        "insights_formed": float(state.reflection_stats.formed),
+        "minds_changed": float(state.reflection_stats.changed),
+        "reflections": float(state.reflection_stats.reflections),
         # Civic life (institutions/).
         "councils": float(len(state.institutions)),
         "council_members": float(sum(len(i.member_ids) for i in state.institutions)),

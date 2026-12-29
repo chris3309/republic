@@ -41,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from republic.agents import experience
 from republic.agents.citizen import Activity, Citizen, LifeStage
 from republic.agents.perception import citizen_context, visibly_starving
 from republic.agents.social import willingness
@@ -752,6 +753,7 @@ def _settle(sim: Simulation, convo: Conversation, tick: int) -> None:
             me.needs.social - relief * (0.6 + 0.4 * max(mine, 0.0)) * (1.0 if took_part else 0.7),
         )
         me.emotion.valence = max(-1.0, min(1.0, me.emotion.valence + 0.08 * mine))
+        experience.company(me, [o.id for o in people if o.id != me.id], mine)
         me.talked_tick = tick
         me.last_conversation_tick = tick
         me.activity = Activity.WORKING if convo.at_work else Activity.TALKING

@@ -121,6 +121,16 @@
 - [x] Plan, steps and earlier attempts in the citizen inspector, plans chart, events, memories, metrics and invariants
 - [ ] Setting money aside for a plan, and plans that several people carry out together
 
+## Milestone 9: Reflection and learning
+
+- [x] Experiences: what citizens try is followed and judged by what came of it (shops, job applications, foraging, company, visits, the notice board, goals)
+- [x] Reflection at quiet moments, once enough went differently than expected; open, conscientious people reflect sooner
+- [x] Insights about particular shops, employers, places and people, and general ones drawn from several; confidence that grows with evidence and fades with time, so people try again
+- [x] A named experience factor in Tier 2 scoring, plan approaches and taking on goals; lessons in the Tier 3 context
+- [x] Insights with the experiences behind them in the citizen inspector, learning chart, events, memories, metrics and invariants
+- [ ] Learning from others: advice passed on in conversation, and children learning from their parents
+- [ ] Reflections worded, or drawn, by a model (Tier 3) within the same budgets
+
 ## Next
 
 1. **More goods and needs**: safety, autonomy and self-esteem needs, so that

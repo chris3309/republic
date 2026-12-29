@@ -20,6 +20,8 @@ in it. Nothing in the town (friendships, inequality, a famine) is scripted.
 - **Conversations**: citizens talk in pairs and groups of up to five, over
   several turns; what they say passes on facts and opinions, asks for and
   offers food, and is remembered.
+- **Goals, plans and learning**: citizens set goals, plan several days ahead,
+  think over how things turned out, and choose differently next time.
 - **Families and housing**: citizens partner, have children and grow old;
   they own or rent their homes, pay rent, buy and sell houses, get evicted
   and sometimes sleep rough.
@@ -252,7 +254,7 @@ explains why. These are emergent results of the current rules, not targets.
 - **Town**: drag to pan, scroll to zoom, click a citizen or a building.
 - **Inspect**: identity, activity, position, needs, finances, goals (progress,
   commitment, the plan for the coming days and what was tried before, and
-  goals reached or given up), recent
+  goals reached or given up), what experience taught them and why, recent
   decisions with their utility scores and factors, relationships in both
   directions, memories, beliefs with provenance, personality, action history.
   Buildings show their business, its owner, staff, residents and who is
@@ -267,7 +269,8 @@ explains why. These are emergent results of the current rules, not targets.
   businesses (open and closed, with owners), how many are founded and fail,
   owners' savings against everyone else's, and Tier 3 usage.
 - **Society**: the directional relationship graph, goals set, reached and given
-  up, how plans turn out, friendships and mood.
+  up, how plans turn out, what citizens learn from experience, friendships and
+  mood.
 - **Government**: the founding drive or council, its leader, members,
   treasury, laws in force with what they collected or paid, every vote with
   its count and the proposer's reasons, and charts of support, membership,

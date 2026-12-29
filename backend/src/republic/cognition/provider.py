@@ -53,6 +53,8 @@ class CitizenContext(BaseModel):
     memories: list[str]
     known_people: list[KnownPerson]
     goals: list[str]
+    # What experience taught them, surest first (agents/reflection.py).
+    lessons: list[str] = []
 
 
 class CognitionRequest(BaseModel):

@@ -21,7 +21,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from republic.agents.citizen import Approach, GoalKind, IntentionKind, PlanStep
-from republic.agents.observation import CitizenObservation, ClockView, Traits, Vacancy
+from republic.agents.insight_choices import WEIGHT, leaning
+from republic.agents.observation import CitizenObservation, ClockView, Shop, Traits, Vacancy
 from republic.agents.utility import acceptable_wage, shopping_quantity
 
 Window = tuple[int, int]  # from, to: minutes of a day, or ticks
@@ -169,7 +170,7 @@ def promise(
         return 0.4 if approach in MEETING else None
     if goal == GoalKind.SECURE_FOOD:
         if approach == Approach.STOCK_UP and c.shops:
-            shop = min(c.shops, key=lambda s: (s.price, c.travel.get(s.location_id, 0.0), s.id))
+            shop = _best_shop(c)
             affordable = c.balance // max(1, shop.price)
             return min(1.0, affordable / missing) * (1 - 0.6 * shop.empty_confidence)
         if approach == Approach.FORAGE:
@@ -217,6 +218,21 @@ def _temperament(p: Traits, approach: Approach) -> float:
     return 0.15 * p.conscientiousness
 
 
+def _depends_on(c: CitizenObservation, approach: Approach) -> str | None:
+    """The shop, employer or place this approach would take them to first."""
+    if approach == Approach.STOCK_UP:
+        return _best_shop(c).id
+    if approach == Approach.ASK_FOR_WORK:
+        return job_openings(c)[0].id
+    if approach in MEETING:
+        return c.park_id if approach == Approach.MEET_IN_PARK else c.square_id
+    return None
+
+
+def _best_shop(c: CitizenObservation) -> Shop:
+    return min(c.shops, key=lambda s: (s.price, c.travel.get(s.location_id, 0.0), s.id))
+
+
 def options(c: CitizenObservation, goal: GoalKind, outlook: Prospects, days: int) -> list[Option]:
     """The approaches open to them, with the named factors for each."""
     out = []
@@ -232,6 +248,11 @@ def options(c: CitizenObservation, goal: GoalKind, outlook: Prospects, days: int
             "temperament": _temperament(c.personality, approach),
             "experience": 0.4 * outlook.lessons.get(approach, 0.0),
         }
+        learned = WEIGHT * leaning(
+            c.leanings, METHODS[approach].kind.value, _depends_on(c, approach)
+        )
+        if learned:
+            factors["insight"] = learned
         out.append(Option(approach, factors))
     return out
 
@@ -330,9 +351,9 @@ def steps(
         places = [(v.id, v.name) for v in job_openings(c)]
         wanted = len(places)  # each place once
     elif approach in MEETING:
-        places = [(c.park_id if approach == Approach.MEET_IN_PARK else c.square_id, "")]
+        places = [(_depends_on(c, approach), "")]
     elif approach == Approach.STOCK_UP:
-        shop = min(c.shops, key=lambda s: (s.price, c.travel.get(s.location_id, 0.0), s.id))
+        shop = _best_shop(c)
         places = [(shop.id, shop.name)]
         opening = (shop.opens, shop.closes)
         wanted = math.ceil(outlook.missing / shopping_quantity(c))

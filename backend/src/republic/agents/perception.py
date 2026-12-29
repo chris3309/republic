@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Activity, Citizen
 from republic.agents.goal_choices import summary
+from republic.agents.reflection import lessons
 from republic.cognition.provider import CitizenContext, KnownPerson
 from republic.economy.business import BusinessKind
 from republic.economy.ledger import FOOD, RAW
@@ -160,7 +161,11 @@ def citizen_context(sim: Simulation, c: Citizen, tags: list[str]) -> CitizenCont
         location=sim.locations[c.location_id].name if c.location_id else None,
         time_of_day=sim.clock.now.strftime("%H:%M"),
         beliefs=beliefs,
-        memories=[m.description for m in retrieve(c, tick, k=5, tags=tags)],
+        # Conclusions they drew are listed as lessons.
+        memories=[
+            m.description for m in retrieve(c, tick, k=5, tags=tags, leave_out=MemoryKind.SEMANTIC)
+        ],
+        lessons=lessons(sim, c),
         known_people=[
             KnownPerson(
                 id=r.target_id,

@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
-from republic.agents import conversation, goals, plans
+from republic.agents import conversation, experience, goals, plans, reflection
 from republic.agents.actions import Action, ActionKind, Scored
 from republic.agents.citizen import (
     ActionRecord,
@@ -128,6 +128,7 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.GOAL_ABANDONED: EventCategory.LIFE,
     EventType.PLAN_MADE: EventCategory.LIFE,
     EventType.PLAN_ENDED: EventCategory.LIFE,
+    EventType.REFLECTED: EventCategory.LIFE,
     EventType.VENTURE_PLANNED: EventCategory.ECONOMY,
     EventType.BUSINESS_FOUNDED: EventCategory.ECONOMY,
     EventType.VENTURE_FAILED: EventCategory.ECONOMY,
@@ -753,6 +754,7 @@ class Simulation:
         enterprise.daily_ventures(self)
         agreements.daily(self)
         self._update_reputation()
+        reflection.daily(self)
         goals.daily(self)
         self.emit(
             EventType.DAY_STARTED,
@@ -883,6 +885,7 @@ class Simulation:
         change = pre_decision(routine_observation(self, c))
         if change is None:
             return
+        experience.look_back(self, c)
         c.intention = change.intention
         if change.stop_travel:
             c.travel = None
@@ -928,6 +931,7 @@ class Simulation:
         if len(c.recent_decisions) > keep:
             del c.recent_decisions[: len(c.recent_decisions) - keep]
         c.intention = to_intention(self.clock.tick, self.clock.ticks_for_minutes(90), pick, source)
+        experience.set_out(self, c)
 
     def _propose(self) -> dict[str, Action]:
         actions: dict[str, Action] = {}
@@ -944,6 +948,7 @@ class Simulation:
                 continue
             if c.intention is not None:
                 continue
+            experience.look_back(self, c)
             goals.take_stock(self, c)
             view = plans.look_ahead(self, c, decision_observation(self, c))
             scored = score_candidates(view)
@@ -1056,6 +1061,7 @@ class Simulation:
                 )
             # They are not here: forget the stale whereabouts and reconsider.
             c.beliefs.pop(f"whereabouts:{it.target_citizen_id}", None)
+            experience.tried(c, IntentionKind.VISIT, worked=False)
             c.intention = None
             return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
         if it.kind == IntentionKind.APPOINTMENT:
@@ -1082,6 +1088,7 @@ class Simulation:
                     target_citizen_id=partner.id,
                     origin=origin,
                 )
+            experience.tried(c, IntentionKind.SOCIALIZE, worked=False)  # nobody around
             return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
         return Action(citizen_id=c.id, kind=ActionKind.IDLE, origin=origin)
 
@@ -1239,6 +1246,7 @@ class Simulation:
             changed = read_notice_board(self, c)
             c.last_board_tick = self.clock.tick
             plans.did(self, c, IntentionKind.READ_BOARD)
+            experience.tried(c, IntentionKind.READ_BOARD, worked=changed > 0)
             c.activity = Activity.READING_BOARD
             c.intention = None
             self._history(c, "read_board", "ok", f"{changed} new facts")
@@ -1258,6 +1266,8 @@ class Simulation:
             self._history(c, "buy", outcome, f"wanted {a.quantity}")
             if outcome == "ok":  # an empty shop does not tick it off
                 plans.did(self, c, IntentionKind.BUY_FOOD, a.business_id)
+            if outcome != "cannot_afford":  # that is no fault of the shop
+                experience.tried(c, IntentionKind.BUY_FOOD, worked=outcome == "ok")
             c.intention = None
             if c.activity != Activity.SHOPPING:
                 c.activity = Activity.IDLE
@@ -1271,6 +1281,7 @@ class Simulation:
                 c.activity = Activity.SEEKING_WORK
                 self._history(c, "apply", "hired" if c.employer_id == biz_id else "rejected")
                 plans.did(self, c, IntentionKind.SEEK_JOB, biz_id)
+                experience.tried(c, IntentionKind.SEEK_JOB, worked=c.employer_id == biz_id)
         for a in by_kind.get(ActionKind.TALK, []):
             self._talk(self.citizens[a.citizen_id], self.citizens[a.target_citizen_id or ""])
         self._workplace_chats(by_kind.get(ActionKind.WORK, []))
@@ -1297,8 +1308,11 @@ class Simulation:
                     importance=0.05,
                 )
                 self._history(c, "sleep", "ok")
+                if not c.collapsed:
+                    reflection.quiet_moment(self, c)
         elif kind == ActionKind.REST:
             c.activity = Activity.RESTING
+            reflection.quiet_moment(self, c)
         else:
             c.activity = Activity.IDLE
 
@@ -1323,6 +1337,7 @@ class Simulation:
         rate = self.cfg.scale(self.cfg.economy.forage_food_per_tick)
         gathered = min(rate, deposit.amount)
         c.activity = Activity.FORAGING
+        experience.tried(c, IntentionKind.FORAGE, gathered > 0, max(0.0, gathered))
         if gathered <= 0.0:
             believe(
                 c,
@@ -1362,6 +1377,7 @@ class Simulation:
             rel.affinity = max(-1.0, rel.affinity - 0.02)
             a.talked_tick = tick
             self._history(a, "talk", "declined", b.name)
+            experience.company(a, [b.id], tone=None)
             return
         self._open_conversation(a, b, at_work=False)
         self._history(a, "talk", "ok", b.name)

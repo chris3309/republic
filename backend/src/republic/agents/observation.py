@@ -179,6 +179,8 @@ class CitizenObservation:
     appointments: tuple[Appointment, ...]
     goals: tuple[HeldGoal, ...]
     read_board_today: bool
+    # What experience has them expect, -1..1, by "topic:about" (agents/insight_choices.py).
+    leanings: Mapping[str, float]
     civic: CivicObservation | None
     may_escalate: bool
     last_trigger_day: Mapping[str, int]

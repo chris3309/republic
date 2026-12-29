@@ -104,6 +104,7 @@ def retrieve(
     k: int = 5,
     tags: list[str] | None = None,
     about: str | None = None,
+    leave_out: MemoryKind | None = None,
 ) -> list[Memory]:
     query = tags or []
 
@@ -120,7 +121,8 @@ def retrieve(
             + 0.15 * social
         ) * (0.5 + 0.5 * m.confidence)
 
-    ranked = sorted(citizen.memories, key=lambda m: (-score(m), -m.tick, m.id))
+    memories = [m for m in citizen.memories if m.kind != leave_out]
+    ranked = sorted(memories, key=lambda m: (-score(m), -m.tick, m.id))
     return ranked[:k]
 
 

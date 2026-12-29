@@ -179,6 +179,22 @@ export function SocietyPanel({
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle>Learning from experience</CardTitle>
+          <span className="text-[10px] text-stone-500">thought things over {history.at(-1)?.reflections ?? 0} times</span>
+        </CardHeader>
+        <CardContent>
+          <LineChart
+            xs={xs}
+            min={0}
+            series={[
+              { label: "insights held", colour: "#8fc3e0", values: history.map((m) => m.insights_held ?? 0) },
+              { label: "minds changed", colour: "#e0b84f", values: history.map((m) => m.minds_changed ?? 0) },
+            ]}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
           <CardTitle>Friendships and mood</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">

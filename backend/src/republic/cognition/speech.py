@@ -150,6 +150,7 @@ def speech_user_message(request: SpeechRequest) -> str:
         "mood": ctx.emotion,
         "personality": {k: round(v, 2) for k, v in ctx.personality.items()},
         "goals": ctx.goals,
+        "lessons_learned": ctx.lessons,
         "memories": ctx.memories,
     }
     people = [p.model_dump() for p in request.participants]
