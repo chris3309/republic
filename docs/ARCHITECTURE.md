@@ -165,6 +165,8 @@ decisions to the model through a queue. The tick does not wait for it: answers
 are used at the start of the first tick after they arrive, before the day's
 planning, and the engine checks each one again. Real time decides only *when* an
 answer arrives. The tick it was used in is recorded, so a replay is exact.
+Between ticks, `SimulationController` (and `run_headless`) asks the queue whether
+the next one should start later for the model to keep up (`holds_back`).
 
 ### What an agent can see
 

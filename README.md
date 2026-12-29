@@ -94,26 +94,27 @@ it with `OLLAMA_HOST=0.0.0.0` (on a systemd install:
 
 Give some citizens a **model mind** and the model makes their bigger decisions
 (children, partners, homes, businesses, promises, votes, goals), plans their
-mornings and speaks for them. Everyone else goes by the rules.
+mornings and speaks for them. Everyone else goes by the rules. Click the town's
+name in the top bar, then **New town**, and set the share of model minds. Or use
+the settings below.
 
 ```bash
-echo "DEFAULT_MODEL_SHARE=0.15" >> .env       # both for the first town of an empty database
-echo "DEFAULT_MINDS_WAIT=true" >> .env        # recommended for slow models, see below
+echo "DEFAULT_MODEL_SHARE=0.15" >> .env       # for the first town of an empty database
 uv run republic estimate-minds --citizens 20 --model-share 0.15 --seconds-per-call 20
-uv run republic run --days 3 --model-share 0.15 --minds-wait
+uv run republic run --days 3 --model-share 0.15
 ```
 
 `estimate-minds` needs no model. It tells you how many calls a day to expect and
-how long they take on your machine; start with a few minds and a low speed on a
-laptop. Most calls are spoken lines, and
-`--set conversation.model_turns_per_day=30` limits those.
+how long they take on your machine; start with a few minds on a laptop.
 
-By default the town goes on while the model thinks and uses answers when they
-arrive. An answer that takes too long is dropped and the rules decide, so at
-20 seconds a call and normal speed most of them would be. With
-`DEFAULT_MINDS_WAIT=true` ticks wait instead and the town runs at the model's
-pace. For towns made through the API, send `"model_share": 0.15` and
-`"minds_wait": true` to `POST /api/simulations`. How it works:
+The town goes on while the model thinks, and slows down just enough for the
+answers to come in time: the speed you set is the most it does. The top bar then
+says "Waiting for the model". A model that needs more than a few seconds a line
+does not speak for them, because a conversation cannot wait. To have it speak all
+the same, tick **Wait for every answer** for a new town, set
+`DEFAULT_MINDS_WAIT=true`, or pass `--minds-wait` to `republic run`. Every tick
+then stops until everything is answered. Most calls are spoken lines, and
+`--set conversation.model_turns_per_day=30` limits those. How it works:
 [DECISION_ENGINE.md §7](docs/DECISION_ENGINE.md).
 
 #### Ollama on another computer
@@ -299,7 +300,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ## Using the app
 
-- **Top bar**: name, simulated date and time, population, play/pause, single
+- **Top bar**: name (click it to switch towns or create one), simulated date and time, population, play/pause, single
   step, speed (ticks per real second), settings (name labels; overlays for
   hunger, energy, loneliness and wealth).
 - **Town**: drag to pan, scroll to zoom, click a citizen or a building.
@@ -349,7 +350,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 381 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 406 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

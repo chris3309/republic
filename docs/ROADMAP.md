@@ -156,12 +156,14 @@
 
 - [x] Each citizen thinks by the rules or with a model; a share of founders or named ones, inherited by children, set per experiment arm or mid-run
 - [x] A queue for model decisions with priorities and deadlines, so ticks do not wait; a mode that does wait, for experiments
+- [x] The town slows down to the pace of its model, so that answers come in time; calls that are given up are ended and keep their place until then
 - [x] Seventeen kinds of decisions in a registry: crises, children, partners, homes, evictions, businesses, prices, promises, the council, laws and votes, goals, plans, the day and lessons
 - [x] A morning plan by the model, as a factor in Tier 2 choices
 - [x] Lessons chosen and worded by the model, with the evidence still the engine's
 - [x] Every line of a model mind spoken by the model, within the daily limit
 - [x] Compact prompts, a situation cache, budgets per kind and `republic estimate-minds` for slow local models
 - [x] Minds compared in the Society tab, plan and decisions in the inspector, and the "Minds" experiment
+- [x] A form for new towns, with the share of model minds, and a menu to switch between towns
 - [ ] A run with a real model, and prompts tuned on what it does
 
 ## Next
@@ -203,7 +205,9 @@
 - Deals between citizens cover food and credits only, and deferred handovers
   always happen at the square at 18:00; there is no lending at interest and
   no way to renegotiate a deadline.
-- The UI shows the first simulation on the server; creating or switching
-  simulations is API-only for now (`POST /api/simulations`).
+- The UI can create towns and switch between them, but not delete one, and it sets
+  only the main options; the rest is API-only (`POST /api/simulations`).
+- A slow model (more than a few seconds a line) does not speak for model minds
+  unless the town waits for every answer.
 - Docker images are defined but were not built in the development
   environment (no Docker daemon there); local runs were verified without Docker.

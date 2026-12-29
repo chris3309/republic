@@ -115,7 +115,7 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
 - **Minds**: on the mock, a model mind follows the rules' own choice three times
   out of four and picks at random otherwise, so differences between the halves
   say nothing about a real model. The two halves share one town and affect each
-  other.
+  other. The baseline never uses a model, also when the other arm has a real one.
 - All of them run on the mock provider by default.
 
 ## Writing your own

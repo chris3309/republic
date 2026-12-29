@@ -1287,7 +1287,7 @@ about the shop.
 
 ### Thinking it over
 
-(A model mind picks which experiences to learn from and words the lesson itself;
+(A model mind picks up to two subjects and words the lesson from those itself;
 the numbers below are worked out the same way. DECISION_ENGINE.md §7.)
 
 Going to bed at home, or resting there, is a quiet moment. A citizen then
@@ -1399,10 +1399,15 @@ the world's rules:
 - **The council** (§9): what to propose is decided in the morning. When a member
   is still thinking as a vote is called, the vote stays open until they have
   answered or their time is up (48 ticks), and the law takes effect only then.
+- **Promises** (§12): someone asked whether to hand over what they owe thinks
+  about it for up to an hour, and nothing changes hands before that. If the other
+  has left when they decide to keep their word, they hand it over when the two
+  next meet, without another decision. Without an answer the rules' draw from the
+  first moment counts, at the latest just before the promise runs out.
 - **Plans for the day**: a factor `mind_plan` on Tier 2 options, never a new
   option.
-- **Lessons** (§15): the model chooses the subjects and the words; value and
-  evidence come from what happened.
+- **Lessons** (§15): the model chooses which subjects to put into words; value and
+  evidence come from what happened, for the subjects it left out as well.
 
 Metrics: `model_minds` (alive), and running totals `mind_questions`,
 `mind_calls`, `mind_answers`, `mind_fallbacks`, with `minds_waiting` now.

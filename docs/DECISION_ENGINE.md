@@ -447,7 +447,7 @@ The simulation works with cognition disabled (`cognition.enabled = false`).
 
 A decision still running at its round's deadline counts as
 timed out: the tick goes on and that citizen uses Tier 2. Its thread finishes
-in the background and its answer is dropped. Ollama's `think` flag is sent as
+in the background, hangs up as soon as it can, and its answer is dropped. Ollama's `think` flag is sent as
 `false` by default (`OLLAMA_THINK`), so models that can reason first answer
 straight away; some Ollama versions refuse the flag for models that cannot
 think, and then it is no longer sent.
@@ -515,8 +515,8 @@ parents differ). Minors go by the rules until they grow up. With nobody on a
 model mind, a run is identical to one without this feature.
 
 As soon as one citizen has a model mind, the model is for model minds alone: the
-others use neither Tier 3 (§4) nor model-voiced dialogue. So the two groups
-differ in exactly one thing.
+others use neither Tier 3 (§4) nor model-voiced dialogue, also after the last
+model mind has died. So the two groups differ in exactly one thing.
 
 ### What the model decides
 
@@ -569,8 +569,10 @@ Answer: {"pick": "<id>", "why": "<one sentence, first person>"}
 The lines with a dash are the factors the rules recorded, put into words
 (`minds/words.py`), strongest first. The answer must fit a JSON schema whose ids
 are an enum of the options, and is checked again on arrival. Its length is
-capped (`max_answer_tokens` = 80; twice that for plans and lessons), and Ollama
-gets a `seed` derived from the citizen's own, drawn on the `minds` stream.
+capped (`max_answer_tokens` = 80; twice that for plans and lessons). Models that
+think before they answer need more: with `OLLAMA_THINK` on, or once an answer did
+not fit, the cap is `cognition.max_output_tokens`. Ollama gets a `seed` derived
+from the citizen's own, drawn on the `minds` stream.
 Whatever the model writes is cleaned, cut to 160 characters, stored and shown,
 and never interpreted.
 
@@ -589,14 +591,35 @@ was asked and a deadline (`minds/desk.py`).
 
 - **`minds.wait = false`** (default): the tick asks and goes on. Answers are used
   at the start of the first tick after they arrive. Where a choice is needed at
-  once (a crisis, meaning or keeping a promise), the rules' choice stands in, and
-  a late answer may still change it: they turn to something else, come to mean
-  the promise, or hand over what they owe if the two are still together. Every
-  other decision simply happens when the answer comes. A vote stays open until
-  the members who are still thinking have decided or run out of time.
-- **`minds.wait = true`** (experiments, `republic run --minds-wait`, and
-  `DEFAULT_MINDS_WAIT` for a server with a slow model): the tick waits for its
-  answers, each call up to `cognition.timeout_seconds`.
+  once (a crisis, meaning a promise), the rules' choice stands in, and a late
+  answer may still change it: they turn to something else, or come to mean the
+  promise. Every other decision simply happens when the answer comes. Someone
+  asked whether they hand over what they owe has an hour to decide, or until the
+  promise runs out. If the other has left by then, someone who decided to keep
+  their word does so when they next meet. A vote stays open until the members who
+  are still thinking have decided or run out of time.
+- **`minds.wait = true`** (experiments, `republic run --minds-wait`, "Wait for
+  every answer" for a new town, and `DEFAULT_MINDS_WAIT`): the tick waits for its
+  answers, each call up to `cognition.timeout_seconds`. All of a morning's
+  questions then hold up one tick.
+
+**Keeping pace.** Deadlines are in ticks, and how long a tick lasts is up to
+whoever runs the town. With `wait = false`, `speed` is the most it does: the next
+tick starts later while an open question would otherwise miss its deadline
+(`MindDesk.holds_back`). How long that takes is estimated from the latest calls
+and the questions in front. What is needed first goes to the model first. An
+answer needed in 40 ticks holds each of them back by a fortieth of the time it
+takes, so the work of 06:00 is spread over the morning. No tick is held back for
+longer than `slowest_tick_seconds` (120; 0 never slows the town). This changes
+when a tick starts, never what happens in it, so it plays no part in a replay.
+The top bar says "Waiting for the model" meanwhile. If the rules still had to
+make most of the last day's decisions, the Society tab says so.
+
+**Places at the model.** `cognition.max_concurrency` limits the calls of model
+minds and spoken lines together (`cognition/calls.py`). A call the town no longer
+waits for keeps its place until it has ended, so a slow server is never sent more
+than that. Ollama's answers are read as they are written: once nobody needs an
+answer any more, the connection is closed and Ollama stops writing it.
 
 Before anything is carried out the engine checks that it is still possible. The
 rules decide instead, recorded as `fallback` with a reason, when the answer is
@@ -604,13 +627,18 @@ rules decide instead, recorded as `fallback` with a reason, when the answer is
 `timeout` or an `error`, or when nobody was asked: `budget` (today's calls of
 that kind), `money` (the caps in §4), `queue_full` or `unavailable` (no
 connection details). A full queue (`max_waiting` = 100) drops the least pressing
-question first.
+question first. A question that was given up before the model got to it does not
+count towards the day's calls. The inspector and the Society tab show all of
+these; only a crisis left to the rules is also an event.
 
-**The situation cache.** An answer is used again, for anyone, when the same
-question comes up with the same options in the same situation within
+**The situation cache.** A citizen's answer is used again when the same question
+comes up for them with the same options in the same situation within
 `cache_ticks` (288, three days). The situation is a coarse summary (personality
 in words, days of money, food, work, partner, children, mood) plus the
-considerations in the prompt. `lessons` are never reused.
+considerations in the prompt. Those include what is at stake: what a promise is
+worth to them, how much rent is owed, the price of each home. `lessons` are never
+reused. With `share_answers` an answer also serves anyone else in the same
+situation, which saves calls and makes people who are alike decide alike.
 
 **Records and replay.** Every question is recorded with `decided_by` (`model`,
 `cache` or `fallback`), the reason, the latency, and the tick at which the answer
@@ -639,7 +667,8 @@ the engine lists up to six subjects the experiences were about, with how often
 each went well or badly. The model picks up to two, says whether each went well,
 and words the lesson. Value, evidence and confidence are still computed from the
 experiences. If the model's verdict contradicts them, its words are not used.
-Experiences it did not pick are let go without a conclusion.
+What it did not pick is thought over as the rules would (SIMULATION_RULES.md
+§15), so a model mind learns as much from its days as anyone else.
 
 ### Dialogue
 
@@ -647,16 +676,19 @@ A model mind's lines are written by the model, up to `model_turns_per_day` a day
 for the town. Everyone else in the conversation uses the rule-based speaker, and
 so do conversations with a minor. A line has to be said within its tick, so with
 `minds.wait = false` this is the one thing a tick still waits for, at most
-`dialogue_seconds` (20) in all. While decisions are waiting for a free place at
-the model, lines go to the rule-based speaker, recorded as `queue_full`.
+`dialogue_seconds` (5) in all. A line is not asked for if the latest calls took
+longer than the time that is left, or while decisions are waiting for a free
+place at the model (`queue_full`): the rule-based speaker says it. So a model
+that needs more than a few seconds decides but does not speak, unless
+`minds.wait` is on.
 
 ### Budgets, and how long it takes
 
 `minds.budgets` changes the calls a day of any kind, per citizen and for the
 town. The money caps of §4 apply on top; `per_agent_daily_budget` and
 `global_daily_budget` do not. `republic estimate-minds` runs a town on the mock
-provider and counts the calls a configuration would make, by kind, and how long
-they would take at a given number of seconds per call.
+provider and counts the calls a configuration would make, by kind, how long they
+would take at a given number of seconds per call, and how far that slows the town.
 
 The mock provider answers a model mind's question with the rules' own choice
 three times out of four, and otherwise with a random option. That exercises the
