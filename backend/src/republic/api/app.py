@@ -18,16 +18,15 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from republic.api.families import family_overview
 from republic.api.manager import ManagedSimulation, SimulationManager
 from republic.api.schemas import (
-    AgreementView,
+    AgreementList,
     CitizenDetail,
     CivicOverview,
     ControlRequest,
     CreateSimulation,
     FamilyOverview,
-    ModelPerformance,
+    PerformanceReport,
     RelationshipGraph,
     RestoreRequest,
     SimulationSummary,
@@ -36,18 +35,15 @@ from republic.api.schemas import (
     WorldView,
 )
 from republic.api.settings import Settings
-from republic.api.views import (
-    agreement_view,
-    citizen_detail,
-    civic_overview,
-    relationship_graph,
-)
+from republic.api.timings import EndpointLog, TimeRequests
 from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
 from republic.simulation.config import SimulationConfig, government_preset
 
 log = logging.getLogger("republic.api")
+# Which tick an answer is from, for lists that have no room to say so themselves.
+AS_OF_TICK = "X-As-Of-Tick"
 ALEMBIC_DIR = Path(__file__).resolve().parents[3] / "alembic"
 
 
@@ -120,7 +116,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[AS_OF_TICK],
     )
+
+    def endpoint_log(sim_id: str) -> EndpointLog | None:
+        m = manager.sims.get(sim_id)
+        return m.endpoints if m else None
+
+    app.add_middleware(TimeRequests, log_for=endpoint_log)
 
     def managed(sim_id: str) -> ManagedSimulation:
         try:
@@ -151,62 +154,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return managed(sim_id).summary()
 
     @app.get("/api/simulations/{sim_id}/performance")
-    async def get_performance(sim_id: str) -> ModelPerformance:
-        # Never wait for the tick lock: the request being inspected may hold it.
-        service = managed(sim_id).sim.cognition
-        return service.monitor.snapshot(service.provider.name)
+    async def get_performance(sim_id: str) -> PerformanceReport:
+        return managed(sim_id).performance()
 
-    # Handlers that read the world take `m.lock`, so they wait for a running
-    # tick to finish instead of reading it half-done. Ticks run on a worker
-    # thread, so waiting here does not stop the server answering other calls.
-    # The world itself is served from the end of the last tick when a model
-    # makes ticks slow (see `ManagedSimulation.world_json`).
+    # The world is never read half-way through a tick. These views come from
+    # the end of the last finished tick (see `ManagedSimulation.view`), already
+    # turned into JSON, so with a slow model nobody waits for the running tick.
+
+    async def finished(m: ManagedSimulation, key: str) -> Response:
+        view = await m.view(key)
+        return Response(content=view.body, media_type="application/json")
 
     @app.get("/api/simulations/{sim_id}/world", response_model=WorldView)
     async def get_world(sim_id: str) -> Response:
         m = managed(sim_id)
         return Response(content=await m.world_json(), media_type="application/json")
 
-    @app.get("/api/simulations/{sim_id}/citizens/{citizen_id}")
-    async def get_citizen(sim_id: str, citizen_id: str) -> CitizenDetail:
+    @app.get("/api/simulations/{sim_id}/citizens/{citizen_id}", response_model=CitizenDetail)
+    async def get_citizen(sim_id: str, citizen_id: str) -> Response:
         m = managed(sim_id)
-        async with m.lock:
-            c = m.sim.citizens.get(citizen_id)
-            if c is None:
-                raise HTTPException(status_code=404, detail="citizen not found")
-            return citizen_detail(m.sim, c)
+        if citizen_id not in m.sim.citizens:
+            raise HTTPException(status_code=404, detail="citizen not found")
+        m.views.looked_at(citizen_id)
+        return await finished(m, citizen_id)
 
-    @app.get("/api/simulations/{sim_id}/agreements")
-    async def get_agreements(sim_id: str, open_only: bool = False) -> list[AgreementView]:
+    @app.get("/api/simulations/{sim_id}/agreements", response_model=AgreementList)
+    async def get_agreements(sim_id: str, open_only: bool = False) -> Response:
         """Open agreements and those closed in the last few days, newest first."""
-        m = managed(sim_id)
-        async with m.lock:
-            sim = m.sim
-            found = [a for a in sim.state.agreements.agreements if a.open or not open_only]
-            found.sort(key=lambda a: (-a.made_tick, a.id))
-            return [agreement_view(sim, a) for a in found[:200]]
+        return await finished(managed(sim_id), "agreements:open" if open_only else "agreements")
 
-    @app.get("/api/simulations/{sim_id}/civics")
-    async def get_civics(sim_id: str) -> CivicOverview:
-        m = managed(sim_id)
-        async with m.lock:
-            return civic_overview(m.sim)
+    @app.get("/api/simulations/{sim_id}/civics", response_model=CivicOverview)
+    async def get_civics(sim_id: str) -> Response:
+        return await finished(managed(sim_id), "civics")
 
-    @app.get("/api/simulations/{sim_id}/relationships")
-    async def get_relationships(sim_id: str) -> RelationshipGraph:
-        m = managed(sim_id)
-        async with m.lock:
-            return relationship_graph(m.sim)
+    @app.get("/api/simulations/{sim_id}/relationships", response_model=RelationshipGraph)
+    async def get_relationships(sim_id: str) -> Response:
+        return await finished(managed(sim_id), "relationships")
 
-    @app.get("/api/simulations/{sim_id}/families")
-    async def get_families(sim_id: str) -> FamilyOverview:
-        m = managed(sim_id)
-        async with m.lock:
-            return family_overview(m.sim)
+    @app.get("/api/simulations/{sim_id}/families", response_model=FamilyOverview)
+    async def get_families(sim_id: str) -> Response:
+        return await finished(managed(sim_id), "families")
+
+    # Handlers below that only query the database are plain `def` functions:
+    # FastAPI runs those on a worker thread, so a slow query does not hold up
+    # the event loop. The history was written at the end of the last tick.
 
     @app.get("/api/simulations/{sim_id}/events")
-    async def get_events(
+    def get_events(
         sim_id: str,
+        response: Response,
         citizen_id: str | None = None,
         types: Annotated[list[str] | None, Query(alias="type")] = None,
         since_tick: int | None = None,
@@ -215,8 +211,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     ) -> list[Event]:
         m = managed(sim_id)
-        async with m.lock:
-            m.flush()
+        response.headers[AS_OF_TICK] = str(m.saved_tick)
         rows = m.repo.query_events(
             sim_id,
             citizen_id=citizen_id,
@@ -244,12 +239,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ]
 
     @app.get("/api/simulations/{sim_id}/metrics")
-    async def get_metrics(
-        sim_id: str, limit: Annotated[int, Query(ge=1, le=5000)] = 720
+    def get_metrics(
+        sim_id: str,
+        response: Response,
+        limit: Annotated[int, Query(ge=1, le=5000)] = 720,
     ) -> list[dict[str, float]]:
         m = managed(sim_id)
-        async with m.lock:
-            m.flush()
+        response.headers[AS_OF_TICK] = str(m.saved_tick)
         return m.repo.metrics_history(sim_id, limit=limit)
 
     @app.post("/api/simulations/{sim_id}/control")
@@ -265,8 +261,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ctl.pause()
             for _ in range(body.steps):
                 await ctl.step()
-            async with m.lock:
-                m.flush()
         elif body.action == "speed":
             if body.speed is None:
                 raise HTTPException(status_code=422, detail="speed is required")
@@ -274,12 +268,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ctl.set_speed(body.speed)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from None
-        m.save_status()
+        await asyncio.to_thread(m.save_status)
         m.broadcast_status()
         return m.summary()
 
     @app.get("/api/simulations/{sim_id}/snapshots")
-    async def list_snapshots(sim_id: str) -> list[SnapshotInfo]:
+    def list_snapshots(sim_id: str) -> list[SnapshotInfo]:
         managed(sim_id)
         return [
             SnapshotInfo(id=i, tick=t, label=label)
@@ -327,6 +321,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # tick at once, and the running tick's message follows.)
         world = await m.world_json()
         queue = m.subscribe()
+        # A world kept from before a pause or a change of speed still shows the old one.
+        queue.put_nowait(m.status_json())
         hello = '{"type":"hello","world":' + world + "}"
         try:
             await websocket.send_text(hello)

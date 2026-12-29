@@ -69,6 +69,16 @@ class Outcome(BaseModel):
 
 RecordSink = Callable[[CognitionRecord], None]
 
+# Recorded for a line the model was never asked for (see `SpeechRound`).
+OUT_OF_TIME = "no time left this tick"
+
+
+class OutOfTimeError(Exception):
+    """This tick's time for model-written lines ran out before the line was asked for."""
+
+    def __init__(self) -> None:
+        super().__init__(OUT_OF_TIME)
+
 
 class ReplayCognitionProvider:
     """Replays recorded responses: a finished run can be re-run with no model."""
@@ -91,12 +101,56 @@ class ReplayCognitionProvider:
         rec = self._by_key.get((tick, citizen_id, trigger))
         if rec is None:
             raise LookupError("no recorded response for this request")
+        if rec.error == OUT_OF_TIME:
+            # Treat it as the run did: not a call, and not counted as one.
+            raise OutOfTimeError
         return ProviderResult(
             raw_text=rec.raw_text,
             tokens_in=rec.tokens_in,
             tokens_out=rec.tokens_out,
             cost_micro_usd=rec.cost_micro_usd,
         )
+
+
+class SpeechRound:
+    """The model calls of one tick's conversations, sharing one deadline.
+
+    Lines of a conversation are asked for one after another, so without a
+    shared deadline a slow model could hold up a tick for a timeout per line.
+    A call still running at the deadline counts as timed out, and lines not yet
+    asked for raise `OutOfTimeError`. The rule-based speaker takes over both.
+    """
+
+    def __init__(self, service: CognitionService) -> None:
+        self._service = service
+        self._deadline = time.monotonic() + service.config.timeout_seconds
+        # Calls get threads of their own, so that a late one can be left behind.
+        # No line is asked for after the deadline, so late ones never block others.
+        self._pool = ThreadPoolExecutor(max_workers=max(1, service.config.max_concurrency))
+
+    def __enter__(self) -> SpeechRound:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def speak(self, request: SpeechRequest) -> ProviderResult:
+        """Safe to call from the threads that plan conversations in parallel."""
+        speak = getattr(self._service.provider, "speak", None)
+        if speak is None:
+            raise LookupError("provider cannot speak")
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise OutOfTimeError
+        monitor = self._service.monitor
+        key = monitor.start(request)
+        call = self._pool.submit(monitor.run, key, partial(speak, request))
+        try:
+            return call.result(timeout=left)
+        except FutureTimeout:
+            timeout = TimeoutError("provider timed out")
+            monitor.finish(key, timeout)
+            raise timeout from None
 
 
 class CognitionService:
@@ -163,6 +217,10 @@ class CognitionService:
             return 0
         return max(0, daily_cap - self.state.stats.speech_calls_today - allotted)
 
+    def speech_round(self) -> SpeechRound:
+        """Open the one round of model-written lines for this tick's conversations."""
+        return SpeechRound(self)
+
     def record_speech(
         self,
         request: SpeechRequest,
@@ -171,6 +229,10 @@ class CognitionService:
         error: str | None,
         timeout_cost: int = 0,
     ) -> None:
+        if isinstance(result, OutOfTimeError):
+            # The model was never asked, so this uses up no budget.
+            self._store(request, "", 0, 0, 0, valid=False, error=error)
+            return
         stats = self.state.stats
         stats.calls += 1
         stats.speech_calls += 1

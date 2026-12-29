@@ -49,6 +49,7 @@ from republic.agreements import keeping as agreements
 from republic.agreements.models import CREDITS
 from republic.agreements.offers import Offer, accept_probability, offers_for
 from republic.cognition.provider import ProviderResult
+from republic.cognition.service import SpeechRound
 from republic.cognition.speech import (
     EVERYONE,
     TONE_VALUE,
@@ -498,6 +499,7 @@ def _model_turn(
     plan: _Plan,
     speaker: Citizen,
     moves: list[Move],
+    speech: SpeechRound,
 ) -> tuple[Move, str | None, float, str] | None:
     """Ask the provider for this line. None means fall back to the rules."""
     others = [o for o in plan.present if o != speaker.id]
@@ -532,12 +534,8 @@ def _model_turn(
     reserve = max(convo.peak_cost, sim.cognition.reserve_for(request))
     if not convo.money_left or reserve > convo.money_left:
         return None
-    speak = getattr(sim.cognition.provider, "speak", None)
     try:
-        if speak is None:
-            raise LookupError("provider cannot speak")
-        monitor = sim.cognition.monitor
-        result = monitor.run(monitor.start(request), lambda: speak(request))
+        result = speech.speak(request)
     except Exception as exc:  # any provider failure means: use the rules
         cost = reserve if isinstance(exc, TimeoutError) else 0
         convo.money_left -= cost
@@ -585,8 +583,12 @@ def max_turns(sim: Simulation, convo: Conversation) -> int:
     return cfg.max_turns + extra
 
 
-def plan(sim: Simulation, convo: Conversation) -> None:
-    """Decide every turn. Reads the world; writes only to `convo`."""
+def plan(sim: Simulation, convo: Conversation, speech: SpeechRound | None = None) -> None:
+    """Decide every turn. Reads the world; writes only to `convo`.
+
+    `speech` is where lines written by a model come from; without it every line
+    comes from the rules.
+    """
     rng = random.Random(convo.seed)
     state = _Plan(
         present=list(convo.participants),
@@ -600,9 +602,9 @@ def plan(sim: Simulation, convo: Conversation) -> None:
         speaker = _next_speaker(sim, convo, state, rng)
         moves = available_moves(sim, speaker, state, len(convo.turns), convo)
         voiced = None
-        if model_left > 0:
+        if speech is not None and model_left > 0:
             model_left -= 1
-            voiced = _model_turn(sim, convo, state, speaker, moves)
+            voiced = _model_turn(sim, convo, state, speaker, moves, speech)
         if voiced is not None:
             move, to_id, tone, text = voiced
             by_model = True
@@ -1050,11 +1052,15 @@ def run_all(sim: Simulation, convos: list[Conversation]) -> None:
     # Each worker plans against its own share. Completion order cannot affect spending.
     for convo in voiced:
         convo.money_left = service.remaining_money() // len(voiced)
-    if len(voiced) > 1 and sim.cfg.cognition.max_concurrency > 1:
-        with ThreadPoolExecutor(max_workers=sim.cfg.cognition.max_concurrency) as pool:
-            list(pool.map(lambda c: plan(sim, c), voiced))
-    else:
-        for convo in voiced:
-            plan(sim, convo)
+    if voiced:
+        # All of them share one deadline, so together they add at most one
+        # timeout to the tick. Lines it leaves out are said by the rules.
+        with service.speech_round() as speech:
+            if len(voiced) > 1 and sim.cfg.cognition.max_concurrency > 1:
+                with ThreadPoolExecutor(max_workers=sim.cfg.cognition.max_concurrency) as pool:
+                    list(pool.map(lambda c: plan(sim, c, speech), voiced))
+            else:
+                for convo in voiced:
+                    plan(sim, convo, speech)
     for convo in convos:
         apply(sim, convo)

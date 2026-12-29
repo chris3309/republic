@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
-from sqlalchemy import Engine, create_engine, delete, func, select
+from sqlalchemy import Engine, create_engine, delete, func, insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from republic.cognition.service import CognitionRecord
@@ -19,6 +19,7 @@ from republic.events.models import Event
 from republic.persistence.models import (
     Base,
     CognitionRow,
+    EventActorRow,
     EventRow,
     MetricRow,
     SimulationRow,
@@ -87,7 +88,14 @@ class Repository:
 
     def delete_simulation(self, sim_id: str) -> None:
         with self.session() as s:
-            for model in (EventRow, TransactionRow, MetricRow, CognitionRow, SnapshotRow):
+            for model in (
+                EventActorRow,
+                EventRow,
+                TransactionRow,
+                MetricRow,
+                CognitionRow,
+                SnapshotRow,
+            ):
                 s.execute(delete(model).where(model.simulation_id == sim_id))
             s.execute(delete(SimulationRow).where(SimulationRow.id == sim_id))
 
@@ -131,9 +139,10 @@ class Repository:
             if row is None:
                 raise KeyError(sim_id)
             row.status, row.current_tick, row.speed = status, tick, speed
-            s.execute(
-                delete(EventRow).where(EventRow.simulation_id == sim_id, EventRow.seq >= next_event)
-            )
+            for stream in (EventActorRow, EventRow):
+                s.execute(
+                    delete(stream).where(stream.simulation_id == sim_id, stream.seq >= next_event)
+                )
             s.execute(
                 delete(TransactionRow).where(
                     TransactionRow.simulation_id == sim_id, TransactionRow.seq >= next_tx
@@ -174,6 +183,15 @@ class Repository:
                 )
                 for e in events
             )
+            # dict.fromkeys keeps each id once, in order (a set would not keep the order).
+            actors = [
+                {"simulation_id": sim_id, "actor_id": actor, "seq": e.seq}
+                for e in events
+                for actor in dict.fromkeys(e.actor_ids)
+            ]
+            if actors:
+                s.flush()  # the events first: these rows refer to them
+                s.execute(insert(EventActorRow), actors)
             s.add_all(
                 TransactionRow(
                     simulation_id=sim_id,
@@ -209,8 +227,25 @@ class Repository:
         min_importance: float = 0.0,
         limit: int = 200,
     ) -> list[EventRow]:
+        """The latest events that match, newest first."""
         with self.session() as s:
-            stmt = select(EventRow).where(EventRow.simulation_id == sim_id)
+            if citizen_id is None:
+                stmt = select(EventRow).where(EventRow.simulation_id == sim_id)
+                latest_first = EventRow.seq.desc()
+            else:
+                stmt = (
+                    select(EventRow)
+                    .join(
+                        EventActorRow,
+                        (EventActorRow.simulation_id == EventRow.simulation_id)
+                        & (EventActorRow.seq == EventRow.seq),
+                    )
+                    .where(
+                        EventActorRow.simulation_id == sim_id, EventActorRow.actor_id == citizen_id
+                    )
+                )
+                # Order by the actor's rows: their index is already in this order.
+                latest_first = EventActorRow.seq.desc()
             if types:
                 stmt = stmt.where(EventRow.type.in_(types))
             if since_tick is not None:
@@ -219,17 +254,7 @@ class Repository:
                 stmt = stmt.where(EventRow.tick <= until_tick)
             if min_importance > 0:
                 stmt = stmt.where(EventRow.importance >= min_importance)
-            stmt = stmt.order_by(EventRow.seq.desc())
-            if citizen_id is None:
-                return list(s.scalars(stmt.limit(limit)))
-            # JSON array containment differs per database; filter in Python.
-            out: list[EventRow] = []
-            for row in s.scalars(stmt.limit(limit * 20)):
-                if citizen_id in row.actor_ids:
-                    out.append(row)
-                    if len(out) >= limit:
-                        break
-            return out
+            return list(s.scalars(stmt.order_by(latest_first).limit(limit)))
 
     def metrics_history(self, sim_id: str, limit: int = 2000) -> list[dict[str, float]]:
         with self.session() as s:

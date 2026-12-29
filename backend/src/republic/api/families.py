@@ -24,6 +24,7 @@ STATUS_ORDER = {"together": 0, "widowed": 1, "apart": 2}
 
 def family_overview(sim: Simulation) -> FamilyOverview:
     return FamilyOverview(
+        as_of_tick=sim.clock.tick,
         people=[_member(sim, c) for c in sim.state.citizens],
         couples=_couples(sim),
         growing_close=_growing_close(sim),

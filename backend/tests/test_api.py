@@ -28,6 +28,7 @@ def _reset_postgres() -> None:
     eng = create_engine(url)
     with eng.begin() as conn:
         for table in (
+            "event_actors",
             "cognition_records",
             "metrics",
             "transactions",
@@ -154,8 +155,8 @@ def test_events_citizen_detail_and_metrics(client: TestClient) -> None:
     assert set(detail["promises"]) == {"kept", "broken", "trustworthiness", "reputation_immune"}
     assert isinstance(detail["agreements"], list)
     deals = client.get(f"/api/simulations/{sim_id}/agreements").json()
-    assert isinstance(deals, list)
-    for deal in deals:
+    assert deals["as_of_tick"] == 193
+    for deal in deals["agreements"]:
         assert deal["terms"] and deal["outcome"] in ("open", "kept", "broken", "lapsed", "void")
         involved = client.get(f"/api/simulations/{sim_id}/citizens/{deal['proposer']['id']}")
         assert deal["id"] in [a["id"] for a in involved.json()["agreements"]]
@@ -281,9 +282,11 @@ def test_server_answers_while_a_tick_waits_on_a_model(tmp_path: Path) -> None:
         assert world.status_code == 200 and world.json()["width"] > 0
         with c.websocket_connect(f"/ws/simulations/{sim_id}") as ws:
             assert json.loads(ws.receive_text())["type"] == "hello"
+            # The world is from before the pause; the status after it is not.
+            assert json.loads(ws.receive_text())["simulation"]["running"] is False
+        civics = c.get(f"/api/simulations/{sim_id}/civics")
+        assert civics.json()["as_of_tick"] == world.json()["simulation"]["tick"]
         assert time.monotonic() - started < 1.0  # none of these waited for the tick
-        # Other reads wait for the tick to end, then answer.
-        assert c.get(f"/api/simulations/{sim_id}/civics").status_code == 200
         sim.step = real_step
 
 

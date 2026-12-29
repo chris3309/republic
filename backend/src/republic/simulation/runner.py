@@ -25,6 +25,7 @@ import asyncio
 import contextlib
 import json
 import time
+from collections import deque
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -145,6 +146,10 @@ class SimulationController:
             self._running.set()
         self._stopped = False
         self.lock = asyncio.Lock()
+        # Wall-clock lengths of the latest ticks, and when the one now running
+        # began: shown on the Performance tab, never used by the simulation.
+        self.tick_seconds: deque[float] = deque(maxlen=200)
+        self.tick_started: float | None = None
 
     @property
     def running(self) -> bool:
@@ -177,6 +182,7 @@ class SimulationController:
         (shutdown, restore) it still waits for the tick to finish before the
         lock is released: nothing else may touch the world mid-tick.
         """
+        started = self.tick_started = time.monotonic()
         work = asyncio.ensure_future(asyncio.to_thread(self.sim.step))
         try:
             # `shield` keeps a cancellation from reaching the work itself.
@@ -185,6 +191,9 @@ class SimulationController:
             with contextlib.suppress(Exception):
                 await work
             raise
+        finally:
+            self.tick_started = None
+            self.tick_seconds.append(time.monotonic() - started)
 
     async def run_forever(self) -> None:
         while not self._stopped:

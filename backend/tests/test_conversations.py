@@ -12,6 +12,7 @@ from republic.agents import conversation
 from republic.agents.citizen import Activity, Citizen
 from republic.cognition.mock import MockCognitionProvider
 from republic.cognition.provider import CognitionRequest, ProviderResult
+from republic.cognition.service import OUT_OF_TIME, CognitionRecord, ReplayCognitionProvider
 from republic.cognition.speech import MoveKind, SpeechRequest
 from republic.events.models import Event
 from republic.memory.models import KnowledgeSource
@@ -261,3 +262,73 @@ def test_parallel_dialogue_shares_remaining_decision_budget() -> None:
     assert len(provider.requests) == 2
     assert all(len(c.calls) == 1 for c in convos)
     assert sim.cognition.remaining_money() == 0
+
+
+def _speak_after(seconds: float) -> Speaker:
+    def choose(req: SpeechRequest) -> dict[str, str]:
+        time.sleep(seconds)
+        return {"move": req.moves[0].id, "to": "everyone", "tone": "warm", "text": "At last."}
+
+    return Speaker(choose)
+
+
+def test_model_lines_share_one_deadline_per_tick() -> None:
+    config = town(join_chance=0.0, model_share=1.0)
+    config.cognition.timeout_seconds = 0.5
+    config.cognition.max_concurrency = 2
+    speaker = _speak_after(0.2)
+    sim = Simulation.create(config, provider=speaker)
+    people = sim.alive[:6]
+    gather(sim, people)
+    convos = [
+        conversation.Conversation(
+            id=str(i),
+            location_id=people[i].location_id,
+            participants=[people[i].id, people[i + 1].id],
+        )
+        for i in (0, 2, 4)
+    ]
+    started = time.monotonic()
+    conversation.run_all(sim, convos)
+    # One after another the lines would take 0.2 s each, and a timeout per
+    # conversation 1 s. Together they stop at the one deadline.
+    assert time.monotonic() - started < 0.9
+    turns = [t for c in convos for t in c.turns]
+    records = sim.state.cognition.records
+    late = [r for r in records if r.error == "provider timed out"]
+    unasked = [r for r in records if r.error == OUT_OF_TIME]
+    assert any(t.by_model for t in turns) and not all(t.by_model for t in turns)
+    # Every line was meant for the model, and is recorded whatever became of it.
+    assert len(records) == len(turns)
+    assert late and unasked
+    assert sum(t.by_model for t in turns) == sum(r.valid for r in records)
+    # Lines the model was never asked for use up no budget.
+    stats = sim.state.cognition.stats
+    assert stats.speech_calls == stats.speech_calls_today == len(records) - len(unasked)
+    assert stats.speech_calls == len(speaker.requests)
+
+
+def test_a_run_that_ran_out_of_time_replays_exactly() -> None:
+    def config() -> SimulationConfig:
+        made = town(population=12, model_share=1.0, model_turns_per_day=30)
+        made.cognition.timeout_seconds = 0.02
+        return made
+
+    def sometimes_slow(req: SpeechRequest) -> dict[str, str]:
+        if req.turn % 3 == 1:
+            time.sleep(0.03)
+        return {"move": req.moves[-1].id, "to": "everyone", "tone": "cold", "text": "Hm."}
+
+    original = Simulation.create(config(), provider=Speaker(sometimes_slow))
+    original.run(96)
+    # Through JSON, as they come back from the database.
+    records = [
+        CognitionRecord.model_validate_json(r.model_dump_json())
+        for r in original.state.cognition.records
+    ]
+    errors = {r.error for r in records}
+    assert {OUT_OF_TIME, "provider timed out", None} <= errors
+    replay = Simulation.create(config(), provider=ReplayCognitionProvider(records))
+    replay.run(96)
+    assert replay.digest == original.digest
+    assert replay.state.cognition.stats == original.state.cognition.stats

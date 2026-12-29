@@ -2,6 +2,7 @@
 
 republic run --citizens 20 --days 3 --seed 42 [--out runs/demo] [--government free]
 republic benchmark [--citizens 100 --days 30]
+republic benchmark-views [--citizens 30 --seconds 25 --call-seconds 1]
 republic serve [--host 0.0.0.0 --port 8000]
 republic replay runs/demo/snapshot.json --days 1
 republic check-provider --provider ollama [--model llama3.2:3b]
@@ -131,6 +132,18 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     return cmd_run(args)
 
 
+def cmd_benchmark_views(args: argparse.Namespace) -> int:
+    # Imported here because it brings in the whole web server.
+    from republic.api.view_benchmark import print_benchmark, run_view_benchmark
+
+    report = run_view_benchmark(args.citizens, args.seconds, args.call_seconds, args.timeout)
+    if args.json:
+        print(report.model_dump_json(indent=2))
+    else:
+        print_benchmark(report)
+    return 1 if report.failures else 0
+
+
 def cmd_replay(args: argparse.Namespace) -> int:
     sim = Simulation.from_snapshot_json(Path(args.snapshot).read_text())
     report = run_headless(sim, args.days * sim.clock.ticks_per_day, progress=True)
@@ -245,6 +258,16 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--government", choices=GOVERNMENTS, default="free")
     _provider_args(bench)
     bench.set_defaults(func=cmd_benchmark)
+
+    views = sub.add_parser(
+        "benchmark-views", help="time the inspector and tabs while a pretend model is slow"
+    )
+    views.add_argument("--citizens", type=int, default=30)
+    views.add_argument("--seconds", type=float, default=25.0, help="how long to watch")
+    views.add_argument("--call-seconds", type=float, default=1.0, help="time per model answer")
+    views.add_argument("--timeout", type=float, default=20.0, help="cognition.timeout_seconds")
+    views.add_argument("--json", action="store_true")
+    views.set_defaults(func=cmd_benchmark_views)
 
     check = sub.add_parser("check-provider", help="ask the Tier 3 provider one test question")
     _provider_args(check)
