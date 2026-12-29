@@ -23,7 +23,7 @@ from republic.agents.citizen import (
     Relationship,
 )
 from republic.agents.generation import FIRST_NAMES, SHIRT, TRAITS
-from republic.agents.utility import money_need
+from republic.agents.knowledge import money_need
 from republic.demographics.care import dependants, home_crowding
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind

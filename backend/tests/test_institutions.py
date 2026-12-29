@@ -259,12 +259,12 @@ def test_support_comes_from_each_citizens_situation() -> None:
         separate(sim, poor, sim.businesses[poor.employer_id], EventType.QUIT_JOB, "test")
     tax = REGISTRY["income_tax"]
     params = {"rate_pct": 20}
-    rich_s = sum(tax.appraise(sim, rich, outlook(sim, rich, inst), params).values())
-    poor_s = sum(tax.appraise(sim, poor, outlook(sim, poor, inst), params).values())
+    rich_s = sum(tax.appraise(outlook(sim, rich, inst), params).values())
+    poor_s = sum(tax.appraise(outlook(sim, poor, inst), params).values())
     assert rich_s < 0 < poor_s
     relief = REGISTRY["poor_relief"]
     relief_params = {"amount": 150, "threshold": 500}
-    assert sum(relief.appraise(sim, poor, outlook(sim, poor, inst), relief_params).values()) > 0.5
+    assert sum(relief.appraise(outlook(sim, poor, inst), relief_params).values()) > 0.5
 
 
 def test_philosopher_king_rules_by_decree() -> None:
@@ -350,8 +350,7 @@ def test_a_stressed_town_founds_its_own_council() -> None:
     tuning changes, pick a seed where it happens and keep the assertions.)"""
     sim = make_sim(population=40, seed=7)
     sim.cfg.invariant_check_interval = 96
-    # This town forms its council on day 10 and misses quorum five times
-    # before enough members attend on day 16.
+    # Allow enough time for a drive, travel to the square and a meeting with quorum.
     sim.run(16 * sim.clock.ticks_per_day)
     inst = civics.council(sim)
     assert inst is not None
@@ -373,13 +372,13 @@ def test_empty_shelves_and_hunger_turn_members_against_a_price_cap() -> None:
     option = civics.Option("repeal", "price_cap", {"max_price": 30}, inst.law_of("price_cap"))
     believe(member, f"stock:food:{shop.id}", 20, KnowledgeSource.OBSERVATION, tick)
     member.needs.hunger = 20.0
-    stocked, _ = civics.support(sim, member, outlook(sim, member, inst), option)
+    stocked, _ = civics.support(outlook(sim, member, inst), option)
     # Later they find the shop empty, and they are hungry.
     believe(member, f"stock:food:{shop.id}", 0, KnowledgeSource.OBSERVATION, tick + 1)
     member.needs.hunger = 85.0
     view = outlook(sim, member, inst)
     assert view.seen_shortage and view.shortage_share > 0 and view.hunger == 0.85
-    empty, factors = civics.support(sim, member, view, option)
+    empty, factors = civics.support(view, option)
     assert empty > stocked + 0.5
     assert factors["empty_shelves"] > 0  # repealing the cap answers the empty shelves
     # Old news does not count: an empty shelf seen three days ago is forgotten here.

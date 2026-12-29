@@ -6,6 +6,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+from republic.agents.citizen import IntentionKind
+
 
 class ActionKind(StrEnum):
     MOVE = "move"
@@ -37,3 +39,20 @@ class Action(BaseModel):
     institution_id: str | None = None
     # Free-form origin label ("routine", "utility", "cognition", "test").
     origin: str = "routine"
+
+
+class Scored(BaseModel):
+    kind: IntentionKind
+    location_id: str | None = None
+    target_citizen_id: str | None = None
+    business_id: str | None = None
+    quantity: int = 0
+    term_id: str | None = None  # APPOINTMENT: the agreement term it serves
+    institution_id: str | None = None
+    utility: float = 0.0
+    factors: dict[str, float] = {}
+    duration_ticks: int = 4
+
+    @property
+    def target(self) -> str | None:
+        return self.target_citizen_id or self.business_id or self.institution_id or self.location_id

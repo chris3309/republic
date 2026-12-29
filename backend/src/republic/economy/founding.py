@@ -7,9 +7,11 @@ import math
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen, VentureDecision, VenturePlan
+from republic.agents.knowledge import expected_daily_food_cost, known_groceries
 from republic.demographics.care import dependants
 from republic.economy import market
 from republic.economy.business import (
+    SHIFT,
     Business,
     BusinessKind,
 )
@@ -24,14 +26,9 @@ if TYPE_CHECKING:
 
 OBS = KnowledgeSource.OBSERVATION
 
-# What each kind of business sells, the skill it rewards, its shift and how
+# What each kind of business sells, and how
 # citizen-founded ones are named.
 PRODUCT = {BusinessKind.GROCERY: FOOD, BusinessKind.FARM: FOOD, BusinessKind.WORKSHOP: RAW}
-SHIFT = {
-    BusinessKind.GROCERY: (10 * 60, 18 * 60),
-    BusinessKind.FARM: (7 * 60, 15 * 60),
-    BusinessKind.WORKSHOP: (7 * 60, 15 * 60),
-}
 NAME_SUFFIX = {
     BusinessKind.GROCERY: "Grocer",
     BusinessKind.FARM: "Market Garden",
@@ -92,8 +89,6 @@ def construction_quote(sim: Simulation, site: Location) -> tuple[Business | None
 
 
 def daily_food_cost(sim: Simulation, c: Citizen) -> int:
-    # Imported here to avoid a cycle (utility imports this module).
-    from republic.agents.utility import expected_daily_food_cost
 
     return expected_daily_food_cost(sim, c)
 
@@ -111,20 +106,6 @@ def funds_needed(sim: Simulation, c: Citizen, kind: BusinessKind, site: Location
 # -- opportunity, from the citizen's own beliefs -------------------------------
 
 
-def _known_groceries(sim: Simulation, c: Citizen) -> list[Business]:
-    out = []
-    for b in sim.state.businesses:
-        if b.business_kind != BusinessKind.GROCERY:
-            continue
-        if f"price:food:{b.id}" not in c.beliefs:
-            continue
-        closed = c.beliefs.get(f"closed:{b.id}")
-        if closed is not None and closed.value is True:
-            continue
-        out.append(b)
-    return out
-
-
 def opportunity(sim: Simulation, c: Citizen, kind: BusinessKind) -> float:
     """How promising this kind of business looks to this citizen (0..1).
 
@@ -133,7 +114,7 @@ def opportunity(sim: Simulation, c: Citizen, kind: BusinessKind) -> float:
     food they think is left, and (for workers) whether their farm is short of
     raw materials.
     """
-    shops = _known_groceries(sim, c)
+    shops = [b for b in known_groceries(sim, c) if f"price:food:{b.id}" in c.beliefs]
     short = 0
     for b in shops:
         stock = c.beliefs.get(f"stock:food:{b.id}")
@@ -156,7 +137,7 @@ def opportunity(sim: Simulation, c: Citizen, kind: BusinessKind) -> float:
     starved_of_raw = (
         employer is not None
         and employer.business_kind == BusinessKind.FARM
-        and employer.inventory.get(RAW, 0) == 0
+        and belief_int(c, f"raw_shortage:{employer.id}") == 1
     )
     return (0.15 + (0.35 if starved_of_raw else 0.0)) / max(1, rivals)
 

@@ -42,6 +42,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Activity, Citizen, LifeStage
+from republic.agents.perception import citizen_context, visibly_starving
+from republic.agents.social import willingness
 from republic.agreements import keeping as agreements
 from republic.agreements.models import CREDITS
 from republic.agreements.offers import Offer, accept_probability, offers_for
@@ -56,7 +58,7 @@ from republic.cognition.speech import (
     Tone,
     parse_speech,
 )
-from republic.cognition.triggers import citizen_context, sanitize
+from republic.cognition.triggers import sanitize
 from republic.economy.ledger import FOOD
 from republic.events.models import EventType
 from republic.memory.models import Belief, KnowledgeSource, MemoryKind
@@ -82,7 +84,6 @@ SHAREABLE_PREFIXES = (
 MAX_FACT_MOVES = 3
 MAX_OPINION_MOVES = 2
 HUNGRY = 60.0
-VISIBLY_STARVING = 80.0
 
 
 @dataclass
@@ -179,14 +180,6 @@ def _opinions(c: Citizen, present: list[str]) -> list[tuple[str, float]]:
     return found[:MAX_OPINION_MOVES]
 
 
-def willingness(giver: Citizen, receiver: Citizen) -> float:
-    rel = giver.relationships.get(receiver.id)
-    p = giver.personality
-    affinity = rel.affinity if rel else 0.0
-    family = 0.35 if rel is not None and (rel.is_family or rel.is_partner) else 0.0
-    return 0.5 * p.empathy + 0.35 * affinity + family - 0.3 * p.greed
-
-
 @dataclass
 class _Plan:
     """Planning state for one conversation (local copies, never the world)."""
@@ -269,7 +262,7 @@ def available_moves(
         add(MoveKind.ASK_FOOD, "Ask for some food (you are hungry and have none)")
     for o in others:
         asked = plan.asked_by.get(o) == c.id
-        starving = sim.citizens[o].needs.hunger >= VISIBLY_STARVING
+        starving = visibly_starving(sim.citizens[o])
         if plan.food[c.id] >= (1 if asked else 2) and (asked or starving):
             name = sim.name_of(o)
             add(
@@ -293,8 +286,8 @@ def available_moves(
                 sim,
                 c,
                 plan.present,
-                plan.food,
-                plan.money,
+                plan.food[c.id],
+                plan.money[c.id],
                 plan.asked_by,
                 excluded,
                 len(convo.offers),
@@ -377,14 +370,19 @@ def _rule_turn(
         elif m.kind == MoveKind.ASK_FOOD:
             w = 4.0
         elif m.kind == MoveKind.OFFER_FOOD:
-            receiver = sim.citizens[m.ref or ""]
-            w = 3.0 * max(0.0, willingness(speaker, receiver))
+            w = 3.0 * max(0.0, willingness(speaker, m.ref or ""))
             if speaker.id in plan.pending:
                 w *= 0.5  # asked to sell, giving it away is less expected
         elif m.kind == MoveKind.PROPOSE:
             w = convo.offers[m.ref or ""].weight
         elif m.kind in (MoveKind.ACCEPT, MoveKind.DECLINE):
-            yes = accept_probability(sim, speaker, convo.offers[m.ref or ""], plan.food, plan.money)
+            yes = accept_probability(
+                sim,
+                speaker,
+                convo.offers[m.ref or ""],
+                plan.food[speaker.id],
+                plan.money[speaker.id],
+            )
             w = yes if m.kind == MoveKind.ACCEPT else 1.0 - yes
         elif m.kind == MoveKind.WORD:
             belief = speaker.beliefs.get(m.ref or "")

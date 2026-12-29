@@ -7,6 +7,7 @@ import threading
 
 from republic.agents import conversation
 from republic.agents.citizen import Activity, Citizen, IntentionKind
+from republic.agents.observe_choices import decision_observation
 from republic.agents.utility import score_candidates
 from republic.agreements import keeping
 from republic.agreements.models import CREDITS, AgreementKind, Term, TermKind, TermStatus
@@ -193,6 +194,20 @@ def test_both_sides_remember_a_deferred_deal_with_provenance() -> None:
 
 
 # -- keeping and breaking ------------------------------------------------------------
+
+
+def test_service_proposals_cannot_reveal_the_customers_balance() -> None:
+    sim = make()
+    seller, customer = adults(sim, 2)
+    seller.relationship(customer.id).familiarity = 0.8
+    give(sim, seller, money=0, food=0)
+    present = [seller.id, customer.id]
+    offers = offers_for(sim, seller, present, seller.food, seller.balance, {}, [], 0)
+    service = next(o for o in offers if o.kind == AgreementKind.SERVICE)
+    # Paying for a service requires money, hearing the pitch does not.
+    sim.ledger.transfer(customer.id, sim.state.businesses[0].id, customer.balance, "test")
+    assert offers_for(sim, seller, present, seller.food, seller.balance, {}, [], 0) == offers
+    assert accept_probability(sim, customer, service, customer.food, customer.balance) == 0
 
 
 def test_a_sincere_promise_is_kept_when_they_meet() -> None:
@@ -394,14 +409,14 @@ def test_trust_decides_whether_someone_accepts_a_deferred_deal() -> None:
         pitch="",
         summary="",
     )
-    food = {a.id: 0, b.id: 8}
-    money = {a.id: 0, b.id: b.balance}
+    food = 8
+    money = b.balance
     b.relationship(a.id).trust = 0.95
     trusting = accept_probability(sim, b, offer, food, money)
     b.relationship(a.id).trust = 0.05
     wary = accept_probability(sim, b, offer, food, money)
     assert trusting > wary + 0.15
-    food[b.id] = 0
+    food = 0
     assert accept_probability(sim, b, offer, food, money) == 0.0  # cannot hand it over
 
 
@@ -564,12 +579,25 @@ def test_a_sincere_debtor_plans_to_keep_the_appointment_and_an_insincere_one_doe
     away(sim, a)
     a.needs.hunger = 20.0
     term.sincere = True
-    picks = [sc for sc in score_candidates(sim, a) if sc.kind == IntentionKind.APPOINTMENT]
+    picks = [
+        sc
+        for sc in score_candidates(decision_observation(sim, a))
+        if sc.kind == IntentionKind.APPOINTMENT
+    ]
     assert picks and picks[0].term_id == term.id and picks[0].location_id == square
     # The person owed it may go to collect.
-    assert any(sc.kind == IntentionKind.APPOINTMENT for sc in score_candidates(sim, b))
+    assert any(
+        sc.kind == IntentionKind.APPOINTMENT
+        for sc in score_candidates(decision_observation(sim, b))
+    )
+    creditor_view = decision_observation(sim, b)
     term.sincere = False
-    assert not [sc for sc in score_candidates(sim, a) if sc.kind == IntentionKind.APPOINTMENT]
+    assert decision_observation(sim, b) == creditor_view
+    assert not [
+        sc
+        for sc in score_candidates(decision_observation(sim, a))
+        if sc.kind == IntentionKind.APPOINTMENT
+    ]
 
 
 # -- the whole town ----------------------------------------------------------------------
@@ -602,10 +630,8 @@ def test_turning_agreements_off_leaves_no_trace() -> None:
     assert not [e for e in events if e.type in (EventType.AGREEMENT_MADE, EventType.DEAL_DECLINED)]
     a = adults(sim, 1)[0]
     present = [c.id for c in sim.state.citizens]
-    food = {c.id: 0 for c in sim.state.citizens}
-    money = {c.id: 1000 for c in sim.state.citizens}
     a.needs.hunger = 95.0
-    assert offers_for(sim, a, present, food, money, {}, [], 0) == []
+    assert offers_for(sim, a, present, 0, 1000, {}, [], 0) == []
 
 
 def test_open_agreements_survive_a_snapshot() -> None:

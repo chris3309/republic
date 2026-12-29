@@ -1,0 +1,156 @@
+"""Detached inputs for a single decision. These values never hold world objects.
+
+The perception adapter builds them on demand. They are transient, so snapshots
+store the underlying beliefs and intentions only.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from republic.agents.citizen import Activity, IntentionKind, LifeStage, Needs, Personality
+from republic.simulation.clock import SimClock
+
+
+# These models contain scalars only. Freeze separate copies, never the engine models.
+class ClockView(SimClock, frozen=True):
+    pass
+
+
+class Traits(Personality, frozen=True):
+    pass
+
+
+class PersonalNeeds(Needs, frozen=True):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Shift:
+    id: str
+    location_id: str
+    start: int
+    end: int
+    owner: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RoutineObservation:
+    clock: ClockView
+    activity: Activity
+    stage: LifeStage
+    home_id: str
+    location_id: str | None
+    energy: float
+    hunger: float
+    food: int
+    exhausted_at: float
+    employer: Shift | None
+    intention: IntentionKind | None
+    expires_tick: int
+    work_target: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Shop:
+    id: str
+    name: str
+    location_id: str
+    price: int
+    opens: int
+    closes: int
+    empty_confidence: float
+    found_closed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Vacancy:
+    id: str
+    name: str
+    location_id: str
+    wage: int
+    confidence: float
+
+
+@dataclass(frozen=True, slots=True)
+class Friend:
+    id: str
+    name: str
+    affinity: float
+    family: bool
+    whereabouts: str
+
+
+@dataclass(frozen=True, slots=True)
+class Appointment:
+    id: str
+    location_id: str
+    other_id: str
+    window_start: int
+    window_end: int
+    owe: bool
+    meeting: bool
+    missing_goods: bool
+    affinity: float
+    trust: float
+    worth: int
+
+
+@dataclass(frozen=True, slots=True)
+class CivicObservation:
+    supports: bool
+    probability: float
+    may_start: bool
+    drive_id: str | None
+    organizer_affinity: float
+    council_id: str | None
+    member: bool
+    leader: bool
+    election_due: bool
+    meeting_minute: int
+    meeting_call_minutes: int
+    can_attend: bool
+    grievance: float
+    stake: float
+    friends_inside: float
+
+
+@dataclass(frozen=True, slots=True)
+class CitizenObservation:
+    id: str
+    clock: ClockView
+    personality: Traits
+    needs: PersonalNeeds
+    life_stage: LifeStage
+    home_id: str
+    location_id: str | None
+    balance: int
+    food: int
+    children: int
+    employer: Shift | None
+    days_unemployed: int
+    unpaid_wage_ticks: int
+    food_price: int
+    money_need: float
+    shops: tuple[Shop, ...]
+    vacancies: tuple[Vacancy, ...]
+    stale_openings: bool
+    house_hunting: bool
+    has_listings: bool
+    venture_site: str | None
+    friends: tuple[Friend, ...]
+    crowd_here: int
+    square_id: str
+    park_id: str
+    wilds_id: str
+    wild_food: int
+    travel: Mapping[str, float]
+    place_names: Mapping[str, str]
+    food_short: bool
+    money_short: bool
+    reputation_immune: bool
+    appointments: tuple[Appointment, ...]
+    civic: CivicObservation | None
+    may_escalate: bool
+    last_trigger_day: Mapping[str, int]

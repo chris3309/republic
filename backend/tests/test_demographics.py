@@ -7,6 +7,7 @@ import pytest
 from conftest import make_sim
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import Citizen, LifeStage
+from republic.agents.observe_choices import decision_observation
 from republic.agents.utility import score_candidates
 from republic.demographics import births, partnership
 from republic.demographics.care import feed_children, pass_on_estate
@@ -343,7 +344,7 @@ def test_children_are_not_offered_work_or_shopping() -> None:
     child = birth_child(sim, a, b)
     child.age, child.life_stage = 8, LifeStage.CHILD
     sim.clock.tick = 10 * 4  # 16:00 on day 1
-    kinds = {sc.kind.value for sc in score_candidates(sim, child)}
+    kinds = {sc.kind.value for sc in score_candidates(decision_observation(sim, child))}
     assert not kinds & {"work", "seek_job", "buy_food", "quit_job", "forage"}
     assert "socialize" in kinds
 
@@ -352,9 +353,13 @@ def test_parents_plan_bigger_food_purchases_for_their_children() -> None:
     sim = make_sim(population=12, seed=4)
     a, b = make_couple(sim)
     sim.clock.tick = 4 * 4  # 10:00, the grocery is open
-    before = next(sc for sc in score_candidates(sim, a) if sc.kind.value == "buy_food")
+    before = next(
+        sc for sc in score_candidates(decision_observation(sim, a)) if sc.kind.value == "buy_food"
+    )
     birth_child(sim, a, b)
-    after = next(sc for sc in score_candidates(sim, a) if sc.kind.value == "buy_food")
+    after = next(
+        sc for sc in score_candidates(decision_observation(sim, a)) if sc.kind.value == "buy_food"
+    )
     assert after.quantity == before.quantity + 2
 
 

@@ -13,6 +13,20 @@ terminal action (eat, buy, work, talk...). Intentions end when completed,
 expired, or interrupted by a routine rule. Only then does the citizen decide
 again, so decisions are a few per citizen per day, not one per tick.
 
+### Inputs to a decision
+
+The engine passes a small `RoutineObservation` to `pre_decision`.
+The routine returns a proposed change or leaves the intention alone.
+When a new choice is needed, `score_candidates` and `check_trigger` share
+a read-only `CitizenObservation`. It contains personal needs, traits,
+commitments, household responsibilities, known locations and estimates from
+beliefs. Travel times are computed for those destinations before scoring.
+
+A missing food price or wage uses the configured starting estimate
+(`initial_retail_food_price` or `initial_wage_per_tick`). An unknown vacancy
+creates no job option. A recent report can be wrong. Even an unaffordable
+shop can be considered, and a trip can fail on arrival.
+
 ## 2. Tier 1: routines (no randomness, no model)
 
 Every tick, before any new decision (`pre_decision`):
@@ -51,7 +65,7 @@ recorded:
 | Quit job | grievance from unpaid wages, minus loyalty and risk aversion |
 | Seek job | ambition, money need, purpose, confidence in the opening belief, wage; skipped if the believed wage is below the citizen's reservation wage (greed-dependent) |
 | Read notice board | job search (more when job beliefs are stale), curiosity, house hunting (`+0.6` when the citizen decided today to look for a place and knows of nothing they could take, `+0.25` otherwise) |
-| Socialise (park, square) | loneliness `1.4 s^1.2 (0.5 + extraversion)`, evening, crowd size |
+| Socialise (park, square) | loneliness `1.4 s^1.2 (0.5 + extraversion)`, evening, `0.04` per other citizen here (up to six), zero for a distant venue |
 | Visit a friend | loneliness, affinity, family; needs a fresh belief about where the friend is |
 | Forage (wilds) | hunger (+`1.6 h²` with no food), money need, temperament, effort `−0.75`, food already held, believed scarcity; at night only when desperate |
 | Keep an appointment | only near and during an agreement's window (SIMULATION_RULES.md §12). Debtors who meant it: promise `0.7 + 0.8 × honesty + 0.2 × loyalty`, reputation `0.25 × status desire` (0 if reputation-immune), window open `0.3`, company `0.3 × affinity` (meetings), missing goods `−0.9`. Beneficiaries collecting a delivery: expected `0.3 + 0.6 × trust`, value `0.4 × min(1, worth / 2 portions)`, window open `0.3`. Insincere debtors get no candidate. At the place they talk to the other party if present, otherwise wait |
@@ -69,8 +83,8 @@ food, and one short of promised credits gets `debt` `0.3 × (0.5 + honesty)`
 on working.
 
 All candidates with a destination pay a travel cost
-`−0.05 × travel ticks × (1.2 − 0.4 × patience)`. Continuing the current
-intention gets a small momentum bonus.
+`−0.05 × travel ticks × (1.2 − 0.4 × patience)`. A continuing intention
+bypasses scoring until the routine ends or interrupts it.
 
 Money need = `1 − balance / (7 × believed daily food cost)`, clipped to 0..1.
 The daily food cost counts 3 meals for the citizen and 2 for each of their
@@ -135,13 +149,13 @@ stored as the citizen's `housing_plan` and shown in the inspector.
 
 ### Civic life
 
-Adults get up to three more candidates (`institutions/civics.py`, numbers in
+Adults get up to three more candidates (`agents/civic_choices.py`, numbers in
 SIMULATION_RULES.md §9), all depending on their daily civic view (`p`, the
 probability they want a council, drawn at 06:00 with recorded factors):
 
 | Intention | When offered | Factors |
 |---|---|---|
-| Found a council (start a drive at the square) | supports today, no council and no drive, 08:00–19:00, not organised one in 4 days | conviction `1.2 (p − 0.5)`, initiative, effort `−0.55` |
+| Found a council (start a drive at the square) | supports today, no known council or drive, 08:00–19:00, not organised one in 4 days | conviction `1.2 (p − 0.5)`, initiative, effort `−0.55` |
 | Join (sign the drive, or join the council) | supports today and knows of it | conviction, liking for the organiser or friends inside, effort |
 | Attend the meeting | member, in the two hours before 18:00 | duty, grievance, stake, status, leader, election due, fatigue, hunger, effort |
 
@@ -177,7 +191,7 @@ they can afford. Opportunity (0..1) comes from the citizen's own beliefs: for
 a grocery `0.6 × scarcity + 0.4 ÷ shops they know of`, where scarcity is the
 share of known shops they last found empty or closed; for a market garden
 `(0.1 + 0.5 × scarcity + 0.3 if they believe the wild food is nearly gone) ÷
-open farms`; for a joinery `(0.15 + 0.35 if their own farm has run out of raw
+open farms`; for a joinery `(0.15 + 0.35 if they last saw their own farm short of raw
 materials) ÷ open workshops`. The decision and its factors are stored as the
 citizen's `venture_decision`; a "yes" becomes a plan and the found-a-business
 intention above. Tier 3 can see that option too: when a long-unemployed

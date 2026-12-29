@@ -26,6 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Activity, Citizen
+from republic.agents.knowledge import money_need
 from republic.agreements.models import (
     CREDITS,
     Agreement,
@@ -56,13 +57,6 @@ def is_immune(sim: Simulation, citizen_id: str) -> bool:
         return False
     c = sim.citizens.get(citizen_id)
     return citizen_id in names or (c is not None and c.name in names)
-
-
-def believed_food_price(sim: Simulation, c: Citizen) -> int:
-    """The cheapest food price the citizen believes they can get."""
-    from republic.agents.utility import believed_food_price as cheapest  # avoid an import cycle
-
-    return max(1, cheapest(sim, c))
 
 
 def handover_window(sim: Simulation) -> tuple[int, int]:
@@ -114,8 +108,6 @@ def sincerity_probability(sim: Simulation, debtor: Citizen, creditor_id: str) ->
 def _need_for(sim: Simulation, c: Citizen, term: Term) -> float:
     """0..1: how much the debtor needs what they would hand over."""
     if term.resource == CREDITS:
-        from republic.agents.utility import money_need  # avoid an import cycle
-
         return money_need(sim, c)
     hunger = c.needs.hunger / 100.0
     return hunger if c.food - term.quantity < 1 else 0.3 * hunger
