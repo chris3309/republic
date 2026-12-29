@@ -13,11 +13,25 @@ import { TopBar } from "@/components/panels/TopBar";
 import { type Overlay, TownCanvas } from "@/components/town/TownCanvas";
 import { Tabs } from "@/components/ui/tabs";
 import { useSimulation } from "@/lib/useSimulation";
+import { type Towns, useTowns } from "@/lib/useTowns";
 
 type Tab = "inspect" | "events" | "economy" | "society" | "families" | "government" | "performance";
 
 export function Dashboard() {
-  const { simId, state, control } = useSimulation();
+  const towns = useTowns();
+  if (!towns.simId) {
+    return (
+      <div className="flex h-screen items-center justify-center text-sm text-stone-500">
+        {towns.error ?? "Connecting to the simulation..."}
+      </div>
+    );
+  }
+  // The key makes another town start from scratch: no tab, selection or map of the last one.
+  return <Town key={towns.simId} simId={towns.simId} towns={towns} />;
+}
+
+function Town({ simId, towns }: { simId: string; towns: Towns }) {
+  const { state, control } = useSimulation(simId);
   const [tab, setTab] = useState<Tab>("events");
   const [citizenId, setCitizenId] = useState<string | null>(null);
   const [locationId, setLocationId] = useState<string | null>(null);
@@ -60,6 +74,7 @@ export function Dashboard() {
       <TopBar
         summary={state.summary}
         connected={state.connected}
+        towns={towns}
         onControl={onControl}
         overlay={overlay}
         setOverlay={setOverlay}
@@ -111,7 +126,7 @@ export function Dashboard() {
             ]}
           />
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {tab === "inspect" && simId && citizenId && (
+            {tab === "inspect" && citizenId && (
               <CitizenPanel
                 key={`${simId}:${citizenId}`}
                 simId={simId}
@@ -137,7 +152,7 @@ export function Dashboard() {
                 simulation engine: needs, money, beliefs, memories and the utility scores behind each decision.
               </div>
             )}
-            {tab === "events" && simId && (
+            {tab === "events" && (
               <EventFeed
                 simId={simId}
                 liveEvents={state.events}
@@ -157,7 +172,7 @@ export function Dashboard() {
                 cognitionProvider={state.summary?.cognition_provider ?? "mock"}
               />
             )}
-            {tab === "families" && simId && (
+            {tab === "families" && (
               <FamiliesPanel
                 key={simId}
                 simId={simId}
@@ -168,7 +183,7 @@ export function Dashboard() {
                 onInspect={(id) => openCitizen(id, "inspect")}
               />
             )}
-            {tab === "government" && simId && (
+            {tab === "government" && (
               <GovernmentPanel
                 simId={simId}
                 summary={state.summary}
@@ -177,10 +192,10 @@ export function Dashboard() {
                 onSelectCitizen={selectCitizen}
               />
             )}
-            {tab === "performance" && simId && (
+            {tab === "performance" && (
               <PerformancePanel key={simId} simId={simId} identities={state.identities} />
             )}
-            {tab === "society" && simId && (
+            {tab === "society" && (
               <SocietyPanel
                 simId={simId}
                 summary={state.summary}

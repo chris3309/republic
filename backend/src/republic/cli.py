@@ -6,6 +6,7 @@ republic benchmark-views [--citizens 30 --seconds 25 --call-seconds 1]
 republic serve [--host 0.0.0.0 --port 8000]
 republic replay runs/demo/snapshot.json --days 1
 republic check-provider --provider ollama [--model llama3.2:3b]
+republic estimate-minds --citizens 20 --model-share 0.5 [--seconds-per-call 20]
 republic experiment list | show NAME | run NAME [--seeds 5 --days 60] | report DIR
 
 Tier 3 provider: --provider mock|openai|ollama and --model, or set
@@ -33,6 +34,7 @@ from republic.cognition.provider import (
     parse_response,
 )
 from republic.experiments.cli import add_parser as add_experiment_parser
+from republic.experiments.spec import set_path
 from republic.simulation.config import (
     GOVERNMENTS,
     CognitionConfig,
@@ -78,6 +80,13 @@ def _print_report(report: RunReport) -> None:
         f"  tier-3 calls     {calls:.0f} via {report.cognition_provider}, "
         f"{tokens:.0f} tokens, ${cost:.4f}"
     )
+    if m.get("mind_questions", 0):
+        print(
+            f"  model minds      {m.get('model_minds', 0):.0f}; "
+            f"{m['mind_questions']:.0f} questions, {m.get('mind_calls', 0):.0f} calls, "
+            f"{m.get('mind_answers', 0):.0f} settled by the model, "
+            f"{m.get('mind_fallbacks', 0):.0f} by the rules"
+        )
     print(f"  invariant violations: {len(report.invariant_violations)}")
     for problem in report.invariant_violations[:10]:
         print(f"    - {problem}")
@@ -100,10 +109,54 @@ def _cognition_config(args: argparse.Namespace) -> CognitionConfig:
     return cfg
 
 
-def cmd_run(args: argparse.Namespace) -> int:
-    config = SimulationConfig(seed=args.seed, population=args.citizens, name=args.name)
+def _town_config(args: argparse.Namespace) -> SimulationConfig:
+    """The town the flags describe. `--set` comes last, so it wins."""
+    config = SimulationConfig(seed=args.seed, population=args.citizens)
     config.cognition = _cognition_config(args)
-    config.institutions = government_preset(getattr(args, "government", "free"))
+    config.institutions = government_preset(args.government)
+    config.minds.model_share = getattr(args, "model_share", 0.0)
+    config.minds.wait = getattr(args, "minds_wait", False)
+    changes = getattr(args, "set", None) or []
+    if not changes:
+        return config
+    data = config.model_dump(mode="json")
+    for change in changes:
+        path, _, text = change.partition("=")
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError:
+            value = text  # plain words need no quotes
+        set_path(data, path.strip(), value)
+    return SimulationConfig.model_validate(data)
+
+
+def cmd_estimate_minds(args: argparse.Namespace) -> int:
+    # Imported here because only this command needs it.
+    from republic.minds.estimate import estimate_minds, print_estimate
+
+    try:
+        config = _town_config(args)
+    except ValueError as exc:  # pydantic's validation errors are ValueErrors too
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if not config.minds.any_at_start:
+        print("error: nobody has a model mind; give --model-share", file=sys.stderr)
+        return 2
+    estimate = estimate_minds(config, args.days, args.seconds_per_call, args.at_once)
+    if args.json:
+        print(estimate.model_dump_json(indent=2))
+    else:
+        print_estimate(estimate)
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    try:
+        config = _town_config(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    config.name = args.name
     if args.no_cognition:
         config.cognition.enabled = False
     if getattr(args, "no_housing", False):
@@ -225,6 +278,21 @@ def _provider_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--model", help="model name for openai or ollama")
 
 
+def _minds_args(parser: argparse.ArgumentParser, share: float) -> None:
+    parser.add_argument(
+        "--model-share",
+        type=float,
+        default=share,
+        help=f"share of the founders with a model mind (default {share:g})",
+    )
+    parser.add_argument(
+        "--set",
+        action="append",
+        metavar="PATH=VALUE",
+        help="any other config value, e.g. minds.cache_ticks=0 (may be repeated)",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="republic", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -242,6 +310,12 @@ def main(argv: list[str] | None = None) -> int:
         choices=GOVERNMENTS,
         default="free",
         help="starting conditions for government (default: free, nobody rules yet)",
+    )
+    _minds_args(run, share=0.0)
+    run.add_argument(
+        "--minds-wait",
+        action="store_true",
+        help="ticks wait for model minds, up to the timeout (for real models in headless runs)",
     )
     _provider_args(run)
     run.add_argument("--json", action="store_true", help="print the report as JSON")
@@ -268,6 +342,19 @@ def main(argv: list[str] | None = None) -> int:
     views.add_argument("--timeout", type=float, default=20.0, help="cognition.timeout_seconds")
     views.add_argument("--json", action="store_true")
     views.set_defaults(func=cmd_benchmark_views)
+
+    estimate = sub.add_parser(
+        "estimate-minds", help="count the model calls a town with model minds would make"
+    )
+    estimate.add_argument("--citizens", type=int, default=20)
+    estimate.add_argument("--days", type=int, default=5)
+    estimate.add_argument("--seed", type=int, default=42)
+    estimate.add_argument("--government", choices=GOVERNMENTS, default="free")
+    estimate.add_argument("--seconds-per-call", type=float, default=20.0)
+    estimate.add_argument("--at-once", type=int, default=1, help="calls the model runs in parallel")
+    estimate.add_argument("--json", action="store_true")
+    _minds_args(estimate, share=0.5)
+    estimate.set_defaults(func=cmd_estimate_minds, provider="mock", model=None)
 
     check = sub.add_parser("check-provider", help="ask the Tier 3 provider one test question")
     _provider_args(check)

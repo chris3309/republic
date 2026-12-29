@@ -21,8 +21,9 @@ import time
 import httpx
 from pydantic import BaseModel
 
-from republic.cognition import prompt, speech
+from republic.cognition import mind, prompt, speech
 from republic.cognition.http import ProviderError, post_json
+from republic.cognition.mind import MindRequest
 from republic.cognition.provider import CognitionRequest, ProviderResult, estimate_tokens
 from republic.cognition.speech import SpeechRequest
 
@@ -73,18 +74,24 @@ class OpenAICognitionProvider:
         self.temperature = temperature
         self.max_output_tokens = max_output_tokens
         self.max_retries = max_retries
+        # Set once an answer did not fit in a small limit (see `_most_tokens`).
+        self._needs_room = False
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         # httpx.Client is safe to share between the service's worker threads.
         self._client = httpx.Client(timeout=timeout_seconds, transport=transport)
 
     def payload(
-        self, messages: list[dict[str, str]], schema: dict[str, object], name: str
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, object],
+        name: str,
+        max_tokens: int | None = None,
     ) -> dict[str, object]:
         body: dict[str, object] = {
             "model": self.model,
             "messages": messages,
-            "max_completion_tokens": self.max_output_tokens,
+            "max_completion_tokens": self._most_tokens(max_tokens),
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": name, "strict": True, "schema": schema},
@@ -94,9 +101,23 @@ class OpenAICognitionProvider:
             body["temperature"] = self.temperature
         return body
 
-    def cost_reserve(self, request: CognitionRequest | SpeechRequest) -> int:
+    def _most_tokens(self, wanted: int | None) -> int:
+        """The limit for one answer. Models that reason before they answer use
+        up a small limit doing so. The first answer that does not fit shows
+        that this is one of them, and the next ones get the full limit."""
+        if wanted is None or self._needs_room:
+            return self.max_output_tokens
+        return min(wanted, self.max_output_tokens)
+
+    def cost_reserve(self, request: CognitionRequest | SpeechRequest | MindRequest) -> int:
         """Conservative allowance before dispatch, including schema and completion."""
-        if isinstance(request, SpeechRequest):
+        most = self.max_output_tokens
+        if isinstance(request, MindRequest):
+            most = self._most_tokens(request.max_tokens)
+            body = self.payload(
+                mind.mind_messages(request), mind.mind_schema(request), "citizen_mind", most
+            )
+        elif isinstance(request, SpeechRequest):
             body = self.payload(
                 speech.speech_messages(request), speech.speech_schema(request), "citizen_speech"
             )
@@ -105,7 +126,7 @@ class OpenAICognitionProvider:
                 prompt.messages(request), prompt.response_schema(request), "citizen_decision"
             )
         # Budget one token per serialized byte. Actual usage replaces this estimate.
-        return self.prices.cost_micro_usd(len(json.dumps(body).encode()), self.max_output_tokens)
+        return self.prices.cost_micro_usd(len(json.dumps(body).encode()), most)
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
         return self.complete(
@@ -114,17 +135,32 @@ class OpenAICognitionProvider:
 
     def speak(self, request: SpeechRequest) -> ProviderResult:
         return self.complete(
-            speech.speech_messages(request), speech.speech_schema(request), "citizen_speech"
+            speech.speech_messages(request),
+            speech.speech_schema(request),
+            "citizen_speech",
+            request.max_tokens,
+        )
+
+    def answer(self, request: MindRequest) -> ProviderResult:
+        return self.complete(
+            mind.mind_messages(request),
+            mind.mind_schema(request),
+            "citizen_mind",
+            request.max_tokens,
         )
 
     def complete(
-        self, messages: list[dict[str, str]], schema: dict[str, object], name: str
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, object],
+        name: str,
+        max_tokens: int | None = None,
     ) -> ProviderResult:
         started = time.monotonic()
         data = post_json(
             self._client,
             self._url,
-            self.payload(messages, schema, name),
+            self.payload(messages, schema, name, max_tokens),
             headers=self._headers,
             retries=self.max_retries,
         )
@@ -137,8 +173,10 @@ class OpenAICognitionProvider:
         if message.get("refusal"):
             raise ProviderError(f"model refused: {str(message['refusal'])[:150]}")
         content = message.get("content")
+        reason = choices[0].get("finish_reason")
+        if reason == "length":
+            self._needs_room = True
         if not isinstance(content, str) or not content.strip():
-            reason = choices[0].get("finish_reason")
             raise ProviderError(f"empty answer (finish_reason={reason})")
         raw = prompt.strip_code_fence(content)
 

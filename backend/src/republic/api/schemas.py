@@ -9,18 +9,21 @@ from pydantic import BaseModel, Field
 from republic.agents.citizen import (
     ActionRecord,
     Appearance,
+    DayPlan,
     DecisionRecord,
     Emotion,
     Experience,
     FamilyPlan,
     Goal,
     Insight,
+    MindDecision,
     Needs,
     Personality,
     Reflection,
     VentureDecision,
     VenturePlan,
 )
+from republic.analytics.minds import MindOverview
 from republic.api.timings import EndpointTimings, TickTimings
 from republic.cognition.performance import ModelPerformance
 from republic.economy.business import PricingChoice
@@ -28,6 +31,7 @@ from republic.events.models import Event
 from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicStats, CivicView, Law
 from republic.memory.models import Belief, Memory
+from republic.minds.models import Mind
 from republic.world.grid import Location, Tile
 
 
@@ -52,6 +56,8 @@ class SimulationSummary(BaseModel):
     parent_id: str | None = None
     # Tier 3 provider and model in use, e.g. "mock" or "ollama:llama3.2:3b".
     cognition_provider: str = "mock"
+    # Slower than `speed` at the moment, for the model to keep up with its questions.
+    held_back: bool = False
 
 
 class CreateSimulation(BaseModel):
@@ -62,6 +68,10 @@ class CreateSimulation(BaseModel):
     speed: float = Field(default=2.0, gt=0, le=64)
     # Starting conditions for government (see simulation/config.py, government_preset).
     government: Literal["free", "forbidden", "off", "philosopher_king", "ruler"] = "free"
+    # Share of the founders whose decisions a model makes (DECISION_ENGINE.md §7).
+    model_share: float = Field(default=0.0, ge=0.0, le=1.0)
+    # Whether ticks wait for the model's answers.
+    minds_wait: bool = False
 
 
 class ControlRequest(BaseModel):
@@ -112,6 +122,7 @@ class CitizenIdentity(BaseModel):
     life_stage: str
     home_id: str
     appearance: Appearance
+    mind: Mind = "rules"
 
 
 class BusinessView(BaseModel):
@@ -379,6 +390,14 @@ class CitizenDetail(FinishedTickView):
     civic: CivicView | None = None
     # e.g. "Leader of the Town Council", "Member of the Town Council".
     roles: list[str] = []
+    # Model minds only: what they mean to do today, and what the model decided.
+    day_plan: DayPlan | None = None
+    mind_log: list[MindDecision] = []  # latest first
+    minds_waiting: list[str] = []  # questions still with the model
+
+
+class MindsView(FinishedTickView, MindOverview):
+    """Model minds next to rule-based ones, and the queue of questions."""
 
 
 class TickMessage(BaseModel):

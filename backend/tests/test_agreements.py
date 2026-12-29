@@ -44,7 +44,7 @@ def place(sim: Simulation, people: list[Citizen], kind: LocationKind) -> str:
         c.travel = None
         c.intention = None
         c.needs.energy = 90.0
-    sim._build_indexes()
+    sim.look_around()
     return loc.id
 
 

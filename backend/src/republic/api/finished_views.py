@@ -5,7 +5,7 @@ read half-way through one. So at the end of every tick of such a town the
 views are built and kept, and a page that asks during the next tick gets those
 at once. Each says which tick it is from (`as_of_tick`).
 
-- Civics, relationships, families and agreements: rebuilt after every tick.
+- Civics, relationships, families, agreements and minds: rebuilt after every tick.
 - Citizens someone looked at in the last minute: rebuilt after every tick.
 - Everyone else: as many as fit in a small share of the time the tick took,
   oldest first, so that a first click during a long tick has an answer too. It
@@ -26,7 +26,13 @@ from time import monotonic
 from pydantic import BaseModel
 
 from republic.api.families import family_overview
-from republic.api.views import agreement_list, citizen_detail, civic_overview, relationship_graph
+from republic.api.views import (
+    agreement_list,
+    citizen_detail,
+    civic_overview,
+    minds_view,
+    relationship_graph,
+)
 from republic.simulation.engine import Simulation
 
 RECENT_SECONDS = 60.0
@@ -40,6 +46,7 @@ SHARED: dict[str, Callable[[Simulation], BaseModel]] = {
     "civics": civic_overview,
     "relationships": relationship_graph,
     "families": family_overview,
+    "minds": minds_view,
     "agreements": agreement_list,
     "agreements:open": lambda sim: agreement_list(sim, open_only=True),
 }

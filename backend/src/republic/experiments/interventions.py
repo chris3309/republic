@@ -27,9 +27,11 @@ from republic.experiments.spec import (
     ReputationImmune,
     SetConfig,
     SetDeposit,
+    SetMinds,
     SplitLanguages,
 )
 from republic.housing.rules import set_evictions, set_rent_cap
+from republic.minds.assignment import set_mind
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -69,6 +71,8 @@ def apply(sim: Simulation, iv: Intervention, founders: list[str]) -> str:
     elif isinstance(iv, Evictions):
         set_evictions(sim, iv.allowed)
         text = "evictions allowed" if iv.allowed else "evictions forbidden"
+    elif isinstance(iv, SetMinds):
+        text = _set_minds(sim, iv, founders)
     else:  # pragma: no cover - the union is exhaustive
         raise InterventionError(f"unknown intervention {iv!r}")
     sim.emit(
@@ -194,3 +198,18 @@ def _immune(sim: Simulation, iv: ReputationImmune, founders: list[str]) -> str:
     if iv.everyone:
         return f"all {len(names)} citizens wear the Ring of Gyges"
     return f"{', '.join(names)} wear{'s' if len(names) == 1 else ''} the Ring of Gyges"
+
+
+def _set_minds(sim: Simulation, iv: SetMinds, founders: list[str]) -> str:
+    people = (
+        list(sim.alive)
+        if iv.everyone
+        else [sim.citizens[founder_id(sim, founders, i)] for i in iv.citizens]
+    )
+    for c in people:
+        set_mind(sim, c, iv.mind)
+    how = "a model" if iv.mind == "model" else "the rules"
+    if iv.everyone:
+        return f"all {len(people)} citizens now decide by {how}"
+    names = ", ".join(c.name for c in people)
+    return f"{names} now decide{'s' if len(people) == 1 else ''} by {how}"

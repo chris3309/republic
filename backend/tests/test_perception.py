@@ -27,7 +27,7 @@ def place(sim: Simulation, c: Citizen, location_id: str) -> None:
     c.location_id = location_id
     c.position = sim.locations[location_id].entrance
     c.activity = Activity.IDLE
-    sim._build_indexes()
+    sim.look_around()
 
 
 @pytest.fixture

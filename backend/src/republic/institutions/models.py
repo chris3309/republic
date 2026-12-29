@@ -17,6 +17,7 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from republic.institutions.organization import Organization
+from republic.minds.models import DecidedBy
 
 VOTES_KEPT = 40
 LAWS_HISTORY_KEPT = 40
@@ -89,6 +90,33 @@ class FoundingDrive(BaseModel):
     expires_tick: int
 
 
+class Ballot(BaseModel):
+    """A vote that is still open: some members have a model mind and are
+    thinking about it (minds/civic.py). The others voted at the meeting."""
+
+    no: int
+    action: str  # "law" | "repeal"
+    rule_type: str
+    params: dict[str, int]
+    replaces_id: str | None
+    title: str
+    proposer_id: str
+    factors: dict[str, float]  # the proposer's reasons
+    attendance: int
+    yes: list[str] = []
+    no_votes: list[str] = []
+    abstained: int = 0
+    waiting: list[str] = []  # members who have not voted yet
+
+    def count(self, voter_id: str, vote: str) -> None:
+        if vote == "yes":
+            self.yes.append(voter_id)
+        elif vote == "no":
+            self.no_votes.append(voter_id)
+        else:
+            self.abstained += 1
+
+
 class Institution(Organization):
     institution_kind: InstitutionKind
     location_id: str
@@ -104,6 +132,8 @@ class Institution(Organization):
     meetings_failed: int = 0
     last_meeting_day: int = -1
     next_law_seq: int = 0
+    ballots: list[Ballot] = []  # votes that are still open
+    next_ballot: int = 0
 
     def law_of(self, rule_type: str) -> Law | None:
         for law in self.laws:
@@ -137,7 +167,14 @@ class CivicView(BaseModel):
     supports: bool
     probability: float
     factors: dict[str, float] = {}
+    decided_by: DecidedBy = "rules"
+    # Model minds also settle whether to found or join one. None: leave it to
+    # the day's scores, as those who think by the rules do.
+    joins: bool | None = None
     recent_votes: list[CastVote] = []
+    # What a model mind means to table at today's meeting: the key of a proposal,
+    # or "nothing". None: decided at the meeting, by the rules.
+    proposal: str | None = None
     # Day this citizen last started a founding drive (for the cooldown).
     organised_day: int = -1000
 

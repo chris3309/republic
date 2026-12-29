@@ -49,6 +49,24 @@ STANDARD = (
     "homeless",
 )
 
+# What the report shows of each group of founders, in this order.
+GROUP_LABELS = {
+    "alive_share": "Alive (share)",
+    "mean_wealth": "Mean savings",
+    "median_wealth": "Median savings",
+    "trust_received": "Trust received",
+    "promises_kept": "Promises kept",
+    "promises_broken": "Promises broken",
+    "businesses_founded": "Businesses founded",
+    "businesses_failed": "Businesses failed",
+    "with_partner": "Have a partner",
+    "children": "Children",
+    "friends_each": "Friends each",
+    "council_seats": "Council seats",
+    "model_calls": "Model calls",
+    "model_fallbacks": "Decisions left to the rules",
+}
+
 # How many of the first metrics get a day-by-day table.
 TRAJECTORY_METRICS = 3
 
@@ -122,6 +140,10 @@ class ArmSummary(BaseModel):
     # Means over the seeds at a few days, for the trajectory table.
     trajectory: dict[str, dict[int, float]] = {}
     subjects: list[dict[str, float | str | None]] = []
+    # Group -> outcome -> value over the seeds, and against the same people in
+    # the baseline.
+    groups: dict[str, dict[str, Stat]] = {}
+    groups_vs_baseline: dict[str, dict[str, Difference]] = {}
     interventions: list[str] = []
     invariant_violations: int = 0
     runtime_seconds: float = 0.0
@@ -201,6 +223,9 @@ def summarize(result: ExperimentResult, metrics: list[str] | None = None) -> Sum
             invariant_violations=sum(len(r.invariant_violations) for r in runs),
             runtime_seconds=round(sum(r.runtime_seconds for r in runs), 1),
         )
+        summary.groups = {
+            g: {k: _stat([r.groups[g][k] for r in runs]) for k in GROUP_LABELS} for g in spec.groups
+        }
         for m in chosen[:TRAJECTORY_METRICS]:
             summary.trajectory[m] = {}
             for day in marks:
@@ -213,6 +238,13 @@ def summarize(result: ExperimentResult, metrics: list[str] | None = None) -> Sum
                     summary.vs_baseline[m] = _difference(
                         [r.final.get(m, 0.0) - b.final.get(m, 0.0) for r, b in paired]
                     )
+                summary.groups_vs_baseline = {
+                    g: {
+                        k: _difference([r.groups[g][k] - b.groups[g][k] for r, b in paired])
+                        for k in GROUP_LABELS
+                    }
+                    for g in spec.groups
+                }
                 summary.divergence = {r.seed: _divergence(r, b) for r, b in paired}
         for index in spec.subjects:
             outs = [s for r in runs for s in r.subjects if s.index == index]
@@ -385,6 +417,8 @@ def render_markdown(s: Summary) -> str:
                 lines.append(f"- **{a.arm}**: first differs on {text}.")
         lines.append("")
 
+    lines += _group_lines(s)
+
     if any(a.subjects for a in s.arms):
         lines += [
             "## Followed citizens",
@@ -423,6 +457,36 @@ def render_markdown(s: Summary) -> str:
         lines += [f"- {text}" for text in s.limitations]
         lines.append("")
     return "\n".join(lines)
+
+
+def _group_lines(s: Summary) -> list[str]:
+    """One table per arm: a column for every group of founders."""
+    arms = [a for a in s.arms if a.groups]
+    if not arms:
+        return []
+    lines = [
+        "## Groups of founders",
+        "",
+        "Means over seeds. Δ compares a group with the same people in the baseline; "
+        "a * marks a difference at least twice its standard error.",
+        "",
+    ]
+    for a in arms:
+        names = list(a.groups)
+        lines += [f"**{a.arm}**", ""]
+        lines.append("| | " + " | ".join(n.replace("_", " ") for n in names) + " |")
+        lines.append("|" + "---|" * (len(names) + 1))
+        for key, text in GROUP_LABELS.items():
+            cells = []
+            for name in names:
+                cell = fmt(a.groups[name][key].mean)
+                d = a.groups_vs_baseline.get(name, {}).get(key)
+                if d is not None:
+                    cell += f" (Δ {'+' if d.mean > 0 else ''}{fmt(d.mean)}{'*' if d.clear else ''})"
+                cells.append(cell)
+            lines.append(f"| {text} | " + " | ".join(cells) + " |")
+        lines.append("")
+    return lines
 
 
 def _num(x: float | str | None) -> float | None:

@@ -42,7 +42,7 @@ from republic.cognition.service import CognitionRecord
 from republic.economy.ledger import Transaction
 from republic.events.models import Event
 from republic.persistence.repository import Repository
-from republic.simulation.config import SimulationConfig
+from republic.simulation.config import MindsConfig, SimulationConfig
 from republic.simulation.engine import Simulation, TickResult
 from republic.simulation.runner import SimulationController
 
@@ -64,6 +64,7 @@ class ManagedSimulation:
         self.repo = repo
         self.parent_id = parent_id
         self.controller = SimulationController(sim, speed=speed, running=running)
+        self.controller.on_held_back = self.broadcast_status
         self.task: asyncio.Task[None] | None = None
         self.subscribers: list[asyncio.Queue[str]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -115,7 +116,8 @@ class ManagedSimulation:
     def summary(self) -> SimulationSummary:
         # Safe without the lock: it reads a few counters, never a structure
         # that a tick could leave half-changed.
-        return summary(self.sim, self.controller.running, self.controller.speed, self.parent_id)
+        ctl = self.controller
+        return summary(self.sim, ctl.running, ctl.speed, self.parent_id, ctl.held_back)
 
     def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -196,7 +198,7 @@ class ManagedSimulation:
             # Retry on the next flush. Never checkpoint past uncommitted history.
             log.exception("failed to persist tick for %s", self.id)
         message = TickMessage(
-            simulation=summary(sim, self.controller.running, self.controller.speed, self.parent_id),
+            simulation=self.summary(),
             citizens=[citizen_view(c) for c in sim.state.citizens],
             businesses=business_views(sim),
             properties=property_views(sim),
@@ -297,8 +299,10 @@ class SimulationManager:
         default_population: int = 20,
         default_speed: float = 2.0,
         provider_settings: ProviderSettings | None = None,
+        default_minds: MindsConfig | None = None,
     ):
         self.repo = repo
+        self.default_minds = default_minds or MindsConfig()
         # New simulations use the Tier 3 provider chosen in the environment;
         # resumed ones keep the provider saved in their snapshot.
         self.provider_settings = provider_settings or ProviderSettings()
@@ -336,16 +340,17 @@ class SimulationManager:
             managed.start()
             log.info("resumed %s at tick %s", row.id, sim.clock.tick)
         if not self.sims:
-            config = SimulationConfig(population=self.default_population)
             try:
-                self.create(config, self.default_speed)
+                self.create(self._first_town(), self.default_speed)
             except ProviderConfigError as exc:
                 # Start anyway so the town is visible; the UI shows "mock".
                 log.error("%s; starting the first town with the mock provider", exc)
                 self.provider_settings = ProviderSettings(cognition_provider="mock")
-                self.create(
-                    SimulationConfig(population=self.default_population), self.default_speed
-                )
+                self.create(self._first_town(), self.default_speed)
+
+    def _first_town(self) -> SimulationConfig:
+        minds = self.default_minds.model_copy(deep=True)
+        return SimulationConfig(population=self.default_population, minds=minds)
 
     def create(
         self, config: SimulationConfig, speed: float = 2.0, running: bool = True

@@ -5,6 +5,8 @@ from republic.agents.citizen import IntentionKind
 from republic.agents.observation import CitizenObservation
 from republic.institutions.models import InstitutionKind
 
+RESOLVE = 0.8  # the pull of having decided to found or join a council
+
 
 def civic_candidates(c: CitizenObservation) -> list[Scored]:
     view = c.civic
@@ -16,7 +18,11 @@ def civic_candidates(c: CitizenObservation) -> list[Scored]:
     daytime = 8 * 60 <= minute < 19 * 60
     prob = view.probability
 
-    if view.council_id is None and view.supports and daytime:
+    # A model mind that has settled this for itself (minds/civic.py) goes, or does not.
+    resolve = {"resolve": RESOLVE} if view.joins else {}
+    willing = view.supports and view.joins is not False
+
+    if view.council_id is None and willing and daytime:
         if view.may_start:
             out.append(
                 Scored(
@@ -27,6 +33,7 @@ def civic_candidates(c: CitizenObservation) -> list[Scored]:
                         "conviction": 1.2 * (prob - 0.5),
                         "initiative": 0.4 * (p.ambition + p.status_desire + p.extraversion) / 3,
                         "effort": -0.55,
+                        **resolve,
                     },
                     duration_ticks=c.clock.ticks_for_minutes(120),
                 )
@@ -41,6 +48,7 @@ def civic_candidates(c: CitizenObservation) -> list[Scored]:
                         "conviction": 1.0 * (prob - 0.4),
                         "organizer": 0.35 * view.organizer_affinity,
                         "effort": -0.35,
+                        **resolve,
                     },
                     duration_ticks=c.clock.ticks_for_minutes(120),
                 )
@@ -48,7 +56,7 @@ def civic_candidates(c: CitizenObservation) -> list[Scored]:
 
     if view.council_id is None:
         return out
-    if not view.member and view.supports and daytime:
+    if not view.member and willing and daytime:
         out.append(
             Scored(
                 kind=IntentionKind.JOIN_INSTITUTION,
@@ -58,6 +66,7 @@ def civic_candidates(c: CitizenObservation) -> list[Scored]:
                     "conviction": 0.9 * (prob - 0.45),
                     "friends_inside": view.friends_inside,
                     "effort": -0.4,
+                    **resolve,
                 },
                 duration_ticks=c.clock.ticks_for_minutes(120),
             )

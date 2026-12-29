@@ -74,6 +74,9 @@ class Term(BaseModel):
     creditor_attended: bool = False
     # Next tick the debtor may decide again whether to hand over (once an hour).
     next_decision_tick: int = 0
+    # A model mind made up its mind to hand this over when the other had left
+    # already: it does so when they next meet.
+    will_keep: bool = False
     settled_tick: int | None = None
     transaction_seqs: list[int] = []
 

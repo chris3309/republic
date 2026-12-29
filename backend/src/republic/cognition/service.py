@@ -6,6 +6,7 @@ call finishes first, so concurrency never changes the outcome of a run.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,8 @@ from functools import partial
 
 from pydantic import BaseModel, Field
 
+from republic.cognition.calls import CallGate, Stopwatch, stoppable
+from republic.cognition.mind import MindRequest
 from republic.cognition.performance import RequestMonitor
 from republic.cognition.provider import (
     CognitionProvider,
@@ -38,6 +41,25 @@ class CognitionRecord(BaseModel):
     cost_micro_usd: int
     valid: bool
     error: str | None = None
+    # Who settled the decision: "model", "cache" (an earlier answer) or
+    # "fallback" (the rules, for `reason`). None in records from older runs.
+    decided_by: str | None = None
+    reason: str | None = None
+    # For a model mind's question: when it was asked. `tick` is when the
+    # answer was used, which can be later (minds/desk.py).
+    asked_tick: int | None = None
+    # False if no model ever worked on it (None in records from older runs).
+    called: bool | None = None
+    latency_ms: int = 0
+
+    def as_result(self) -> ProviderResult:
+        return ProviderResult(
+            raw_text=self.raw_text,
+            tokens_in=self.tokens_in,
+            tokens_out=self.tokens_out,
+            cost_micro_usd=self.cost_micro_usd,
+            latency_ms=self.latency_ms,
+        )
 
 
 class CognitionStats(BaseModel):
@@ -51,6 +73,8 @@ class CognitionStats(BaseModel):
     # Conversation lines written by a model (also counted in `calls`).
     speech_calls: int = 0
     speech_calls_today: int = 0
+    # Questions to model minds (also counted in `calls`).
+    mind_calls: int = 0
     budget_denials: int = 0
     peak_call_micro_usd: int = 0
 
@@ -71,13 +95,30 @@ RecordSink = Callable[[CognitionRecord], None]
 
 # Recorded for a line the model was never asked for (see `SpeechRound`).
 OUT_OF_TIME = "no time left this tick"
+RAW_KEPT = 2000  # characters of an answer that are recorded
 
 
-class OutOfTimeError(Exception):
+# Recorded for a line left to the rules because decisions were still waiting
+# for the model (see `minds/desk.py`).
+QUEUE_FULL = "queue_full"
+
+
+class NotAskedError(Exception):
+    """The model was never asked for a line, so it used up no budget."""
+
+
+class OutOfTimeError(NotAskedError):
     """This tick's time for model-written lines ran out before the line was asked for."""
 
     def __init__(self) -> None:
         super().__init__(OUT_OF_TIME)
+
+
+class QueueFullError(NotAskedError):
+    """More pressing questions were waiting for the model."""
+
+    def __init__(self) -> None:
+        super().__init__(QUEUE_FULL)
 
 
 class ReplayCognitionProvider:
@@ -86,7 +127,12 @@ class ReplayCognitionProvider:
     name = "replay"
 
     def __init__(self, records: list[CognitionRecord]) -> None:
-        self._by_key = {(r.tick, r.citizen_id, r.trigger): r for r in records}
+        self._by_key = {
+            (r.tick, r.citizen_id, r.trigger): r for r in records if r.asked_tick is None
+        }
+        self._minds = {
+            (r.asked_tick, r.citizen_id, r.trigger): r for r in records if r.asked_tick is not None
+        }
         # Report the original provider's name so replayed events are identical.
         if records:
             self.name = records[0].provider
@@ -97,19 +143,20 @@ class ReplayCognitionProvider:
     def speak(self, request: SpeechRequest) -> ProviderResult:
         return self._lookup(request.tick, request.citizen_id, request.trigger)
 
+    def recorded_answer(self, request: MindRequest) -> CognitionRecord | None:
+        """How a question to a model mind was settled, and at which tick."""
+        return self._minds.get((request.tick, request.citizen_id, request.trigger))
+
     def _lookup(self, tick: int, citizen_id: str, trigger: str) -> ProviderResult:
         rec = self._by_key.get((tick, citizen_id, trigger))
         if rec is None:
             raise LookupError("no recorded response for this request")
+        # Treat lines nobody asked for as the run did: not a call, not counted as one.
         if rec.error == OUT_OF_TIME:
-            # Treat it as the run did: not a call, and not counted as one.
             raise OutOfTimeError
-        return ProviderResult(
-            raw_text=rec.raw_text,
-            tokens_in=rec.tokens_in,
-            tokens_out=rec.tokens_out,
-            cost_micro_usd=rec.cost_micro_usd,
-        )
+        if rec.error == QUEUE_FULL:
+            raise QueueFullError
+        return rec.as_result()
 
 
 class SpeechRound:
@@ -121,9 +168,19 @@ class SpeechRound:
     asked for raise `OutOfTimeError`. The rule-based speaker takes over both.
     """
 
-    def __init__(self, service: CognitionService) -> None:
+    def __init__(
+        self,
+        service: CognitionService,
+        seconds: float | None = None,
+        *,
+        queue_full: bool = False,
+    ) -> None:
         self._service = service
-        self._deadline = time.monotonic() + service.config.timeout_seconds
+        # With less time than usual, a line that would not be ready is not asked for.
+        self._hurried = seconds is not None
+        limit = service.config.timeout_seconds
+        self._deadline = time.monotonic() + (limit if seconds is None else min(limit, seconds))
+        self._queue_full = queue_full
         # Calls get threads of their own, so that a late one can be left behind.
         # No line is asked for after the deadline, so late ones never block others.
         self._pool = ThreadPoolExecutor(max_workers=max(1, service.config.max_concurrency))
@@ -139,18 +196,38 @@ class SpeechRound:
         speak = getattr(self._service.provider, "speak", None)
         if speak is None:
             raise LookupError("provider cannot speak")
-        left = self._deadline - time.monotonic()
-        if left <= 0:
+        if isinstance(self._service.provider, ReplayCognitionProvider):
+            result: ProviderResult = speak(request)  # answers at once: no clock involved
+            return result
+        if self._queue_full:
+            raise QueueFullError
+        service = self._service
+        if not self._time_enough():
             raise OutOfTimeError
-        monitor = self._service.monitor
+        place = service.gate.enter(self._left())
+        if place is None:
+            raise OutOfTimeError
+        if not self._time_enough():  # waiting for a place took some of it
+            service.gate.leave(place)
+            raise OutOfTimeError
+        monitor = service.monitor
         key = monitor.start(request)
-        call = self._pool.submit(monitor.run, key, partial(speak, request))
+        stop = threading.Event()
+        call = self._pool.submit(service.run_call, place, stop, key, partial(speak, request))
         try:
-            return call.result(timeout=left)
+            return call.result(timeout=self._left())
         except FutureTimeout:
+            stop.set()
             timeout = TimeoutError("provider timed out")
             monitor.finish(key, timeout)
             raise timeout from None
+
+    def _left(self) -> float:
+        return max(0.0, self._deadline - time.monotonic())
+
+    def _time_enough(self) -> bool:
+        needed = self._service.stopwatch.usual() if self._hurried else 0.0
+        return self._left() > needed
 
 
 class CognitionService:
@@ -164,10 +241,37 @@ class CognitionService:
         self.monitor = RequestMonitor()
         self.config = config
         self.state = state
+        # A call may take a timeout per try, and a little more in between.
+        self.gate = CallGate(
+            lambda: config.max_concurrency,
+            lambda: config.timeout_seconds * (config.max_retries + 1) + 10,
+        )
+        self.stopwatch = Stopwatch()
         self._sinks: list[RecordSink] = []
 
     def add_sink(self, sink: RecordSink) -> None:
         self._sinks.append(sink)
+
+    def run_call(
+        self,
+        place: int,
+        stop: threading.Event,
+        key: int,
+        call: Callable[[], ProviderResult],
+    ) -> ProviderResult:
+        """One call, on a thread of its own and from a place at the gate."""
+        started = time.monotonic()
+        try:
+            with stoppable(stop):
+                result = self.monitor.run(key, call)
+            self.stopwatch.note(time.monotonic() - started, finished=True)
+            return result
+        except Exception:
+            if stop.is_set():
+                self.stopwatch.note(time.monotonic() - started, finished=False)
+            raise
+        finally:
+            self.gate.leave(place)
 
     def has_global_budget(self, pending: int = 0) -> bool:
         """Count queued decisions here. Reserve money when dispatching each round."""
@@ -184,7 +288,7 @@ class CognitionService:
             ),
         )
 
-    def reserve_for(self, request: CognitionRequest | SpeechRequest) -> int:
+    def reserve_for(self, request: CognitionRequest | SpeechRequest | MindRequest) -> int:
         # Custom providers may report usage without offering an advance quote.
         quote = getattr(self.provider, "cost_reserve", None)
         estimate = int(quote(request)) if quote is not None else 0
@@ -217,9 +321,73 @@ class CognitionService:
             return 0
         return max(0, daily_cap - self.state.stats.speech_calls_today - allotted)
 
-    def speech_round(self) -> SpeechRound:
+    def speech_round(
+        self, seconds: float | None = None, *, queue_full: bool = False
+    ) -> SpeechRound:
         """Open the one round of model-written lines for this tick's conversations."""
-        return SpeechRound(self)
+        return SpeechRound(self, seconds, queue_full=queue_full)
+
+    # -- questions to model minds (minds/desk.py) ------------------------------
+    def can_answer(self) -> bool:
+        provider = self.provider
+        return getattr(provider, "available", True) and (
+            hasattr(provider, "answer") or hasattr(provider, "recorded_answer")
+        )
+
+    def answerer(self) -> Callable[[MindRequest], ProviderResult]:
+        answer: Callable[[MindRequest], ProviderResult] | None = getattr(
+            self.provider, "answer", None
+        )
+        if answer is None:
+            raise LookupError("provider cannot answer questions to model minds")
+        return answer
+
+    def record_mind(
+        self,
+        request: MindRequest,
+        tick: int,
+        result: ProviderResult | None,
+        *,
+        called: bool,
+        cost: int,
+        decided_by: str,
+        reason: str | None,
+        error: str | None,
+        latency_ms: int,
+    ) -> None:
+        """Book and record how one question was settled. `cost` is what to charge
+        for a call that brought no result (a provider may still bill it)."""
+        stats = self.state.stats
+        if called:
+            stats.calls += 1
+            stats.mind_calls += 1
+            if result is None or error is not None:
+                stats.failures += 1
+        if result is not None:
+            stats.tokens_in += result.tokens_in
+            stats.tokens_out += result.tokens_out
+            cost = result.cost_micro_usd
+        self._charge(cost)
+        self._add_record(
+            CognitionRecord(
+                tick=tick,
+                citizen_id=request.citizen_id,
+                trigger=request.trigger,
+                request_hash=request.request_hash(),
+                provider=self.provider.name,
+                raw_text=result.raw_text[:RAW_KEPT] if result is not None else "",
+                tokens_in=result.tokens_in if result is not None else 0,
+                tokens_out=result.tokens_out if result is not None else 0,
+                cost_micro_usd=cost,
+                valid=decided_by in ("model", "cache"),
+                error=error,
+                decided_by=decided_by,
+                reason=reason,
+                asked_tick=request.tick,
+                called=called,
+                latency_ms=latency_ms,
+            )
+        )
 
     def record_speech(
         self,
@@ -229,9 +397,10 @@ class CognitionService:
         error: str | None,
         timeout_cost: int = 0,
     ) -> None:
-        if isinstance(result, OutOfTimeError):
+        if isinstance(result, NotAskedError):
             # The model was never asked, so this uses up no budget.
-            self._store(request, "", 0, 0, 0, valid=False, error=error)
+            reason = "queue_full" if isinstance(result, QueueFullError) else "late"
+            self._store(request, "", 0, 0, 0, valid=False, error=error, reason=reason)
             return
         stats = self.state.stats
         stats.calls += 1
@@ -240,7 +409,8 @@ class CognitionService:
         if isinstance(result, Exception):
             stats.failures += 1
             self._charge(timeout_cost)
-            self._store(request, "", 0, 0, timeout_cost, valid=False, error=error)
+            reason = "timeout" if isinstance(result, TimeoutError) else "error"
+            self._store(request, "", 0, 0, timeout_cost, valid=False, error=error, reason=reason)
             return
         stats.tokens_in += result.tokens_in
         stats.tokens_out += result.tokens_out
@@ -249,12 +419,13 @@ class CognitionService:
             stats.failures += 1
         self._store(
             request,
-            result.raw_text[:2000],
+            result.raw_text[:RAW_KEPT],
             result.tokens_in,
             result.tokens_out,
             result.cost_micro_usd,
             valid=valid,
             error=error,
+            latency_ms=result.latency_ms,
         )
 
     def decide_batch(self, requests: list[CognitionRequest]) -> list[Outcome]:
@@ -299,17 +470,18 @@ class CognitionService:
         pool = ThreadPoolExecutor(max_workers=len(requests))
         try:
             futures = {}
+            stops: dict[int, threading.Event] = {}
             for request in requests:
                 key = self.monitor.start(request)
-                futures[key] = pool.submit(
-                    self.monitor.run, key, partial(self.provider.decide, request)
-                )
+                stops[key] = threading.Event()
+                futures[key] = pool.submit(self._decide, request, key, stops[key])
             results: list[ProviderResult | Exception] = []
             for key, fut in futures.items():
                 try:
                     left = max(0.0, deadline - time.monotonic())
                     results.append(fut.result(timeout=left))
                 except FutureTimeout:
+                    stops[key].set()
                     timeout = TimeoutError("provider timed out")
                     self.monitor.finish(key, timeout)
                     results.append(timeout)
@@ -319,6 +491,10 @@ class CognitionService:
         finally:
             # Don't wait for calls that timed out; drop ones not started yet.
             pool.shutdown(wait=False, cancel_futures=True)
+
+    def _decide(self, request: CognitionRequest, key: int, stop: threading.Event) -> ProviderResult:
+        with stoppable(stop):
+            return self.monitor.run(key, partial(self.provider.decide, request))
 
     def _finish(
         self, request: CognitionRequest, res: ProviderResult | Exception, reserve: int
@@ -331,7 +507,8 @@ class CognitionService:
             # A provider may still bill a timed-out request.
             cost = reserve if isinstance(res, TimeoutError) else 0
             self._charge(cost)
-            self._store(request, "", 0, 0, cost, valid=False, error=str(res)[:200])
+            reason = "timeout" if isinstance(res, TimeoutError) else "error"
+            self._store(request, "", 0, 0, cost, valid=False, error=str(res)[:200], reason=reason)
             return Outcome(request=request, response=None, error=str(res)[:200])
         stats.tokens_in += res.tokens_in
         stats.tokens_out += res.tokens_out
@@ -350,12 +527,13 @@ class CognitionService:
             stats.failures += 1
         self._store(
             request,
-            res.raw_text[:2000],
+            res.raw_text[:RAW_KEPT],
             res.tokens_in,
             res.tokens_out,
             res.cost_micro_usd,
             valid=response is not None,
             error=error,
+            latency_ms=res.latency_ms,
         )
         return Outcome(request=request, response=response, error=error)
 
@@ -368,6 +546,8 @@ class CognitionService:
         cost: int,
         valid: bool,
         error: str | None,
+        reason: str = "invalid",
+        latency_ms: int = 0,
     ) -> None:
         rec = CognitionRecord(
             tick=request.tick,
@@ -381,7 +561,13 @@ class CognitionService:
             cost_micro_usd=cost,
             valid=valid,
             error=error,
+            decided_by="model" if valid else "fallback",
+            reason=None if valid else reason,
+            latency_ms=latency_ms,
         )
+        self._add_record(rec)
+
+    def _add_record(self, rec: CognitionRecord) -> None:
         self.state.records.append(rec)
         for sink in self._sinks:
             sink(rec)

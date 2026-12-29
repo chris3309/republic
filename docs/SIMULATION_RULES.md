@@ -1287,6 +1287,9 @@ about the shop.
 
 ### Thinking it over
 
+(A model mind picks up to two subjects and words the lesson from those itself;
+the numbers below are worked out the same way. DECISION_ENGINE.md §7.)
+
 Going to bed at home, or resting there, is a quiet moment. A citizen then
 thinks things over if enough is on their mind: the sum over their experiences
 of how far each was from what they expected must reach
@@ -1373,4 +1376,41 @@ notice their effects.
 - `reputation_immune`: founding citizens (or everyone alive) are added to
   `agreements.reputation_immune` (the Ring of Gyges, §12).
 - `rent_cap`, `evictions`: the runtime housing rules (§10).
+- `minds`: founding citizens (or everyone alive) get a model mind, or go back
+  to the rules (§17). Questions they still had open are settled as usual.
 
+## 17. Model minds
+
+A citizen's `mind` says who makes their bigger decisions: the rules in this
+document, or a language model that picks among the options those rules allow.
+How that works, with every setting: DECISION_ENGINE.md §7. What it changes in
+the world's rules:
+
+- **Who**: a share of the founders (`minds.model_share`, 0 by default) or named
+  ones (`minds.founders`). Children take the mind of one of their parents
+  (`minds.inherit`). Minors go by the rules.
+- **Same limits**: a model mind can do nothing a rule mind could not. The rules'
+  conditions decide when a question comes up; the model only answers it. Where a
+  rule draws from a probability (having a child, moving, starting a business,
+  supporting the council, meaning a promise), the answer replaces the draw.
+- **Partnerships** (§8): a model mind may say yes with less attachment than the
+  rules ask for. Age, kinship and being single still count.
+- **Goals** (§13): at most one new goal a day.
+- **The council** (§9): what to propose is decided in the morning. When a member
+  is still thinking as a vote is called, the vote stays open until they have
+  answered or their time is up (48 ticks), and the law takes effect only then.
+- **Promises** (§12): someone asked whether to hand over what they owe thinks
+  about it for up to an hour, and nothing changes hands before that. If the other
+  has left when they decide to keep their word, they hand it over when the two
+  next meet, without another decision. Without an answer the rules' draw from the
+  first moment counts, at the latest just before the promise runs out.
+- **Plans for the day**: a factor `mind_plan` on Tier 2 options, never a new
+  option.
+- **Lessons** (§15): the model chooses which subjects to put into words; value and
+  evidence come from what happened, for the subjects it left out as well.
+
+Metrics: `model_minds` (alive), and running totals `mind_questions`,
+`mind_calls`, `mind_answers`, `mind_fallbacks`, with `minds_waiting` now.
+`GET /api/simulations/{id}/minds` compares the two groups: survival, savings,
+trust received, promises, businesses, partners, children, friends and council
+seats.

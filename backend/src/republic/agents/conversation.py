@@ -49,7 +49,7 @@ from republic.agreements import keeping as agreements
 from republic.agreements.models import CREDITS
 from republic.agreements.offers import Offer, accept_probability, offers_for
 from republic.cognition.provider import ProviderResult
-from republic.cognition.service import SpeechRound
+from republic.cognition.service import NotAskedError, SpeechRound
 from republic.cognition.speech import (
     EVERYONE,
     TONE_VALUE,
@@ -65,6 +65,9 @@ from republic.economy.ledger import FOOD
 from republic.events.models import EventType
 from republic.memory.models import Belief, KnowledgeSource, MemoryKind
 from republic.memory.store import believe, remember
+from republic.minds import words
+from republic.minds.assignment import in_use, uses_model
+from republic.simulation.rng import derive_seed
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -118,6 +121,7 @@ class Conversation:
     at_work: bool = False
     seed: int = 0
     model_turns: int = 0  # how many lines the model may write
+    voices: list[str] | None = None  # whose lines it writes; None means anyone's
     money_left: int = 0
     peak_cost: int = 0
     turns: list[Turn] = field(default_factory=list)
@@ -531,6 +535,10 @@ def _model_turn(
         max_turns=max_turns(sim, convo),
         moves=moves,
     )
+    if uses_model(sim, speaker):
+        request.about = [*words.about(sim, speaker), *(words.bond(sim, speaker, o) for o in others)]
+        request.seed = derive_seed(speaker.mind_seed, request.trigger) % 2**31
+        request.max_tokens = 2 * sim.cfg.minds.max_answer_tokens
     reserve = max(convo.peak_cost, sim.cognition.reserve_for(request))
     if not convo.money_left or reserve > convo.money_left:
         return None
@@ -602,7 +610,8 @@ def plan(sim: Simulation, convo: Conversation, speech: SpeechRound | None = None
         speaker = _next_speaker(sim, convo, state, rng)
         moves = available_moves(sim, speaker, state, len(convo.turns), convo)
         voiced = None
-        if speech is not None and model_left > 0:
+        may_voice = convo.voices is None or speaker.id in convo.voices
+        if speech is not None and model_left > 0 and may_voice:
             model_left -= 1
             voiced = _model_turn(sim, convo, state, speaker, moves, speech)
         if voiced is not None:
@@ -673,6 +682,9 @@ def apply(sim: Simulation, convo: Conversation) -> None:
         sim.cognition.record_speech(
             call.request, call.result, call.valid, call.error, call.timeout_cost
         )
+        who = sim.citizens[call.request.citizen_id]
+        who.model_calls += not isinstance(call.result, NotAskedError)  # True counts as 1
+        who.model_fallbacks += not call.valid
     names = {p: sim.name_of(p) for p in convo.participants}
     for t in convo.turns:
         to = f" to {names[t.to_id]}" if t.to_id else ""
@@ -1035,12 +1047,19 @@ def run_all(sim: Simulation, convos: list[Conversation]) -> None:
     service = sim.cognition
     can_voice = sim.cfg.cognition.enabled and service.speaks()
     allotted = 0
+    # In a town with model minds the model speaks for them and nobody else.
+    only_minds = in_use(sim)
     for convo in convos:
         recruit(sim, convo)
         convo.seed = sim.rng.social.getrandbits(64)
-        voiced_draw = can_voice and sim.rng.social.random() < cfg.model_share
         # Minors' conversations are never voiced by a model (minors stay below Tier 3).
         adults_only = all(sim.citizens[p].is_adult for p in convo.participants)
+        if only_minds:
+            here = [p for p in convo.participants if uses_model(sim, sim.citizens[p])]
+            convo.voices = here if adults_only else []
+            voiced_draw = can_voice and bool(convo.voices)
+        else:
+            voiced_draw = can_voice and sim.rng.social.random() < cfg.model_share
         if voiced_draw and adults_only:
             room = service.speech_room(cfg.model_turns_per_day, allotted)
             convo.model_turns = min(max_turns(sim, convo), room)
@@ -1055,7 +1074,14 @@ def run_all(sim: Simulation, convos: list[Conversation]) -> None:
     if voiced:
         # All of them share one deadline, so together they add at most one
         # timeout to the tick. Lines it leaves out are said by the rules.
-        with service.speech_round() as speech:
+        # Where the town does not wait for model minds, talk gets less time, and
+        # none while decisions are still waiting for the model.
+        minds = sim.cfg.minds
+        hurried = only_minds and not minds.wait
+        with service.speech_round(
+            minds.dialogue_seconds if hurried else None,
+            queue_full=hurried and sim.minds.behind(),
+        ) as speech:
             if len(voiced) > 1 and sim.cfg.cognition.max_concurrency > 1:
                 with ThreadPoolExecutor(max_workers=sim.cfg.cognition.max_concurrency) as pool:
                     list(pool.map(lambda c: plan(sim, c, speech), voiced))
@@ -1063,4 +1089,7 @@ def run_all(sim: Simulation, convos: list[Conversation]) -> None:
                 for convo in voiced:
                     plan(sim, convo, speech)
     for convo in convos:
+        said = [t for t in convo.turns if convo.voices and t.speaker_id in convo.voices]
+        sim.state.minds.lines += len(said)
+        sim.state.minds.lines_by_model += sum(1 for t in said if t.by_model)
         apply(sim, convo)

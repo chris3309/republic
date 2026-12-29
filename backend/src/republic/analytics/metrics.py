@@ -175,6 +175,15 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "aid_paid_today": float(civic.aid_today),
         "taxes_collected_total": float(civic.taxes_collected),
         "aid_paid_total": float(civic.aid_paid),
+        # Model minds (minds/); the split by mind is in analytics/minds.py.
+        "model_minds": float(sum(1 for c in alive if c.mind == "model")),
+        "mind_questions": float(sum(k.asked for k in state.minds.kinds.values())),
+        "mind_calls": float(sum(k.calls for k in state.minds.kinds.values())),
+        "mind_answers": float(sum(k.model + k.cache for k in state.minds.kinds.values())),
+        "mind_fallbacks": float(
+            sum(n for k in state.minds.kinds.values() for n in k.fallback.values())
+        ),
+        "minds_waiting": float(len(state.minds.waiting)),
         "cognition_calls": float(state.cognition.stats.calls),
         "cognition_tokens": float(
             state.cognition.stats.tokens_in + state.cognition.stats.tokens_out

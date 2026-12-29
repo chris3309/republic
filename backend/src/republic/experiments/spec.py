@@ -107,6 +107,19 @@ class Evictions(_Intervention):
     allowed: bool = False
 
 
+class SetMinds(_Intervention):
+    """Give these founding citizens a model mind, or give them back the rules.
+
+    To compare minds from the very start, set `minds.founders` (a list of
+    indices) or `minds.model_share` in an arm's `overrides` instead.
+    """
+
+    kind: Literal["minds"] = "minds"
+    citizens: list[int] = [0]  # indices among the founding citizens
+    everyone: bool = False  # every citizen alive at the time instead
+    mind: Literal["rules", "model"] = "model"
+
+
 Intervention = Annotated[
     SetConfig
     | SetDeposit
@@ -115,7 +128,8 @@ Intervention = Annotated[
     | SplitLanguages
     | ReputationImmune
     | RentCap
-    | Evictions,
+    | Evictions
+    | SetMinds,
     Field(discriminator="kind"),
 ]
 
@@ -159,6 +173,9 @@ class ExperimentSpec(BaseModel):
     focus: list[str] = []
     # Founding citizens (by index) whose own outcome the report follows.
     subjects: list[int] = []
+    # Groups of founding citizens (by index) the report compares with each other
+    # in every arm. Indices beyond the population are ignored.
+    groups: dict[str, list[int]] = {}
     # If set, the report ranks the arms by these metrics' means (higher is
     # better; ties broken by the next metric), e.g. the worst-off first.
     rank_by: list[str] = []

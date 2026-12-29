@@ -2,6 +2,7 @@
 
 import { memo } from "react";
 import { LineChart } from "@/components/charts/LineChart";
+import { MindsCard } from "@/components/panels/MindsCard";
 import { AsOf, Loading } from "@/components/ui/as-of";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Metrics, RelationshipGraph, SimulationSummary } from "@/lib/types";
@@ -223,6 +224,7 @@ export function SocietyPanel({
           </p>
         </CardContent>
       </Card>
+      <MindsCard simId={simId} />
       <SocietyCharts history={history} />
     </div>
   );

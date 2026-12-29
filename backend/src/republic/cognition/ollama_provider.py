@@ -13,8 +13,9 @@ import time
 
 import httpx
 
-from republic.cognition import prompt, speech
+from republic.cognition import mind, prompt, speech
 from republic.cognition.http import ProviderError, post_json
+from republic.cognition.mind import MindRequest
 from republic.cognition.provider import CognitionRequest, ProviderResult, estimate_tokens
 from republic.cognition.speech import SpeechRequest
 
@@ -46,19 +47,29 @@ class OllamaCognitionProvider:
         # straight away; None leaves it to Ollama. Not saved in snapshots: it
         # changes speed, and recorded runs replay without a model anyway.
         self.think = think
+        # Set once an answer did not fit in a small limit (see `_most_tokens`).
+        self._needs_room = False
         self._url = base_url.rstrip("/") + "/api/chat"
         self._client = httpx.Client(timeout=timeout_seconds, transport=transport)
 
     def payload(
-        self, messages: list[dict[str, str]], schema: dict[str, object], seed: int
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, object],
+        seed: int,
+        max_tokens: int | None = None,
     ) -> dict[str, object]:
-        options: dict[str, object] = {"num_predict": self.max_output_tokens, "seed": seed}
+        options: dict[str, object] = {
+            "num_predict": self._most_tokens(max_tokens),
+            "seed": seed,
+        }
         if self.temperature is not None:
             options["temperature"] = self.temperature
         body: dict[str, object] = {
             "model": self.model,
             "messages": messages,
-            "stream": False,
+            # Piece by piece, so that a call nobody waits for any more can hang up.
+            "stream": True,
             "format": schema,
             "options": options,
             # Keep the model loaded between ticks instead of reloading it.
@@ -67,6 +78,13 @@ class OllamaCognitionProvider:
         if self.think is not None:
             body["think"] = self.think
         return body
+
+    def _most_tokens(self, wanted: int | None) -> int:
+        """The limit for one answer. Short ones have a small limit, unless the
+        model may think first: that counts too and would use all of it."""
+        if wanted is None or self.think is not False or self._needs_room:
+            return self.max_output_tokens
+        return min(wanted, self.max_output_tokens)
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
         return self.complete(
@@ -77,18 +95,32 @@ class OllamaCognitionProvider:
         return self.complete(
             speech.speech_messages(request),
             speech.speech_schema(request),
-            _seed(request.request_hash()),
+            _seed(request.request_hash()) if request.seed is None else request.seed,
+            request.max_tokens,
+        )
+
+    def answer(self, request: MindRequest) -> ProviderResult:
+        # The seed comes from the citizen, so each has their own way of deciding.
+        return self.complete(
+            mind.mind_messages(request),
+            mind.mind_schema(request, bounded=True),
+            request.seed,
+            request.max_tokens,
         )
 
     def complete(
-        self, messages: list[dict[str, str]], schema: dict[str, object], seed: int
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, object],
+        seed: int,
+        max_tokens: int | None = None,
     ) -> ProviderResult:
         started = time.monotonic()
         try:
             data = post_json(
                 self._client,
                 self._url,
-                self.payload(messages, schema, seed),
+                self.payload(messages, schema, seed, max_tokens),
                 retries=self.max_retries,
             )
         except ProviderError as exc:
@@ -96,7 +128,7 @@ class OllamaCognitionProvider:
                 # Some Ollama versions refuse the flag for models that cannot
                 # think at all. Stop sending it and ask again.
                 self.think = None
-                return self.complete(messages, schema, seed)
+                return self.complete(messages, schema, seed, max_tokens)
             if "not found" in str(exc):
                 raise ProviderError(
                     f"{exc}. Run `ollama pull {self.model}` on the Ollama machine."
@@ -104,6 +136,8 @@ class OllamaCognitionProvider:
             raise
         message = data.get("message")
         content = message.get("content") if isinstance(message, dict) else None
+        if data.get("done_reason") == "length":
+            self._needs_room = True  # the next ones get the full limit
         if not isinstance(content, str) or not content.strip():
             raise ProviderError(f"empty answer (done_reason={data.get('done_reason')})")
         raw = prompt.strip_code_fence(content)

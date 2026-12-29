@@ -20,6 +20,9 @@ from republic.economy.ledger import FOOD, RAW
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import belief_int, believe, remember
+from republic.minds.assignment import uses_model
+from republic.minds.desk import decide_later
+from republic.minds.models import DecidedBy
 from republic.world.grid import Location, LocationKind
 
 if TYPE_CHECKING:
@@ -37,6 +40,7 @@ NAME_SUFFIX = {
 }
 KINDS: tuple[BusinessKind, ...] = (BusinessKind.GROCERY, BusinessKind.FARM, BusinessKind.WORKSHOP)
 SITE_KINDS = (LocationKind.LOT, LocationKind.VACANT)
+NO_VENTURE = "no"  # what a model mind can answer besides a kind and a site
 
 
 def _sigmoid(x: float) -> float:
@@ -186,25 +190,64 @@ def _pick_site(sim: Simulation, c: Citizen, sites: list[Location]) -> Location |
 
 
 def _decide_venture(sim: Simulation, c: Citizen, sites: list[Location]) -> None:
-    cfg = sim.cfg.businesses
     site = _pick_site(sim, c, sites)
     if site is None:
         return
-    options: list[tuple[float, BusinessKind, int]] = []
-    for kind in KINDS:
-        need = funds_needed(sim, c, kind, site)
-        if need is None or c.balance < need:
-            continue
-        appeal = _skill(c, kind) + opportunity(sim, c, kind)
-        options.append((appeal, kind, need))
+    options = affordable(sim, c, site)
     if not options:
         return  # cannot afford any business here: no decision to make
     # The most appealing kind (ties: the order of KINDS).
     _, kind, need = max(options, key=lambda o: o[0])
+    factors = venture_factors(sim, c, kind, need)
+    prob = _sigmoid(sum(factors.values()) / sim.cfg.businesses.venture_temperature)
+    wants = sim.rng.business.random() < prob
+    c.venture_decision = VentureDecision(
+        day=sim.clock.day,
+        wants_venture=wants,
+        probability=round(prob, 4),
+        business_kind=kind.value,
+        site_id=site.id,
+        funds_needed=need,
+        factors={k: round(v, 4) for k, v in factors.items()},
+    )
+    if uses_model(sim, c):  # minds/business.py carries on from here
+        decide_later(sim, c, "venture", f"{kind.value}:{site.id}" if wants else NO_VENTURE)
+    elif wants:
+        plan_venture(sim, c, kind, site)
+
+
+def affordable(
+    sim: Simulation, c: Citizen, site: Location
+) -> list[tuple[float, BusinessKind, int]]:
+    """(appeal, kind, funds needed) of each business they could pay for here."""
+    options = []
+    for kind in KINDS:
+        need = funds_needed(sim, c, kind, site)
+        if need is None or c.balance < need:
+            continue
+        options.append((_skill(c, kind) + opportunity(sim, c, kind), kind, need))
+    return options
+
+
+def nearest_sites(sim: Simulation, c: Citizen, most: int) -> list[Location]:
+    """Free sites, the ones they would rather have first."""
+    left = free_sites(sim)
+    found: list[Location] = []
+    while left and len(found) < most:
+        site = _pick_site(sim, c, left)
+        if site is None:
+            break
+        found.append(site)
+        left.remove(site)
+    return found
+
+
+def venture_factors(sim: Simulation, c: Citizen, kind: BusinessKind, need: int) -> dict[str, float]:
+    cfg = sim.cfg.businesses
     p = c.personality
     h = c.needs.hunger / 100
     unemployed = c.employer_id is None
-    factors = {
+    return {
         "baseline": cfg.venture_baseline,
         "ambition": 1.1 * p.ambition,
         "risk": 0.7 * (p.risk_tolerance - 0.5),
@@ -224,26 +267,45 @@ def _decide_venture(sim: Simulation, c: Citizen, sites: list[Location]) -> None:
         "health": -0.6 * (1 - c.needs.health / 100),
         **daily_goal_factor(c.goals, GoalKind.START_BUSINESS, 0.35, sim.cfg.goals.influence),
     }
-    prob = _sigmoid(sum(factors.values()) / cfg.venture_temperature)
-    wants = sim.rng.business.random() < prob
-    c.venture_decision = VentureDecision(
-        day=sim.clock.day,
-        wants_venture=wants,
-        probability=round(prob, 4),
-        business_kind=kind.value,
-        site_id=site.id,
-        funds_needed=need,
-        factors={k: round(v, 4) for k, v in factors.items()},
-    )
-    if not wants:
-        return
+
+
+def made_up_mind(sim: Simulation, c: Citizen, choice: str, by: DecidedBy) -> bool:
+    """A model mind starts a business of this kind here, or none today. Returns
+    False if it no longer can."""
+    decision = c.venture_decision
+    if decision is None or c.venture is not None:
+        return False
+    update: dict[str, object] = {"wants_venture": choice != NO_VENTURE, "decided_by": by}
+    if choice == NO_VENTURE:
+        c.venture_decision = decision.model_copy(update=update)
+        return True
+    kind_name, _, site_id = choice.partition(":")
+    kind, site = BusinessKind(kind_name), sim.locations[site_id]
+    need = funds_needed(sim, c, kind, site)
+    taken = site.kind not in SITE_KINDS or site.business_id is not None
+    if taken or need is None or c.balance < need or owned_by(sim, c):
+        return False
+    factors = venture_factors(sim, c, kind, need)
+    update |= {
+        "business_kind": kind.value,
+        "site_id": site.id,
+        "funds_needed": need,
+        "factors": {k: round(v, 4) for k, v in factors.items()},
+    }
+    c.venture_decision = decision.model_copy(update=update)
+    plan_venture(sim, c, kind, site)
+    return True
+
+
+def plan_venture(sim: Simulation, c: Citizen, kind: BusinessKind, site: Location) -> None:
+    prob = c.venture_decision.probability if c.venture_decision is not None else 0.0
     c.venture = VenturePlan(day=sim.clock.day, business_kind=kind.value, site_id=site.id)
     sim.emit(
         EventType.VENTURE_PLANNED,
         f"{c.name} decided to open a {NAME_SUFFIX[kind].lower()} at {site.name}.",
         [c.id],
         c.location_id,
-        data={"kind": kind.value, "site": site.id, "probability": round(prob, 4)},
+        data={"kind": kind.value, "site": site.id, "probability": prob},
         importance=0.45,
     )
 
@@ -375,6 +437,7 @@ def found(sim: Simulation, c: Citizen, site_id: str) -> Business | None:
         believe(c, f"price:food:{biz.id}", biz.price, OBS, tick)
         believe(c, f"stock:food:{biz.id}", 0, OBS, tick)
     sim.state.enterprise.founded += 1
+    c.ventures_founded += 1
     ev = sim.emit(
         EventType.BUSINESS_FOUNDED,
         f"{c.name} founded {biz.name} with {capital} credits"

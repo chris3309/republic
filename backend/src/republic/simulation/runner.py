@@ -14,6 +14,9 @@ world outside a tick takes `controller.lock` first (see `api/app.py`), so it
 never sees a half-finished tick. The engine runs exactly the same code as
 before, so runs stay deterministic.
 
+With model minds that the town does not wait for (`minds.wait = false`), `speed`
+is the most it does: ticks are spaced out while the model is behind.
+
 Python notes: `asyncio.Event` is like a resettable promise; `await
 event.wait()` suspends until someone calls `event.set()`. `asyncio.to_thread`
 is like handing a blocking function to a worker and awaiting its promise.
@@ -26,6 +29,7 @@ import contextlib
 import json
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -34,6 +38,9 @@ from republic.economy.ledger import Transaction
 from republic.events.models import Event
 from republic.simulation.engine import Simulation, TickResult
 from republic.simulation.invariants import check_invariants
+
+# How often a town that waits for its model looks whether it still has to.
+LOOK_EVERY_SECONDS = 0.1
 
 SPEEDS: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
 
@@ -54,6 +61,13 @@ class RunReport(BaseModel):
     final_metrics: dict[str, float]
     digest: str
     cognition_provider: str = "mock"
+
+
+def let_the_model_keep_up(sim: Simulation, started: float) -> None:
+    """Between two ticks of a run as fast as possible: wait where a slow model
+    needs it (`MindDesk.holds_back`). `started` is when the last tick began."""
+    while sim.minds.holds_back(sim.clock.tick, time.monotonic() - started):
+        time.sleep(min(LOOK_EVERY_SECONDS, 0.01 + (time.monotonic() - started) / 10))
 
 
 def run_headless(
@@ -87,7 +101,10 @@ def run_headless(
         violations: list[str] = []
         started = time.perf_counter()
         for i in range(ticks):
+            tick_began = time.monotonic()
             sim.step()
+            if i + 1 < ticks:
+                let_the_model_keep_up(sim, tick_began)
             if check_every and (i + 1) % check_every == 0:
                 violations.extend(f"tick {sim.clock.tick}: {p}" for p in check_invariants(sim))
                 if progress:
@@ -150,6 +167,9 @@ class SimulationController:
         # began: shown on the Performance tab, never used by the simulation.
         self.tick_seconds: deque[float] = deque(maxlen=200)
         self.tick_started: float | None = None
+        # True while ticks come more slowly than `speed`, for the model to keep up.
+        self.held_back = False
+        self.on_held_back: Callable[[], None] | None = None  # told when that changes
 
     @property
     def running(self) -> bool:
@@ -198,7 +218,7 @@ class SimulationController:
     async def run_forever(self) -> None:
         while not self._stopped:
             await self._running.wait()
-            started = time.perf_counter()
+            started = time.monotonic()
             async with self.lock:
                 # Re-check under the lock: a pause may have arrived while waiting.
                 if self._stopped:
@@ -206,5 +226,23 @@ class SimulationController:
                 if not self.running:
                     continue
                 await self._tick()
-            delay = max(0.0, 1.0 / self.speed - (time.perf_counter() - started))
-            await asyncio.sleep(delay)
+            await self._until_next_tick(started)
+
+    async def _until_next_tick(self, started: float) -> None:
+        """Keep the pace that was set, or a slower one if the model needs it."""
+        await asyncio.sleep(max(0.0, 1.0 / self.speed - (time.monotonic() - started)))
+        held = False
+        while self.running and not self._stopped:
+            if not self.sim.minds.holds_back(self.sim.clock.tick, time.monotonic() - started):
+                break
+            held = True
+            self._note_held_back(True)
+            await asyncio.sleep(LOOK_EVERY_SECONDS)
+        if not held:
+            self._note_held_back(False)
+
+    def _note_held_back(self, held: bool) -> None:
+        if held != self.held_back:
+            self.held_back = held
+            if self.on_held_back is not None:
+                self.on_held_back()

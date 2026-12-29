@@ -20,9 +20,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`${init?.method ?? "GET"} ${path} failed: ${res.status}`);
+    throw new Error(`${init?.method ?? "GET"} ${path} failed: ${res.status}${await reason(res)}`);
   }
   return (await res.json()) as T;
+}
+
+/** What the server says went wrong, if it says so in words. */
+async function reason(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: unknown };
+    return typeof body.detail === "string" ? ` (${body.detail})` : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Mirrors `CreateSimulation` in the API; what is left out keeps its default. */
+export interface NewTown {
+  name: string;
+  seed: number;
+  population: number;
+  speed: number;
+  /** Share (0..1) of the founders whose decisions a model makes. */
+  model_share: number;
+  /** Whether every tick waits for all of the model's answers. */
+  minds_wait: boolean;
 }
 
 export interface EventFilters {
@@ -68,6 +90,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ snapshot_id: snapshotId }),
     }),
-  create: (body: { name: string; seed: number; population: number; speed: number }) =>
+  create: (body: NewTown) =>
     request<SimulationSummary>("/api/simulations", { method: "POST", body: JSON.stringify(body) }),
 };

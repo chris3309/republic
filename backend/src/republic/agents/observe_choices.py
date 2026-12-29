@@ -167,7 +167,7 @@ def _appointments(sim: Simulation, c: Citizen, price: int) -> tuple[Appointment,
     return tuple(result)
 
 
-def _civic(sim: Simulation, c: Citizen) -> CivicObservation | None:
+def civic_observation(sim: Simulation, c: Citizen) -> CivicObservation | None:
     cfg = sim.cfg.institutions
     view = c.civic
     if not cfg.enabled or not c.is_adult or view is None:
@@ -211,6 +211,7 @@ def _civic(sim: Simulation, c: Citizen) -> CivicObservation | None:
         grievance=civics.grievance(sim, c),
         stake=view.factors.get("stake", 0.0),
         friends_inside=view.factors.get("friends_inside", 0.0),
+        joins=view.joins,
     )
 
 
@@ -240,6 +241,19 @@ def held_goals(sim: Simulation, c: Citizen) -> tuple[HeldGoal, ...]:
         )
         held.append(HeldGoal(goal.kind, strength, due, cfg.off_plan_pull))
     return tuple(held)
+
+
+def _mind_plan(sim: Simulation, c: Citizen) -> tuple[DueStep, ...]:
+    """The things on today's plan whose time has come and that are not done yet."""
+    if c.day_plan is None or not c.day_plan.items:
+        return ()
+    strength = (0.5 + c.personality.conscientiousness) * sim.cfg.minds.plan_influence
+    now = sim.clock.tick
+    return tuple(
+        DueStep(item.kind, item.target, strength)
+        for item in c.day_plan.items
+        if not item.done and item.from_tick <= now < item.to_tick
+    )
 
 
 def known_leanings(sim: Simulation, c: Citizen) -> dict[str, float]:
@@ -333,9 +347,10 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
         goals=held_goals(sim, c),
         read_board_today=_read_board_today(sim, c),
         leanings=MappingProxyType(known_leanings(sim, c)),
-        civic=_civic(sim, c),
+        civic=civic_observation(sim, c),
         may_escalate=c.is_adult
         and cfg.enabled
         and c.cognition_calls_today < cfg.per_agent_daily_budget,
         last_trigger_day=MappingProxyType(dict(c.last_trigger_day)),
+        mind_plan=_mind_plan(sim, c),
     )

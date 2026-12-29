@@ -16,6 +16,7 @@ from republic.economy.ledger import LedgerTotals, Transaction
 from republic.events.models import Event
 from republic.housing.models import HousingState
 from republic.institutions.models import CivicStats, FoundingDrive, Institution
+from republic.minds.state import MindsState
 from republic.simulation.clock import SimClock
 from republic.simulation.config import SimulationConfig
 from republic.simulation.rng import RngState
@@ -131,3 +132,4 @@ class WorldState(BaseModel):
     goal_stats: GoalStats = Field(default_factory=GoalStats)
     plan_stats: PlanStats = Field(default_factory=PlanStats)
     reflection_stats: ReflectionStats = Field(default_factory=ReflectionStats)
+    minds: MindsState = Field(default_factory=MindsState)
