@@ -38,6 +38,7 @@ from republic.cognition.mind import AnswerForm, MindOption, MindRequest, Pick, p
 from republic.cognition.service import RAW_KEPT, CognitionRecord, CognitionService
 from republic.events.models import EventType
 from republic.minds import words
+from republic.minds.assignment import uses_model
 from republic.minds.calls import Arrival, CallBoard
 from republic.minds.models import DecidedBy
 from republic.minds.registry import Data, DecisionKind, Priority, Question, Verdict
@@ -234,8 +235,37 @@ def asked_today(sim: Simulation, c: Citizen, kind: str) -> bool:
     return today or is_waiting(sim, c, kind)
 
 
-def budget(cfg: MindsConfig, kind: DecisionKind) -> KindBudget:
-    return cfg.budgets.get(kind.name) or KindBudget(per_mind=kind.per_mind, per_town=kind.per_town)
+# The town-wide defaults of each kind (minds/registry.py) are meant for about
+# this many model minds. A town with more gets proportionally more.
+MINDS_PER_DEFAULT = 20
+# Questions per model mind that may wait at once when `max_waiting` is not set:
+# room for what everyone asks at 06:00 (a plan, a goal, a view of the council...).
+WAITING_PER_MIND = 5
+LEAST_WAITING = 100
+
+
+def model_minds(sim: Simulation) -> int:
+    """Citizens whose decisions a model makes today."""
+    return sum(1 for c in sim.alive if uses_model(sim, c))
+
+
+def budget(sim: Simulation, kind: DecisionKind) -> KindBudget:
+    """Calls a day for this kind. Set in `minds.budgets`, it is used as it is;
+    otherwise the town-wide default grows with the number of model minds."""
+    chosen = sim.cfg.minds.budgets.get(kind.name)
+    if chosen is not None:
+        return chosen
+    # -(-a // b) is a // b rounded up.
+    scaled = -(-kind.per_town * model_minds(sim) // MINDS_PER_DEFAULT)
+    return KindBudget(per_mind=kind.per_mind, per_town=max(kind.per_town, scaled))
+
+
+def max_waiting(sim: Simulation) -> int:
+    """Questions that may wait for a model before the least pressing go to the rules."""
+    chosen = sim.cfg.minds.max_waiting
+    if chosen is not None:
+        return chosen
+    return max(LEAST_WAITING, WAITING_PER_MIND * model_minds(sim))
 
 
 def _ask(
@@ -297,7 +327,7 @@ def _why_not_call(sim: Simulation, spec: DecisionKind, c: Citizen, w: Waiting) -
     """The reason the model is not asked, or None if it is."""
     state = sim.state.minds
     desk = sim.minds
-    limit = budget(desk.cfg, spec)
+    limit = budget(sim, spec)
     if (
         c.mind_calls_today.get(spec.name, 0) >= limit.per_mind
         or state.calls_today.get(spec.name, 0) >= limit.per_town
@@ -326,7 +356,7 @@ def _make_room(sim: Simulation, priority: Priority) -> bool:
     """
     desk = sim.minds
     sent = [w for w in sim.state.minds.waiting if w.sent]
-    if desk.cfg.wait or len(sent) < desk.cfg.max_waiting:
+    if desk.cfg.wait or len(sent) < max_waiting(sim):
         return True
     last = max(sent, key=lambda w: (w.priority, w.no))
     if last.priority <= priority:

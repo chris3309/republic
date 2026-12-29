@@ -544,7 +544,8 @@ class MindsConfig(BaseModel):
     # what happens in a tick, only when the next one starts.
     slowest_tick_seconds: float = Field(default=120.0, ge=0.0)
     # Questions waiting for a model before the least urgent go back to the rules.
-    max_waiting: int = Field(default=100, ge=1)
+    # None: five per model mind, and at least 100 (minds/desk.py `max_waiting`).
+    max_waiting: int | None = Field(default=None, ge=1)
     deadline_ticks: MindDeadlines = MindDeadlines()
     # How long (ticks) an answer is reused for the same question in the same
     # situation. 0 asks every time.
@@ -553,7 +554,9 @@ class MindsConfig(BaseModel):
     # calls, but makes citizens who are alike decide alike.
     share_answers: bool = False
     # Daily calls per kind of decision, for the kinds that should differ from
-    # their defaults (minds/registry.py). The money caps in `cognition` apply too.
+    # their defaults (minds/registry.py). A kind not named here keeps its
+    # default per mind, and a town-wide limit that grows with the number of
+    # model minds (minds/desk.py `budget`). The money caps in `cognition` apply too.
     budgets: dict[str, KindBudget] = {}
     # Most tokens in the answer to one question (plans and lessons get twice that).
     max_answer_tokens: int = Field(default=80, ge=16, le=1000)

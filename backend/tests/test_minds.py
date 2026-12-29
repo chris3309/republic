@@ -504,6 +504,34 @@ def test_calls_per_day_are_limited_for_each_kind() -> None:
     assert sim.state.minds.kinds["tea"].fallback == {"budget": 2}
 
 
+def test_town_wide_limits_grow_with_the_number_of_model_minds() -> None:
+    from republic.minds import desk
+
+    few = town(population=10, model_share=1.0)
+    many = town(population=60, model_share=1.0)
+    goal = many.minds.kinds["goal"]
+    assert desk.model_minds(many) > desk.MINDS_PER_DEFAULT
+    assert desk.budget(few, goal).per_town == goal.per_town  # never below the default
+    scaled = desk.budget(many, goal)
+    assert scaled.per_mind == goal.per_mind
+    assert scaled.per_town >= goal.per_town * desk.model_minds(many) / desk.MINDS_PER_DEFAULT
+    assert desk.max_waiting(few) == desk.LEAST_WAITING
+    assert desk.max_waiting(many) == desk.WAITING_PER_MIND * desk.model_minds(many)
+
+
+def test_limits_that_were_set_stay_as_they_are() -> None:
+    from republic.minds import desk
+
+    sim = town(
+        population=60,
+        model_share=1.0,
+        max_waiting=7,
+        budgets={"goal": KindBudget(per_mind=1, per_town=5)},
+    )
+    assert desk.budget(sim, sim.minds.kinds["goal"]) == KindBudget(per_mind=1, per_town=5)
+    assert desk.max_waiting(sim) == 7
+
+
 def test_the_money_caps_hold_for_model_minds_too() -> None:
     provider = Scripted(instant=True)
     sim, c = quiet_town(provider, tea := Tea())
@@ -673,7 +701,9 @@ def test_a_reason_against_is_never_the_reason_for() -> None:
 def busy_town() -> Simulation:
     """Everyone has a model mind (the mock's) for long enough to meet every
     kind of decision. Read-only: the tests below share it."""
-    sim = town(population=30, seed=1, model_share=1.0, wait=True)
+    # Whether anyone proposes within three weeks depends on the run: seed 2 has
+    # every kind of decision, with the town-wide limits for 30 model minds.
+    sim = town(population=30, seed=2, model_share=1.0, wait=True)
     make_couple(sim)  # few find each other this soon, and some questions are for couples
     sim.run(21 * DAY)
     return sim

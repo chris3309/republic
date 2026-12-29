@@ -540,6 +540,9 @@ by registering one.
 | `morning` | Up to four things to do today, each with an hour | 1, 60 |
 | `lessons` | Up to two lessons from recent experiences | 2, 40 |
 
+The town figures are for up to 20 model minds. A town with more gets
+proportionally more: with 40 model minds, twice as many calls a day of each kind.
+
 The options are what the engine would allow, built by the same code the rules
 use. What stays with the rules: council elections, which of several attendees
 gets to table a proposal, and, for a household, that its leader decides on the
@@ -626,8 +629,10 @@ rules decide instead, recorded as `fallback` with a reason, when the answer is
 `late`, `outdated` (no longer possible), `invalid` (not one of the options), a
 `timeout` or an `error`, or when nobody was asked: `budget` (today's calls of
 that kind), `money` (the caps in §4), `queue_full` or `unavailable` (no
-connection details). A full queue (`max_waiting` = 100) drops the least pressing
-question first. A question that was given up before the model got to it does not
+connection details). A full queue drops the least pressing
+question first. The queue holds five questions per model mind, and at least 100
+(`max_waiting` sets a fixed number instead), so that what everyone asks at 06:00
+fits. A question that was given up before the model got to it does not
 count towards the day's calls. The inspector and the Society tab show all of
 these; only a crisis left to the rules is also an event.
 
@@ -685,7 +690,8 @@ that needs more than a few seconds decides but does not speak, unless
 ### Budgets, and how long it takes
 
 `minds.budgets` changes the calls a day of any kind, per citizen and for the
-town. The money caps of §4 apply on top; `per_agent_daily_budget` and
+town; a kind named there keeps exactly those numbers, however many model minds
+there are. The money caps of §4 apply on top; `per_agent_daily_budget` and
 `global_daily_budget` do not. `republic estimate-minds` runs a town on the mock
 provider and counts the calls a configuration would make, by kind, how long they
 would take at a given number of seconds per call, and how far that slows the town.
