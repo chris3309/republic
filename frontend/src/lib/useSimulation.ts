@@ -64,32 +64,11 @@ const empty: LiveState = {
   trails: new Map(),
 };
 
-export function useSimulation() {
-  const [simId, setSimId] = useState<string | null>(null);
+/** One town, live. For another town, mount the component that uses this again (`key`). */
+export function useSimulation(simId: string) {
   const [state, setState] = useState<LiveState>(empty);
   const wsRef = useRef<WebSocket | null>(null);
   const lastTick = useRef<number>(-1);
-
-  // Pick the first simulation the server knows about.
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const sims = await api.simulations();
-        if (!cancelled && sims[0]) setSimId(sims[0].id);
-        else if (!cancelled) setTimeout(load, 1500);
-      } catch (e) {
-        if (!cancelled) {
-          setState((s) => ({ ...s, error: `Cannot reach the API (${String(e)}). Retrying...` }));
-          setTimeout(load, 2000);
-        }
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const loadHistory = useCallback(async (id: string) => {
     try {
@@ -104,7 +83,6 @@ export function useSimulation() {
   }, []);
 
   useEffect(() => {
-    if (!simId) return;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     // Ticks not drawn yet, and the timer that will draw them.
@@ -191,12 +169,11 @@ export function useSimulation() {
 
   const control = useCallback(
     async (action: "pause" | "resume" | "step" | "speed", extra?: { speed?: number; steps?: number }) => {
-      if (!simId) return;
       const summary = await api.control(simId, action, extra);
       setState((s) => ({ ...s, summary }));
     },
     [simId],
   );
 
-  return { simId, state, control };
+  return { state, control };
 }

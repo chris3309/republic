@@ -57,6 +57,19 @@ function Groups({ groups }: { groups: MindGroup[] }) {
   );
 }
 
+/** Fewer decisions than this in a day say little about the model's speed. */
+const ENOUGH = 10;
+
+function TooSlow({ data }: { data: MindsView }) {
+  if (data.lately < ENOUGH || data.lately_too_slow * 2 <= data.lately) return null;
+  return (
+    <p role="status" className="mb-2 rounded-md border border-amber-200/30 bg-amber-200/10 p-2 text-[11px] text-amber-100">
+      The model was too slow for {data.lately_too_slow} of the last day&apos;s {data.lately} decisions, so the rules made
+      them. Use a faster model, or create a town with fewer model minds or one that waits for every answer.
+    </p>
+  );
+}
+
 function Queue({ data }: { data: MindsView }) {
   const seconds = (ms: number) => (ms ? `${(ms / 1000).toFixed(1)} s` : "–");
   return (
@@ -138,10 +151,11 @@ export function MindsCard({ simId }: { simId: string }) {
         <CardHeader>
           <CardTitle>Questions to the model</CardTitle>
           <span className="text-[10px] text-stone-400">
-            {data.waits ? "ticks wait for answers" : "the town goes on meanwhile"}
+            {data.waits ? "ticks wait for answers" : "the town slows down for answers"}
           </span>
         </CardHeader>
         <CardContent className="text-xs">
+          <TooSlow data={data} />
           <Queue data={data} />
         </CardContent>
       </Card>

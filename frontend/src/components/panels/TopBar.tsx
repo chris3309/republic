@@ -2,9 +2,11 @@
 
 import { Pause, Play, Settings, SkipForward, Users } from "lucide-react";
 import { useState } from "react";
+import { TownMenu } from "@/components/panels/TownMenu";
 import { Button } from "@/components/ui/button";
 import type { Overlay } from "@/components/town/TownCanvas";
 import type { SimulationSummary } from "@/lib/types";
+import type { Towns } from "@/lib/useTowns";
 import { simTime } from "@/lib/utils";
 
 const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32];
@@ -12,6 +14,7 @@ const SPEEDS = [0.5, 1, 2, 4, 8, 16, 32];
 export function TopBar({
   summary,
   connected,
+  towns,
   onControl,
   overlay,
   setOverlay,
@@ -20,6 +23,7 @@ export function TopBar({
 }: {
   summary: SimulationSummary | null;
   connected: boolean;
+  towns: Towns;
   onControl: (a: "pause" | "resume" | "step" | "speed", extra?: { speed?: number; steps?: number }) => void;
   overlay: Overlay;
   setOverlay: (o: Overlay) => void;
@@ -29,10 +33,7 @@ export function TopBar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <header className="relative flex h-12 shrink-0 items-center gap-4 border-b border-stone-800 bg-stone-950 px-4">
-      <div className="flex items-baseline gap-2">
-        <span className="text-sm font-semibold tracking-wide text-stone-100">{summary?.name ?? "Republic"}</span>
-        <span className="text-[10px] text-stone-500">seed {summary?.seed ?? "–"}</span>
-      </div>
+      <TownMenu summary={summary} towns={towns} />
       <div className="h-5 w-px bg-stone-800" />
       <div className="text-xs tabular-nums text-stone-200">
         <span className="text-stone-500">Day {(summary?.day ?? 0) + 1} · </span>
@@ -43,6 +44,14 @@ export function TopBar({
         <span className="tabular-nums">{summary?.population ?? "–"}</span>
       </div>
       <div className="ml-auto flex items-center gap-1.5">
+        {summary?.running && summary.held_back && (
+          <span
+            className="mr-2 text-[11px] text-amber-200"
+            title="Ticks come more slowly than the speed you set, so that the model can answer in time."
+          >
+            Waiting for the model
+          </span>
+        )}
         <span
           className={`mr-2 inline-block h-2 w-2 rounded-full ${connected ? "bg-emerald-400" : "bg-rose-500"}`}
           title={connected ? "Live" : "Disconnected"}

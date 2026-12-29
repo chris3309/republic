@@ -22,6 +22,8 @@ export interface SimulationSummary {
   tick_minutes: number;
   parent_id: string | null;
   cognition_provider: string;
+  /** Slower than `speed` at the moment, for the model to keep up with its questions. */
+  held_back: boolean;
 }
 
 export type LocationKind =
@@ -619,6 +621,9 @@ export interface MindsView extends FinishedTickView {
   done: number;
   late: number;
   fallbacks: number;
+  /** Of the last day: decisions settled, and those the model was too slow for. */
+  lately: number;
+  lately_too_slow: number;
   kinds: QueueKind[];
   lines: number;
   lines_by_model: number;
