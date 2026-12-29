@@ -112,6 +112,15 @@
 - [x] Goals card with progress, commitment and past goals in the citizen inspector, goals chart, events, memories, metrics and invariants
 - [ ] Goals about other people and the town (helping someone, being respected, leading the council), and goals that partners share
 
+## Milestone 8: Planning ahead
+
+- [x] Plans of 2 to 7 days towards a goal: approaches compared from what the citizen believes, with recorded factors and "take it as it comes" as an option
+- [x] Steps on particular days, fitted around shifts, promises and other plans; missed steps put off once, pointless ones dropped
+- [x] A due step weighs on Tier 2 decisions, and goals wait for their time; the plan and its next step in the Tier 3 context
+- [x] Learning from experience: what each citizen thinks of an approach follows from how their plans went
+- [x] Plan, steps and earlier attempts in the citizen inspector, plans chart, events, memories, metrics and invariants
+- [ ] Setting money aside for a plan, and plans that several people carry out together
+
 ## Next
 
 1. **More goods and needs**: safety, autonomy and self-esteem needs, so that

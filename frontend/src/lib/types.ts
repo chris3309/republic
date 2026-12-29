@@ -200,6 +200,43 @@ export interface Needs {
   purpose: number;
 }
 
+/** One thing to do, in a stretch of one particular day. */
+export interface PlanStep {
+  kind: string;
+  what: string;
+  from_tick: number;
+  to_tick: number;
+  target: string | null;
+  status: "planned" | "done" | "missed" | "dropped";
+  /** Put off once already. */
+  moved: boolean;
+}
+
+/** How a citizen means to get closer to a goal over the coming days. */
+export interface Plan {
+  approach: string;
+  description: string;
+  made_tick: number;
+  until_tick: number;
+  start_progress: number;
+  steps: PlanStep[];
+  /** When they expect to have the money they need, if they can tell. */
+  expected_tick: number | null;
+  /** Why this approach. */
+  factors: Record<string, number>;
+}
+
+/** What became of an earlier plan for the same goal. */
+export interface TriedPlan {
+  approach: string;
+  description: string;
+  made_tick: number;
+  ended_tick: number;
+  outcome: "worked" | "no_headway" | "not_followed" | "overtaken";
+  steps_done: number;
+  steps_missed: number;
+}
+
 /** Something a citizen has set out to do, kept until reached or given up. */
 export interface Goal {
   kind: string;
@@ -218,6 +255,10 @@ export interface Goal {
   factors: Record<string, number>;
   status: "active" | "achieved" | "abandoned";
   resolved_tick: number | null;
+  plan: Plan | null;
+  /** Earlier plans, oldest first. */
+  tried: TriedPlan[];
+  next_planning_tick: number;
 }
 
 export interface RelationshipView {

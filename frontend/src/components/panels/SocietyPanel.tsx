@@ -159,6 +159,26 @@ export function SocietyPanel({
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle>Plans</CardTitle>
+          <span className="text-[10px] text-stone-500">
+            {history.at(-1)?.plans_made ?? 0} made · {history.at(-1)?.plan_steps_done ?? 0} steps kept,{" "}
+            {history.at(-1)?.plan_steps_missed ?? 0} missed
+          </span>
+        </CardHeader>
+        <CardContent>
+          <LineChart
+            xs={xs}
+            min={0}
+            series={[
+              { label: "helped", colour: "#8bc57a", values: history.map((m) => m.plans_worked ?? 0) },
+              { label: "got nowhere", colour: "#d9534f", values: history.map((m) => m.plans_no_headway ?? 0) },
+              { label: "being followed", colour: "#e0b84f", values: history.map((m) => m.plans_active ?? 0) },
+            ]}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
           <CardTitle>Friendships and mood</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">

@@ -100,7 +100,15 @@ The factor is `weight × commitment × influence × focus`. Focus is
 less about their goals. Hunger does not distract from securing food. Goals
 pull towards the notice board only until the citizen has read that day's
 notices. With the same options and the same random draw, goals change about
-one Tier 2 decision in five (40 citizens, 10 days, seeds 2 and 7).
+one Tier 2 decision in five (40 citizens, 10 days, seeds 2 and 7; measured
+without plans).
+
+**Plans** (SIMULATION_RULES.md §14) decide when a goal pulls. While a step is
+due, its option gets a second factor, `plan_<goal>`:
+`0.8 × commitment × (0.5 + conscientiousness) × focus`, scaled by both
+`influence` settings. For a step about one business or place, only that option
+gets it. Every other option keeps half of the goal's own factor
+(`off_plan_pull`). Approaches and steps are worked out in `agents/planning.py`.
 
 All candidates with a destination pay a travel cost
 `−0.05 × travel ticks × (1.2 − 0.4 × patience)`. A continuing intention
@@ -275,7 +283,7 @@ citizen falls back to Tier 2.
 
 The request (`CognitionRequest`) holds only what the citizen may know: their
 own needs, money, food, mood, personality, goals (the one they are most
-committed to first, with progress and days held), up to ten beliefs with their
+committed to first, with progress, days held, plan and next step), up to ten beliefs with their
 source and age, the five most relevant memories, and up to six people they know
 with relationship labels. It never includes other citizens' private state or
 the true world state.

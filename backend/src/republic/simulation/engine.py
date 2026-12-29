@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
-from republic.agents import conversation, goals
+from republic.agents import conversation, goals, plans
 from republic.agents.actions import Action, ActionKind, Scored
 from republic.agents.citizen import (
     ActionRecord,
@@ -126,6 +126,8 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.GOAL_SET: EventCategory.LIFE,
     EventType.GOAL_ACHIEVED: EventCategory.LIFE,
     EventType.GOAL_ABANDONED: EventCategory.LIFE,
+    EventType.PLAN_MADE: EventCategory.LIFE,
+    EventType.PLAN_ENDED: EventCategory.LIFE,
     EventType.VENTURE_PLANNED: EventCategory.ECONOMY,
     EventType.BUSINESS_FOUNDED: EventCategory.ECONOMY,
     EventType.VENTURE_FAILED: EventCategory.ECONOMY,
@@ -943,7 +945,7 @@ class Simulation:
             if c.intention is not None:
                 continue
             goals.take_stock(self, c)
-            view = decision_observation(self, c)
+            view = plans.look_ahead(self, c, decision_observation(self, c))
             scored = score_candidates(view)
             # Only adults escalate to Tier 3.
             trigger = check_trigger(view)
@@ -1236,6 +1238,7 @@ class Simulation:
             c = self.citizens[a.citizen_id]
             changed = read_notice_board(self, c)
             c.last_board_tick = self.clock.tick
+            plans.did(self, c, IntentionKind.READ_BOARD)
             c.activity = Activity.READING_BOARD
             c.intention = None
             self._history(c, "read_board", "ok", f"{changed} new facts")
@@ -1246,12 +1249,15 @@ class Simulation:
             c = self.citizens[a.citizen_id]
             biz = self.businesses[a.business_id or ""]
             market.work_tick(self, c, biz)
+            plans.did(self, c, IntentionKind.WORK, biz.id)
         for a in by_kind.get(ActionKind.FORAGE, []):
             self._forage(self.citizens[a.citizen_id])
         for a in by_kind.get(ActionKind.BUY, []):
             c = self.citizens[a.citizen_id]
             outcome = market.purchase(self, c, self.businesses[a.business_id or ""], a.quantity)
             self._history(c, "buy", outcome, f"wanted {a.quantity}")
+            if outcome == "ok":  # an empty shop does not tick it off
+                plans.did(self, c, IntentionKind.BUY_FOOD, a.business_id)
             c.intention = None
             if c.activity != Activity.SHOPPING:
                 c.activity = Activity.IDLE
@@ -1264,6 +1270,7 @@ class Simulation:
                 c.intention = None
                 c.activity = Activity.SEEKING_WORK
                 self._history(c, "apply", "hired" if c.employer_id == biz_id else "rejected")
+                plans.did(self, c, IntentionKind.SEEK_JOB, biz_id)
         for a in by_kind.get(ActionKind.TALK, []):
             self._talk(self.citizens[a.citizen_id], self.citizens[a.target_citizen_id or ""])
         self._workplace_chats(by_kind.get(ActionKind.WORK, []))
@@ -1328,6 +1335,7 @@ class Simulation:
             self._history(c, "forage", "nothing left")
             return
         deposit.amount -= gathered
+        plans.did(self, c, IntentionKind.FORAGE)
         c.forage_progress += gathered
         units = int(c.forage_progress)
         if units > 0:
@@ -1358,6 +1366,9 @@ class Simulation:
         self._open_conversation(a, b, at_work=False)
         self._history(a, "talk", "ok", b.name)
         self._history(b, "talk", "ok", a.name)
+        for person in (a, b):
+            if person.intention is not None:  # company they went looking for
+                plans.did(self, person, person.intention.kind, person.location_id)
         if a.intention is not None and a.intention.kind == IntentionKind.VISIT:
             a.intention = None
 

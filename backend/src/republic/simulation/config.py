@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class WealthDistribution(StrEnum):
@@ -444,6 +444,38 @@ class GoalsConfig(BaseModel):
     history_kept: int = Field(default=8, ge=1)
 
 
+class PlanningConfig(BaseModel):
+    """Plans that spread the steps towards a goal over several days
+    (agents/plans.py). Documented in SIMULATION_RULES.md §14. `enabled = False`
+    turns the section off; runs are then identical to the engine without it."""
+
+    enabled: bool = True
+    # How many days ahead people plan: from the most careless and impatient
+    # person to the most conscientious and patient one.
+    min_days: int = Field(default=2, ge=1, le=14)
+    max_days: int = Field(default=7, ge=1, le=14)
+    # Randomness in choosing an approach (softmax temperature).
+    choice_temperature: float = Field(default=0.15, gt=0.0)
+    # Scales how strongly a step weighs on decisions while it is due. 0 = plans
+    # are made but pull nobody towards their steps.
+    influence: float = Field(default=1.0, ge=0.0, le=3.0)
+    # What is left of a goal's everyday pull when its next step is for later.
+    off_plan_pull: float = Field(default=0.5, ge=0.0, le=1.0)
+    # How much of a goal's daily loss of commitment is spared while its plan is
+    # being followed: people give a plan time to work.
+    steadiness: float = Field(default=0.5, ge=0.0, le=1.0)
+    # How far one plan moves what a citizen thinks of an approach.
+    learning_rate: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Earlier plans kept on record for each goal.
+    history_kept: int = Field(default=5, ge=1)
+
+    @model_validator(mode="after")
+    def _days_in_order(self) -> PlanningConfig:
+        if self.max_days < self.min_days:
+            raise ValueError("max_days must be at least min_days")
+        return self
+
+
 class WorldConfig(BaseModel):
     movement_points_per_tick: int = 10
     house_capacity: int = 3
@@ -468,6 +500,7 @@ class SimulationConfig(BaseModel):
     institutions: InstitutionsConfig = InstitutionsConfig()
     agreements: AgreementsConfig = AgreementsConfig()
     goals: GoalsConfig = GoalsConfig()
+    planning: PlanningConfig = PlanningConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).

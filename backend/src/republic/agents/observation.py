@@ -105,9 +105,22 @@ class Appointment:
 
 
 @dataclass(frozen=True, slots=True)
+class DueStep:
+    """What their plan has them doing around now."""
+
+    kind: IntentionKind
+    target: str | None  # the business or place, if it matters which
+    strength: float
+
+
+@dataclass(frozen=True, slots=True)
 class HeldGoal:
     kind: GoalKind
     strength: float  # commitment, scaled by the run's goal influence
+    # With a plan (agents/plans.py): the step due now, and what is left of the
+    # goal's everyday pull on everything else.
+    due: DueStep | None = None
+    off_plan: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)

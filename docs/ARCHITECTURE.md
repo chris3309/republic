@@ -34,6 +34,7 @@ republic/
       agents/        citizen model, population generation, needs, actions,
                      perception, Tier 1 routines, Tier 2 utility scoring,
                      goals kept across days and their pull on choices,
+                     plans that spread steps over several days,
                      social interaction, multi-turn and group conversations
       cognition/     Tier 3 provider interface, mock, OpenAI and Ollama providers, budgets,
                      recording and replay
@@ -141,7 +142,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`, `goals`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`, `goals`, `plans`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 
@@ -173,7 +174,16 @@ Goals live on the citizen (`goals`, `past_goals`) and in snapshots.
 `agents/goals.py` takes them on, measures them and ends them;
 `agents/goal_choices.py` turns the `HeldGoal`s in a `CitizenObservation` into
 factors and never sees the citizen. Progress is measured from what the citizen
-knows, so a goal cannot leak an unseen price or vacancy into a choice.
+knows (`agents/goal_measures.py`), so a goal cannot leak an unseen price or
+vacancy into a choice.
+
+A goal may carry a `plan`. Right before a decision the engine calls
+`plans.look_ahead`, which follows up the plans a citizen has, makes missing
+ones and returns the view with the step that is due. `agents/plans.py` keeps
+plans, statistics and lessons; `agents/planning.py` compares approaches and
+finds free days, and only sees the `CitizenObservation` and a few estimates
+(`Prospects`). When an action succeeds, the engine calls `plans.did` to tick
+off the matching step. A plan never acts by itself.
 
 When adding a decision factor, specify how a citizen learns it and what
 happens if it is missing. Add the field at the perception boundary and test

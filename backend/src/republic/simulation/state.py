@@ -83,6 +83,15 @@ class GoalStats(BaseModel):
     abandoned: dict[str, int] = {}
 
 
+class PlanStats(BaseModel):
+    """Plans made (by approach), how they ended, and steps kept and missed."""
+
+    made: dict[str, int] = {}
+    ended: dict[str, int] = {}
+    steps_done: int = 0
+    steps_missed: int = 0
+
+
 class WorldState(BaseModel):
     version: int = SNAPSHOT_VERSION
     simulation_id: str
@@ -111,3 +120,4 @@ class WorldState(BaseModel):
     drives: list[FoundingDrive] = []
     civic_stats: CivicStats = Field(default_factory=CivicStats)
     goal_stats: GoalStats = Field(default_factory=GoalStats)
+    plan_stats: PlanStats = Field(default_factory=PlanStats)
