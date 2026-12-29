@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from conftest import make_sim
 from republic.agreements.keeping import is_immune
 from republic.cli import main
+from republic.cognition.openai_provider import DEFAULT_OPENAI_BASE_URL
 from republic.experiments import interventions
 from republic.experiments.presets import PRESETS, preset
 from republic.experiments.report import load_results, render_markdown, summarize, write_results
@@ -31,6 +32,7 @@ from republic.experiments.spec import (
     SplitLanguages,
     build_config,
 )
+from republic.simulation.config import SimulationConfig
 from republic.simulation.engine import Simulation
 from republic.simulation.invariants import check_invariants
 
@@ -269,6 +271,108 @@ def test_snapshot_start_reseed_and_mock_switch(tmp_path: Path) -> None:
     assert res.runs[0].digest != res.runs[1].digest  # same past, different futures
     with pytest.raises(ValidationError, match="government"):
         spec_of(Arm(name="a"), Arm(name="b", government="off"), snapshot=str(path))
+
+
+def _town_saved_with_openai(tmp_path: Path, **stats: int) -> Path:
+    """A small town's snapshot, as if it had been run with OpenAI."""
+    sim = make_sim(population=20, seed=2)
+    sim.run(96)
+    state = json.loads(sim.snapshot_json())
+    state["config"]["cognition"].update(provider="openai", model="gpt-4o-mini")
+    state["cognition"]["stats"].update(stats)
+    path = tmp_path / "town.json"
+    path.write_text(json.dumps(state))
+    return path
+
+
+def test_town_saved_with_openai_needs_no_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "")  # an empty value counts as not set
+    monkeypatch.setenv("OPENAI_BASE_URL", DEFAULT_OPENAI_BASE_URL)
+    path = _town_saved_with_openai(tmp_path)
+    spec = spec_of(Arm(name="a"), snapshot=str(path), days=1, seeds=[1])
+    assert run_experiment(spec, workers=1).runs[0].provider == "mock"
+    # Allowed to use the model, but unable to: say so instead of quietly
+    # comparing arms in which every model call fails.
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        run_experiment(spec, workers=1, allow_models=True)
+
+
+def test_money_spent_on_a_model_does_not_limit_the_free_mock(tmp_path: Path) -> None:
+    budget = SimulationConfig().cognition.total_cost_budget_micro_usd
+    path = _town_saved_with_openai(tmp_path, cost_micro_usd=budget, peak_call_micro_usd=budget)
+    sim, _ = load_town(path.read_text())
+    before = sim.cognition.state.stats.model_copy()
+    sim.run(3 * 96)
+    after = sim.cognition.state.stats
+    assert after.calls > before.calls
+    assert after.budget_denials == before.budget_denials
+
+
+@pytest.mark.parametrize("tick_minutes", [15, 25, 50])
+def test_interventions_come_right_before_the_days_planning(
+    tick_minutes: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when the tick length does not divide a day, and after a branch."""
+    seen: list[tuple[int, int, int, int]] = []
+    real = interventions.apply
+
+    def spy(sim: Simulation, iv: interventions.Intervention, founders: list[str]) -> str:
+        late = sim.clock.minute_of_day - 6 * 60
+        seen.append((iv.day, sim.clock.day, sim.state.last_planning_day, late))
+        return real(sim, iv, founders)
+
+    monkeypatch.setattr(interventions, "apply", spy)
+    days = [2, 6, 11]
+    spec = spec_of(
+        Arm(name="a", overrides={"tick_minutes": tick_minutes}),
+        Arm(
+            name="b",
+            overrides={"tick_minutes": tick_minutes},
+            interventions=[Redistribute(day=d, share=0.1) for d in days],
+        ),
+        days=12,
+        seeds=[1],
+        population=6,
+        branch_day=1,
+    )
+    run = run_experiment(spec, workers=1).runs_of("b")[0]
+    assert [day for day, *_ in seen] == days
+    for asked, clock_day, last_planned, late in seen:
+        assert clock_day == asked and last_planned == asked - 1
+        assert 0 <= late < tick_minutes  # the first tick at or after 06:00
+    assert run.start_day == 1 and len(run.daily) == 11
+    # Each row is taken when its day is over, not some ticks before.
+    assert [row["day"] for row in run.daily] == [float(d) for d in range(2, 13)]
+
+
+def test_systems_added_since_can_be_compared_and_switched_off_mid_run() -> None:
+    """Goals, plans and reflection: their metrics reach the report, and turning
+    them off partway leaves a valid town."""
+    off = [
+        SetConfig(day=1, path=f"{section}.enabled", value=False)
+        for section in ("goals", "planning", "reflection")
+    ]
+    spec = spec_of(
+        Arm(name="a"),
+        Arm(name="off", interventions=off),
+        Arm(name="same", interventions=[SetConfig(day=1, path="goals.influence", factor=1.0)]),
+        days=4,
+        population=16,
+        seeds=[1],
+        focus=["goals_set", "plans_made", "reflections"],
+    )
+    res = run_experiment(spec, workers=1)
+    assert all(r.invariant_violations == [] for r in res.runs)
+    base, off_run = res.runs_of("a")[0], res.runs_of("off")[0]
+    for metric in ("goals_set", "plans_made", "reflections"):
+        assert off_run.final[metric] == off_run.daily[0][metric]  # nothing after day 1
+        assert base.final[metric] > off_run.final[metric]
+    summary = summarize(res)
+    assert summary.metrics[:3] == ["goals_set", "plans_made", "reflections"]
+    # An intervention that changes nothing leaves the history as it was.
+    assert summary.arms[2].divergence == {1: None}
 
 
 def test_every_preset_runs() -> None:

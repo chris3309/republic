@@ -173,7 +173,8 @@ then. Without `--reseed` every seed continues the same way (the snapshot
 holds its random streams), so one seed is enough; with `--reseed` each seed
 gives the town fresh random streams: different futures of the same past.
 A town saved with OpenAI or Ollama is switched to the mock provider unless
-you pass `--allow-models`.
+you pass `--allow-models`, so it needs no API key or model server, and what it
+had spent on that model does not count against the mock's budgets.
 
 ## In code
 

@@ -54,6 +54,8 @@ republic/
                      drives, meetings, votes and pluggable law types
       events/        event model, event log, human-readable messages
       analytics/     aggregate metrics (Gini, unemployment, ...)
+      experiments/   arms, seeds and mid-run interventions, the parallel batch
+                     runner, comparison reports, presets (docs/EXPERIMENTS.md)
       persistence/   SQLAlchemy models, repository, database setup
       api/           FastAPI app, simulation manager, WebSockets
       cli.py         `republic` command (run, benchmark, serve)

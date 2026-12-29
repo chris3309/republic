@@ -183,8 +183,10 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
 - **Languages.** Everyone speaks language 0 unless an experiment splits the
   town (Tower of Babel, §16). Citizens with different languages never hold a
   conversation: no chats in the open, at work or at home, no group joins,
-  so no news, deals or new attachment pass between them. Children speak
-  their first parent's language.
+  so no news, deals or new attachment pass between them. Handing over
+  something promised before the split (§12) also takes a conversation, so
+  that promise breaks when its time runs out. Children speak their first
+  parent's language.
 - The target accepts with probability
   `0.35 + 0.4 × extraversion + 0.3 × affinity_to_initiator + 0.1 × mood − 0.2 if working`
   (clamped 0.05–0.95).
@@ -1347,7 +1349,8 @@ always rests on at least two others.
 ## 16. Experiments: mid-run interventions
 
 An experiment (`experiments/`, [EXPERIMENTS.md](EXPERIMENTS.md)) may change
-the world between ticks, at 06:00 on a given day, before the day's planning.
+the world between ticks, at 06:00 on a given day (the first tick at or after
+it, when the tick length does not divide a day), before the day's planning.
 Each change is recorded as an `intervention` event (category `system`).
 None of them is a rule of the world: citizens do not expect them, and only
 notice their effects.

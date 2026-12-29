@@ -89,6 +89,26 @@ class ExperimentError(ValueError):
     pass
 
 
+MINUTES_PER_DAY = 24 * 60
+
+
+def ticks_after(days: int, tick_minutes: int) -> int:
+    """How many ticks until `days` whole days have passed.
+
+    When the tick length does not divide a day, this is the first tick that
+    starts at or after that moment: the one the engine plans the new day on.
+    (Counting a fixed number of ticks per day would slip earlier every day.)
+
+    Python note: `//` rounds down, so `-(-a // b)` divides and rounds up.
+    """
+    return -(-days * MINUTES_PER_DAY // tick_minutes)
+
+
+def days_passed(sim: Simulation, tick: int, origin: int) -> int:
+    """Whole days between the run's origin and `tick`."""
+    return (tick - origin) * sim.clock.tick_minutes // MINUTES_PER_DAY
+
+
 @dataclass
 class _Start:
     """Who the founders were and what they started with (for experiment metrics)."""
@@ -148,6 +168,13 @@ def load_town(text: str, allow_models: bool = False) -> tuple[Simulation, list[s
         notes.append(f"Tier 3 switched from {cog.provider} to the mock provider")
         cog.provider = "mock"
         cog.model = None
+        # What the town spent on that provider must not count against the free
+        # mock: with the money budget used up, every Tier 3 decision would be
+        # turned down.
+        stats = state.cognition.stats
+        stats.cost_micro_usd = 0
+        stats.cost_today_micro_usd = 0
+        stats.peak_call_micro_usd = 0
     return Simulation(state, make_provider(cog)), notes
 
 
@@ -156,7 +183,7 @@ def run_trunk(spec_json: str, seed: int) -> dict[str, object]:
     spec = ExperimentSpec.model_validate_json(spec_json)
     assert spec.branch_day is not None
     sim, start = _new_town(spec, spec.baseline, seed)
-    sim.run(spec.branch_day * sim.clock.ticks_per_day)
+    sim.run(ticks_after(spec.branch_day, sim.clock.tick_minutes))
     return {
         "snapshot": sim.snapshot_json(),
         "founders": start.founders,
@@ -202,7 +229,7 @@ def run_arm(
             sim.rng = RngStreams(seed)
             done.append(f"day 0: random streams reseeded with {seed}")
         # The arm's own config from this point on.
-        at = (sim.clock.tick - origin) // sim.clock.ticks_per_day
+        at = days_passed(sim, sim.clock.tick, origin)
         for path, value in arm.overrides.items():
             if trunk.get("origin_tick") == 0 and spec.baseline.overrides.get(path) == value:
                 continue  # already part of the shared history
@@ -231,9 +258,8 @@ def run_arm(
         history[0] = hashlib.sha256(history[0].encode() + payload).hexdigest()
 
     sim.log.add_sink(hash_history)
-    tpd = sim.clock.ticks_per_day
     # Days of this run, counted from its origin (tick 0, or the snapshot's tick).
-    start_day = (sim.clock.tick - origin) // tpd
+    start_day = days_passed(sim, sim.clock.tick, origin)
     pending = sorted(arm.interventions, key=lambda iv: iv.day)
     daily: list[dict[str, float]] = []
     digests: list[str] = []
@@ -242,7 +268,8 @@ def run_arm(
         while pending and pending[0].day <= day:
             iv = pending.pop(0)
             done.append(f"day {day}: {interventions.apply(sim, iv, start.founders)}")
-        for _ in range(tpd):
+        day_ends = origin + ticks_after(day + 1, sim.clock.tick_minutes)
+        while sim.clock.tick < day_ends:
             sim.step()
         violations.extend(f"day {day}: {p}" for p in check_invariants(sim))
         row = {**compute_metrics(sim), **experiment_metrics(sim, start)}
@@ -262,7 +289,9 @@ def run_arm(
                 citizen_id=c.id,
                 name=c.name,
                 alive=c.alive,
-                died_day=(c.died_tick - origin) // tpd if c.died_tick is not None else None,
+                died_day=(
+                    days_passed(sim, c.died_tick, origin) if c.died_tick is not None else None
+                ),
                 balance=c.balance,
                 wealth_rank=(
                     round(sum(1 for b in others if b < c.balance) / len(others), 4)
@@ -323,7 +352,9 @@ def run_experiment(
     trunks: dict[int, dict[str, object]] = {}
     if spec.snapshot is not None:
         text = Path(spec.snapshot).read_text()
-        sim, _ = load_town(text, allow_models=True)
+        # Only to see who lives there and when it was saved. Without permission
+        # to use models this must not try to set one up (it may need an API key).
+        sim, _ = load_town(text, allow_models)
         saved = {"snapshot": text, "origin_tick": sim.clock.tick, **_start_of(sim).as_dict()}
         trunks = dict.fromkeys(spec.seeds, saved)
     if workers == 1:
