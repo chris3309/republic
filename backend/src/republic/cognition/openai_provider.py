@@ -94,6 +94,19 @@ class OpenAICognitionProvider:
             body["temperature"] = self.temperature
         return body
 
+    def cost_reserve(self, request: CognitionRequest | SpeechRequest) -> int:
+        """Conservative allowance before dispatch, including schema and completion."""
+        if isinstance(request, SpeechRequest):
+            body = self.payload(
+                speech.speech_messages(request), speech.speech_schema(request), "citizen_speech"
+            )
+        else:
+            body = self.payload(
+                prompt.messages(request), prompt.response_schema(request), "citizen_decision"
+            )
+        # Budget one token per serialized byte. Actual usage replaces this estimate.
+        return self.prices.cost_micro_usd(len(json.dumps(body).encode()), self.max_output_tokens)
+
     def decide(self, request: CognitionRequest) -> ProviderResult:
         return self.complete(
             prompt.messages(request), prompt.response_schema(request), "citizen_decision"

@@ -49,8 +49,8 @@ from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_tic
 from republic.demographics.partnership import after_conversations, end_partnership
 from republic.economy import enterprise, market
 from republic.economy.business import Business, BusinessKind
-from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals
-from republic.events.log import EventLog
+from republic.economy.ledger import FOOD, RAW, AccountHolder, Ledger, LedgerTotals, TransactionSink
+from republic.events.log import EventLog, EventSink
 from republic.events.models import Event, EventCategory, EventType
 from republic.housing.daily import daily_housing
 from republic.housing.market import describe_listing, setup_housing
@@ -219,7 +219,6 @@ class Simulation:
         self.occupants: dict[str, list[str]] = {}
         self.cells: dict[tuple[int, int], list[str]] = {}
         self.priority: dict[str, int] = {}
-        self._staffed: dict[str, bool] = {}
         self._injected: dict[str, Action] = {}
         self._conversations: list[conversation.Conversation] = []
         self._listeners: list[TickListener] = []
@@ -237,6 +236,9 @@ class Simulation:
         config: SimulationConfig,
         provider: CognitionProvider | None = None,
         simulation_id: str | None = None,
+        *,
+        event_sink: EventSink | None = None,
+        transaction_sink: TransactionSink | None = None,
     ) -> Simulation:
         rngs = RngStreams(config.seed)
         cap = config.world.house_capacity
@@ -337,6 +339,10 @@ class Simulation:
         )
         sim = cls(state, provider)
         sim.rng = rngs
+        if event_sink is not None:
+            sim.log.add_sink(event_sink)
+        if transaction_sink is not None:
+            sim.ledger.add_sink(transaction_sink)
         sim._initialise_economy()
         if config.housing.enabled:
             setup_housing(sim)
@@ -516,7 +522,6 @@ class Simulation:
             self._open.remove(biz)
         if self.business_at.get(biz.location_id) is biz:
             del self.business_at[biz.location_id]
-        self._staffed[biz.id] = False
         self.map_changed()
 
     def map_changed(self) -> None:
@@ -560,7 +565,16 @@ class Simulation:
         raise KeyError(resource)
 
     def is_staffed(self, biz: Business) -> bool:
-        return self._staffed.get(biz.id, False)
+        # Movement, sleep and resignations can change staffing between observation and sale.
+        return (
+            biz.is_open
+            and biz.shift_start_minute <= self.clock.minute_of_day < biz.shift_end_minute
+            and any(
+                self.citizens[cid].location_id == biz.location_id
+                and self.citizens[cid].activity != Activity.SLEEPING
+                for cid in biz.member_ids
+            )
+        )
 
     def movement_points(self) -> int:
         return max(1, round(self.cfg.scale(self.cfg.world.movement_points_per_tick)))
@@ -643,7 +657,10 @@ class Simulation:
         self._map_changed = False
 
         # 1. Environment.
-        if self.clock.is_minute(6 * 60) and self.state.last_planning_day != self.clock.day:
+        # A tick straddling 06:00 still belongs to yesterday. Plan on the first
+        # tick starting at or after 06:00, even when the tick size does not divide a day.
+        since_dawn = (self.clock.minute_of_day - 6 * 60) % (24 * 60)
+        if since_dawn < self.clock.tick_minutes and self.state.last_planning_day != self.clock.day:
             self._start_day()
 
         # 2. Needs.
@@ -944,17 +961,6 @@ class Simulation:
             if not self._inside(c):
                 key = (c.position[0] // radius, c.position[1] // radius)
                 self.cells.setdefault(key, []).append(c.id)
-        # A business is staffed when one of its employees is on the premises
-        # and awake during shift hours.
-        self._staffed = {}
-        minute = self.clock.minute_of_day
-        for b in self._open:
-            in_hours = b.shift_start_minute <= minute < b.shift_end_minute
-            self._staffed[b.id] = in_hours and any(
-                self.citizens[cid].location_id == b.location_id
-                and self.citizens[cid].activity != Activity.SLEEPING
-                for cid in b.member_ids
-            )
 
     # -- phase 4 ----------------------------------------------------------------
     def _propose(self) -> dict[str, Action]:
@@ -989,8 +995,9 @@ class Simulation:
         if pending:
             outcomes = self.cognition.decide_batch([p[2] for p in pending])
             for (c, trigger, _req, by_id), outcome in zip(pending, outcomes, strict=True):
-                c.cognition_calls_today += 1
-                c.last_trigger_day[trigger] = self.clock.day
+                if not outcome.denied:
+                    c.cognition_calls_today += 1
+                    c.last_trigger_day[trigger] = self.clock.day
                 typed = scored_for[c.id]
                 pick = by_id.get(outcome.response.action_id) if outcome.response else None
                 if pick is not None and outcome.response is not None:
@@ -1266,7 +1273,6 @@ class Simulation:
             c = self.citizens[a.citizen_id]
             biz = self.businesses[a.business_id or ""]
             market.work_tick(self, c, biz)
-            self._staffed[biz.id] = True
         for a in by_kind.get(ActionKind.FORAGE, []):
             self._forage(self.citizens[a.citizen_id])
         for a in by_kind.get(ActionKind.BUY, []):

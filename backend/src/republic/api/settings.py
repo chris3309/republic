@@ -9,6 +9,7 @@ CORS_ORIGINS     comma-separated origins allowed to call the API
 
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,6 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./republic.db"
     default_population: int = 20
-    default_speed: float = 2.0
+    default_speed: float = Field(default=2.0, gt=0, le=64)
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     run_migrations: bool = True

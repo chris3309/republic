@@ -350,7 +350,9 @@ def test_a_stressed_town_founds_its_own_council() -> None:
     tuning changes, pick a seed where it happens and keep the assertions.)"""
     sim = make_sim(population=40, seed=7)
     sim.cfg.invariant_check_interval = 96
-    sim.run(12 * sim.clock.ticks_per_day)
+    # This town forms its council on day 10 and misses quorum five times
+    # before enough members attend on day 16.
+    sim.run(16 * sim.clock.ticks_per_day)
     inst = civics.council(sim)
     assert inst is not None
     assert inst.procedure == Procedure.MAJORITY

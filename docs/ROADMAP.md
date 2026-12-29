@@ -27,6 +27,8 @@
 - [x] Metrics: money supply, wealth distribution, Gini, unemployment, wages, food, production, consumption, transactions, needs, friendships, LLM usage
 - [x] Invariant checks (money and resource conservation, no negatives, positions, employment)
 - [x] PostgreSQL persistence (SQLAlchemy + Alembic), SQLite fallback
+- [x] Independent runs with the same seed, persisted initial endowments and retryable history writes
+- [x] Shared spending limits for concurrent decisions and dialogue
 - [x] FastAPI REST API and WebSocket live updates
 - [x] Next.js + PixiJS town view: pan, zoom, smooth movement, selection, labels, overlays, day/night
 - [x] Citizen and building inspectors, filtered event feed, economy and society dashboards

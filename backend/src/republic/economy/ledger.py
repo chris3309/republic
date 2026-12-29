@@ -91,6 +91,9 @@ class Ledger:
     def add_sink(self, sink: TransactionSink) -> None:
         self._sinks.append(sink)
 
+    def remove_sink(self, sink: TransactionSink) -> None:
+        self._sinks.remove(sink)
+
     # -- recording -------------------------------------------------------
     def _record(
         self, resource: str, amount: int, from_id: str, to_id: str, reason: str, ref: str | None

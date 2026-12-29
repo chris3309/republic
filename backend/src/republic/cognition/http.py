@@ -26,6 +26,10 @@ class ProviderError(RuntimeError):
     """A provider call failed. The message is safe to store and display."""
 
 
+class ProviderTimeoutError(ProviderError, TimeoutError):
+    """The remote service may have processed this request."""
+
+
 def post_json(
     client: httpx.Client,
     url: str,
@@ -41,7 +45,7 @@ def post_json(
         try:
             resp = client.post(url, json=payload, headers=headers)
         except httpx.TimeoutException as exc:
-            raise ProviderError(f"timed out after {client.timeout.read}s") from exc
+            raise ProviderTimeoutError(f"timed out after {client.timeout.read}s") from exc
         except httpx.TransportError as exc:
             if attempt < retries:
                 attempt += 1

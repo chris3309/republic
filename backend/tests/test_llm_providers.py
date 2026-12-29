@@ -369,15 +369,13 @@ def test_cost_budget_stops_tier_3() -> None:
     server = FakeModelServer(cost_tokens=100_000)  # $0.015 a call at gpt-4o-mini prices
     provider = openai(server, model="gpt-4o-mini")
     config = SimulationConfig(population=30, seed=21)
-    config.cognition.total_cost_budget_micro_usd = 40_000  # $0.04: three calls
+    config.cognition.total_cost_budget_micro_usd = 40_000  # $0.04 fits two calls
     config.cognition.max_concurrency = 1
     sim = Simulation.create(config, provider=provider)
     sim.run(96 * 4)
     stats = sim.state.cognition.stats
-    # Calls stop once spending passes the cap. The tick that crosses it can
-    # still finish its batch: a few decisions and one conversation's lines.
-    assert 3 <= server.calls <= 15
-    assert stats.cost_micro_usd >= 40_000
+    assert server.calls == 2
+    assert stats.cost_micro_usd == 30_060
     calls = server.calls
     sim.run(96 * 2)
     assert server.calls == calls
@@ -475,3 +473,46 @@ def test_slow_machine_settings_apply_to_new_runs() -> None:
         "seed": 1,
         "temperature": 0.3,
     }
+
+
+@pytest.mark.parametrize("cap", ["daily_cost_budget_micro_usd", "total_cost_budget_micro_usd"])
+def test_large_batch_reserves_money_before_dispatch(cap: str) -> None:
+    server = FakeModelServer(cost_tokens=100_000)
+    provider = openai(server, model="gpt-4o-mini")
+    cfg = SimulationConfig()
+    setattr(cfg.cognition, cap, 40_000)
+    service = Simulation.create(cfg, provider=provider).cognition
+    requests = [sample_request().model_copy(update={"citizen_id": str(i)}) for i in range(200)]
+    outcomes = service.decide_batch(requests)
+    assert [o.request for o in outcomes] == requests
+    assert server.calls == 2
+    assert service.state.stats.cost_micro_usd == 30_060
+    assert all(o.denied for o in outcomes[2:])
+    service.reset_daily()
+    service.decide_batch(requests[:1])
+    assert server.calls == (3 if cap.startswith("daily") else 2)
+
+
+def test_tiny_budget_prevents_first_priced_call() -> None:
+    server = FakeModelServer()
+    cfg = SimulationConfig()
+    cfg.cognition.total_cost_budget_micro_usd = 1
+    sim = Simulation.create(cfg, provider=openai(server, model="gpt-4o-mini"))
+    assert sim.cognition.decide_batch([sample_request()])[0].denied
+    assert server.calls == 0
+
+
+def test_timeout_keeps_the_reserved_cost() -> None:
+    def timeout(req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=req)
+
+    provider = openai(timeout, model="gpt-4o-mini")
+    request = sample_request()
+    cfg = SimulationConfig()
+    cfg.cognition.total_cost_budget_micro_usd = provider.cost_reserve(request)
+    service = Simulation.create(cfg, provider=provider).cognition
+    outcomes = service.decide_batch([request, request])
+    assert outcomes[0].response is None
+    assert outcomes[1].denied
+    assert service.state.stats.calls == 1
+    assert service.remaining_money() == 0

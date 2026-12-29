@@ -355,23 +355,31 @@ so snapshots, records and logs never hold a secret.
 | `max_output_tokens` | 300 | answer length cap (`COGNITION_MAX_OUTPUT_TOKENS`) |
 | `temperature` | model default (Ollama 0.3) | |
 
-Money caps are checked before each tick's batch, so the last batch can finish
-a little past a cap; after that no more calls are made. At 2 ticks per second a
-simulated day passes in under a minute of real time, which is why the money
-caps exist: without them a server left running with a paid model would keep
-spending.
+Decisions and dialogue draw from the smaller of the remaining daily and
+lifetime allowances. The first decision for a new model run goes out alone.
+Subsequent rounds reserve funds for up to `max_concurrency` calls at a time.
+Each reservation uses the larger of the highest cost seen so far and the
+provider estimate. The OpenAI estimate allows one input token per serialized
+request byte plus the maximum completion length. After each round the engine
+charges reported costs and keeps the reservation for a timed-out request.
+Denied decisions use Tier 2 without spending the citizen's call allowance.
+
+Conversations planned in parallel divide the remaining money equally. Each
+checks its share before each line and uses rule-based dialogue if needed.
+Unused money remains available next tick. These are local estimates. Providers
+without prices, unreported usage or unexpectedly high charges can make actual
+billing differ from the simulation's accounting.
 
 Real models are not deterministic. A run made with one is reproducible from
 its records: `ReplayCognitionProvider` returns the recorded answers, and the
 replayed run has the same digest (tested with a fake OpenAI server).
 
-`CognitionService` enforces budgets (with `max_concurrency` 1 a batch stops
-at a money cap; concurrent batches can finish slightly past it), concurrency
+`CognitionService` enforces budgets, concurrency
 (thread pool, results always returned in request order), timeouts, validation, token and cost accounting,
 and records every call (`CognitionRecord`) to the snapshot and the database.
 The simulation works with cognition disabled (`cognition.enabled = false`).
 
-In a concurrent batch, a call still running at the batch's deadline counts as
+A decision still running at its round's deadline counts as
 timed out: the tick goes on and that citizen uses Tier 2. Its thread finishes
 in the background and its answer is dropped. Ollama's `think` flag is sent as
 `false` by default (`OLLAMA_THINK`), so models that can reason first answer

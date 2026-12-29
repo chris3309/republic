@@ -122,11 +122,24 @@ class Repository:
             )
             return [(r[0], r[1], r[2]) for r in s.execute(stmt)]
 
-    def prune_from(self, sim_id: str, tick: int) -> None:
-        """Forget history from `tick` on (used when resuming or restoring a snapshot
-        taken at `tick`). Snapshots taken later than `tick` are dropped too."""
+    def rewind(
+        self, sim_id: str, tick: int, *, next_event: int, next_tx: int, status: str, speed: float
+    ) -> None:
+        """Restore the cursor and trim history together, keeping pre-step genesis at tick 0."""
         with self.session() as s:
-            for model in (EventRow, TransactionRow, MetricRow, CognitionRow):
+            row = s.get(SimulationRow, sim_id)
+            if row is None:
+                raise KeyError(sim_id)
+            row.status, row.current_tick, row.speed = status, tick, speed
+            s.execute(
+                delete(EventRow).where(EventRow.simulation_id == sim_id, EventRow.seq >= next_event)
+            )
+            s.execute(
+                delete(TransactionRow).where(
+                    TransactionRow.simulation_id == sim_id, TransactionRow.seq >= next_tx
+                )
+            )
+            for model in (MetricRow, CognitionRow):
                 s.execute(delete(model).where(model.simulation_id == sim_id, model.tick >= tick))
             s.execute(
                 delete(SnapshotRow).where(

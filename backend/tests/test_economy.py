@@ -61,7 +61,7 @@ def test_purchase_without_money_fails_cleanly() -> None:
         sim.step()
     c.location_id = grocery.location_id
     c.position = sim.locations[grocery.location_id].entrance
-    sim._staffed[grocery.id] = True
+    assert sim.is_staffed(grocery)
     from republic.economy.market import purchase
 
     food_before = c.food
@@ -165,3 +165,25 @@ def test_eating_without_food_is_rejected() -> None:
     result = sim.step()
     assert any(e.type == EventType.ACTION_REJECTED and c.id in e.actor_ids for e in result.events)
     assert c.food == 0
+
+
+def test_last_clerk_quitting_closes_shop_before_sales() -> None:
+    sim = make_sim()
+    shop = sim.first_business(BusinessKind.GROCERY)
+    sim.run((shop.shift_start_minute - sim.clock.minute_of_day) // sim.clock.tick_minutes)
+    clerk = sim.citizens[shop.member_ids[0]]
+    buyer = next(c for c in sim.alive if c.employer_id is None)
+    for c in sim.alive:
+        c.location_id = shop.location_id if c.id in (clerk.id, buyer.id) else c.home_id
+        kind = ActionKind.IDLE
+        if c.id == clerk.id:
+            kind = ActionKind.QUIT
+        elif c.id == buyer.id:
+            kind = ActionKind.BUY
+        sim.inject_action(Action(citizen_id=c.id, kind=kind, business_id=shop.id, quantity=1))
+    before = (buyer.balance, buyer.food)
+    assert sim.is_staffed(shop)
+    result = sim.step()
+    assert not sim.is_staffed(shop)
+    assert (buyer.balance, buyer.food) == before
+    assert any(e.data.get("reason") == "store_closed" for e in result.events)
