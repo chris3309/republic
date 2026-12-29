@@ -6,6 +6,7 @@ import type {
   CitizenDetail,
   CivicOverview,
   FamilyOverview,
+  MindsView,
   PerformanceReport,
   RelationshipGraph,
   SimEvent,
@@ -141,6 +142,7 @@ export const useCivics = (simId: string, lastCivicEvent: number) =>
   useView<CivicOverview>(simId, "civics", 6000, lastCivicEvent);
 export const useRelationships = (simId: string) => useView<RelationshipGraph>(simId, "relationships", 8000);
 export const useFamilies = (simId: string) => useView<FamilyOverview>(simId, "families", 2000);
+export const useMinds = (simId: string) => useView<MindsView>(simId, "minds", 4000);
 export const usePerformance = (simId: string) => useView<PerformanceReport>(simId, "performance", 1000);
 export const useEvents = (simId: string, query: string | null) =>
   useView<SimEvent[]>(simId, query === null ? null : `events?${query}`, 0);

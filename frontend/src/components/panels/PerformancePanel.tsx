@@ -11,6 +11,12 @@ function duration(ms: number | null) {
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`;
 }
 
+/** What a call was about. Triggers look like "mind:child:17" for model minds. */
+function what(call: RequestTiming) {
+  if (call.kind === "speech") return "Conversation";
+  return humanize(call.kind === "mind" ? (call.trigger.split(":")[1] ?? "decision") : call.trigger);
+}
+
 const colors = {
   running: "text-amber-200",
   returned: "text-emerald-300",
@@ -103,7 +109,7 @@ export function PerformancePanel({
         </div>
         <div className="flex justify-between gap-2 text-[11px] text-stone-400">
           <span className="truncate" title={call.trigger}>
-            Tick {call.tick} · {call.kind === "speech" ? "Conversation" : humanize(call.trigger)}
+            Tick {call.tick} · {what(call)}
           </span>
           {call.tokens_in !== null && (
             <span className="shrink-0">{call.tokens_in} in · {call.tokens_out} out</span>

@@ -66,7 +66,14 @@ export interface CitizenIdentity {
   life_stage: LifeStage;
   home_id: string;
   appearance: Appearance;
+  mind: Mind;
 }
+
+/** Who makes a citizen's bigger decisions: the engine's rules or a language model. */
+export type Mind = "rules" | "model";
+
+/** How one decision was settled. "cache": an earlier answer of the model. */
+export type DecidedBy = "rules" | "model" | "cache" | "fallback";
 
 export type LifeStage = "infant" | "child" | "adolescent" | "adult";
 
@@ -126,6 +133,7 @@ export interface PricingChoice {
   new_price: number;
   options: Record<string, number>;
   factors: Record<string, number>;
+  decided_by: DecidedBy;
 }
 
 export type Metrics = Record<string, number>;
@@ -230,6 +238,7 @@ export interface Plan {
   expected_tick: number | null;
   /** Why this approach. */
   factors: Record<string, number>;
+  decided_by: DecidedBy;
 }
 
 /** What became of an earlier plan for the same goal. */
@@ -265,6 +274,7 @@ export interface Goal {
   /** Earlier plans, oldest first. */
   tried: TriedPlan[];
   next_planning_tick: number;
+  decided_by: DecidedBy;
 }
 
 export interface RelationshipView {
@@ -340,6 +350,7 @@ export interface FamilyPlan {
   wants_child: boolean;
   probability: number;
   factors: Record<string, number>;
+  decided_by: DecidedBy;
 }
 
 export interface FamilyView {
@@ -466,6 +477,7 @@ export interface VentureDecision {
   site_id: string;
   funds_needed: number;
   factors: Record<string, number>;
+  decided_by: DecidedBy;
 }
 
 export interface VentureView {
@@ -488,6 +500,7 @@ export interface HousingPlan {
   wants_investment: boolean;
   invest_probability: number;
   invest_factors: Record<string, number>;
+  decided_by: DecidedBy;
 }
 
 export interface HousingView {
@@ -531,6 +544,8 @@ export interface Insight {
   because: string[];
   /** 0..1: how sure they are of it. */
   confidence: number;
+  /** Worded by a model mind instead of the engine. Untrusted text. */
+  own_words: boolean;
 }
 
 /** One time a citizen thought things over. */
@@ -539,6 +554,74 @@ export interface Reflection {
   considered: number;
   /** What they had not thought before. */
   conclusions: string[];
+  decided_by: DecidedBy;
+}
+
+export interface DayItem {
+  kind: string;
+  target: string | null;
+  what: string;
+  from_tick: number;
+  to_tick: number;
+  done: boolean;
+}
+
+export interface DayPlan {
+  day: number;
+  made_tick: number;
+  items: DayItem[];
+  /** The model's own sentence. Untrusted text. */
+  why: string;
+}
+
+/** A question put to a citizen's model mind, and how it was settled. */
+export interface MindDecision {
+  tick: number;
+  asked_tick: number;
+  kind: string;
+  question: string;
+  choice: string;
+  decided_by: DecidedBy;
+  /** Why the rules stood in for the model. */
+  reason: string | null;
+  why: string;
+  latency_ms: number;
+}
+
+/** Everyone with the same kind of mind, the dead included. */
+export interface MindGroup {
+  mind: Mind;
+  people: number;
+  outcomes: Record<string, number>;
+}
+
+export interface QueueKind {
+  kind: string;
+  label: string;
+  waiting: number;
+  asked: number;
+  calls: number;
+  model: number;
+  cache: number;
+  late: number;
+  /** Times the rules stood in, by reason (late ones included). */
+  fallback: Record<string, number>;
+  mean_latency_ms: number;
+}
+
+export interface MindsView extends FinishedTickView {
+  in_use: boolean;
+  /** Whether ticks wait for the model's answers. */
+  waits: boolean;
+  groups: MindGroup[];
+  waiting: number;
+  asked: number;
+  done: number;
+  late: number;
+  fallbacks: number;
+  kinds: QueueKind[];
+  lines: number;
+  lines_by_model: number;
 }
 
 export interface CitizenDetail extends FinishedTickView {
@@ -584,6 +667,12 @@ export interface CitizenDetail extends FinishedTickView {
   civic: CivicView | null;
   /** e.g. "Leader of the Town Council". */
   roles: string[];
+  /** Model minds only: what they mean to do today. */
+  day_plan: DayPlan | null;
+  /** What the model decided for them, latest first. */
+  mind_log: MindDecision[];
+  /** Questions the model has not answered yet. */
+  minds_waiting: string[];
 }
 
 // -- Civic life (backend/src/republic/institutions/) -------------------------
@@ -604,6 +693,10 @@ export interface CivicView {
   factors: Record<string, number>;
   recent_votes: CastVote[];
   organised_day: number;
+  decided_by: DecidedBy;
+  /** Model minds: whether they want to be on the council, and what they will propose. */
+  joins: boolean | null;
+  proposal: string | null;
 }
 
 export interface Law {
@@ -732,7 +825,7 @@ export interface RequestTiming {
   id: number;
   tick: number;
   citizen_id: string;
-  kind: "decision" | "speech";
+  kind: "decision" | "speech" | "mind";
   trigger: string;
   status: "running" | "returned" | "failed" | "timeout";
   elapsed_ms: number;

@@ -9,6 +9,7 @@ import type {
   AgreementView,
   BusinessRef,
   CivicView,
+  DecidedBy,
   DecisionRecord,
   Experience,
   FamilyView,
@@ -24,6 +25,7 @@ import type {
   TriedPlan,
   VentureView,
 } from "@/lib/types";
+import { MindSection } from "@/components/panels/MindSection";
 import { credits, humanize } from "@/lib/utils";
 import { useCitizen } from "@/lib/viewCache";
 
@@ -81,6 +83,11 @@ function signed(factors: Record<string, number>): string {
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
     .map(([k, v]) => `${humanize(k)} ${v >= 0 ? "+" : ""}${v.toFixed(2)}`)
     .join(", ");
+}
+
+/** The chance the rules gave a choice, or that a model made it instead. */
+function howLikely(probability: number, by: DecidedBy): string {
+  return by === "model" || by === "cache" ? "chosen by the model" : `p ${probability.toFixed(2)}`;
 }
 
 function dayOf(tick: number): string {
@@ -223,7 +230,9 @@ function Learned({
         {insights.slice(0, 8).map((i) => (
           <div key={`${i.topic}:${i.about ?? ""}`} className="flex gap-2" title={`Lately: ${i.because.join(" ")}`}>
             <Leaning value={i.value} confidence={i.confidence} />
-            <span className={i.general ? "text-stone-100" : "text-stone-300"}>{i.text}</span>
+            <span className={i.general ? "text-stone-100" : "text-stone-300"}>
+              {i.own_words ? `“${i.text}”` : i.text}
+            </span>
             <span className="ml-auto shrink-0 text-[10px] text-stone-500">
               {i.times === 1 ? "once" : `${i.times} times`}
             </span>
@@ -312,7 +321,7 @@ function Family({
           <div className="rounded border border-stone-800 p-1.5">
             <div className="text-stone-300">
               Day {plan.day + 1}: {plan.wants_child ? "wanted a child" : "did not want a child yet"}{" "}
-              <span className="text-stone-500">(p {plan.probability.toFixed(2)})</span>
+              <span className="text-stone-500">({howLikely(plan.probability, plan.decided_by)})</span>
             </div>
             <div className="mt-0.5 flex flex-wrap gap-1">
               {Object.entries(plan.factors)
@@ -356,8 +365,8 @@ function Civic({ civic, roles }: { civic: CivicView | null; roles: string[] }) {
         <CardTitle>Civic life</CardTitle>
         {civic && (
           <span className="text-[10px] text-stone-500">
-            day {civic.day + 1}: {civic.supports ? "wants a council" : "not interested"} (p{" "}
-            {civic.probability.toFixed(2)})
+            day {civic.day + 1}: {civic.supports ? "wants a council" : "not interested"} (
+            {howLikely(civic.probability, civic.decided_by)})
           </span>
         )}
       </CardHeader>
@@ -450,7 +459,7 @@ function Housing({ h, onSelect }: { h: HousingView; onSelect: (id: string) => vo
               <>
                 <div className="text-stone-300">
                   Day {plan.day + 1}: {plan.wants_move ? "looked for a new place" : "stayed put"}{" "}
-                  <span className="text-stone-500">(p {plan.move_probability.toFixed(2)})</span>
+                  <span className="text-stone-500">({howLikely(plan.move_probability, plan.decided_by)})</span>
                   {plan.outcome && <span className="text-amber-100"> · {plan.outcome}</span>}
                 </div>
                 <FactorList factors={plan.move_factors} />
@@ -501,7 +510,7 @@ function Enterprise({ owns, venture }: { owns: BusinessRef[]; venture: VentureVi
             <div className="text-stone-300">
               Day {d.day + 1}: {d.wants_venture ? "decided to start" : "did not start"} a {humanize(d.business_kind)}{" "}
               <span className="text-stone-500">
-                (p {d.probability.toFixed(2)}, needs {d.funds_needed.toLocaleString()} cr)
+                ({howLikely(d.probability, d.decided_by)}, needs {d.funds_needed.toLocaleString()} cr)
               </span>
             </div>
             <div className="mt-0.5 flex flex-wrap gap-1">
@@ -621,6 +630,7 @@ export function CitizenPanel({
               </div>
               <div className="text-[11px] text-stone-400">
                 {d.identity.age} · {d.occupation}
+                {d.identity.mind === "model" && <span className="text-sky-200"> · model mind</span>}
               </div>
             </div>
             <div className="text-right">
@@ -641,6 +651,7 @@ export function CitizenPanel({
         </CardContent>
       </Card>
 
+      <MindSection d={d} summary={summary} />
       <Family f={d.family} onSelect={onSelectCitizen} onShowTree={() => onShowFamily(citizenId)} />
       <Enterprise owns={d.owns} venture={d.venture} />
       {d.housing && <Housing h={d.housing} onSelect={onSelectCitizen} />}
