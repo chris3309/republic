@@ -9,12 +9,14 @@ from pydantic import BaseModel
 
 from republic.agents.citizen import Citizen
 from republic.minds.assignment import in_use
-from republic.minds.desk import LATE
+from republic.minds.desk import LATE, QUEUE_FULL
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
 
 KNOWN = 0.05  # familiarity from which someone's trust counts
+# Reasons that mean the model is too slow for the town.
+TOO_SLOW = (LATE, QUEUE_FULL, "timeout")
 
 
 class MindGroup(BaseModel):
@@ -49,6 +51,9 @@ class MindOverview(BaseModel):
     done: int  # settled by the model, or by an earlier answer of its
     late: int
     fallbacks: int  # settled by the rules, late ones included
+    # Of the last day: decisions settled, and those the model was too slow for.
+    lately: int
+    lately_too_slow: int
     kinds: list[QueueKind]
     lines: int  # said by model minds in conversation
     lines_by_model: int
@@ -122,6 +127,8 @@ def mind_overview(sim: Simulation) -> MindOverview:
                 mean_latency_ms=stats.latency_ms // answered if answered else 0,
             )
         )
+    since = sim.clock.tick - sim.clock.ticks_per_day
+    lately = [d for c in sim.state.citizens for d in c.mind_log if d.tick >= since]
     return MindOverview(
         in_use=in_use(sim),
         waits=sim.cfg.minds.wait,
@@ -131,6 +138,8 @@ def mind_overview(sim: Simulation) -> MindOverview:
         done=sum(k.model + k.cache for k in kinds),
         late=sum(k.late for k in kinds),
         fallbacks=sum(n for k in kinds for n in k.fallback.values()),
+        lately=len(lately),
+        lately_too_slow=sum(1 for d in lately if d.reason in TOO_SLOW),
         kinds=kinds,
         lines=state.lines,
         lines_by_model=state.lines_by_model,

@@ -7,13 +7,15 @@ check exactly what we send and how we handle every kind of answer, offline.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
 import pytest
 
 from republic.cli import sample_request
+from republic.cognition.calls import CallStoppedError, stoppable
 from republic.cognition.factory import (
     ProviderConfigError,
     ProviderSettings,
@@ -21,6 +23,7 @@ from republic.cognition.factory import (
     make_provider,
 )
 from republic.cognition.http import ProviderError
+from republic.cognition.mind import AnswerForm, MindOption, MindRequest
 from republic.cognition.mock import MockCognitionProvider
 from republic.cognition.ollama_provider import OllamaCognitionProvider
 from republic.cognition.openai_provider import OpenAICognitionProvider, OpenAIPrices
@@ -193,7 +196,7 @@ def test_ollama_request_shape_and_parsed_answer() -> None:
     result = provider.decide(request)
     body = json.loads(seen[0].content)
     assert seen[0].url == "http://localhost:11434/api/chat"
-    assert body["model"] == "qwen3:4b" and body["stream"] is False
+    assert body["model"] == "qwen3:4b" and body["stream"] is True
     assert body["format"]["properties"]["action_id"]["enum"] == ["a1", "a2", "a3"]
     assert body["options"]["temperature"] == 0.3
     # Same request, same seed.
@@ -203,6 +206,94 @@ def test_ollama_request_shape_and_parsed_answer() -> None:
     assert parse_response(result.raw_text).action_id == "a1"
     assert (result.tokens_in, result.tokens_out, result.cost_micro_usd) == (700, 25, 0)
     assert provider.name == "ollama:qwen3:4b"
+
+
+def piece(text: str, **more: object) -> bytes:
+    return json.dumps({"message": {"content": text}, "done": False, **more}).encode() + b"\n"
+
+
+def test_ollama_answers_piece_by_piece() -> None:
+    pieces = [
+        piece('{"action_id": '),
+        piece('"a1", "rationale": "Tom"}'),
+        piece("", done=True, done_reason="stop", prompt_eval_count=700, eval_count=25),
+    ]
+    result = ollama(lambda _: httpx.Response(200, content=b"".join(pieces))).decide(
+        sample_request()
+    )
+    assert parse_response(result.raw_text).action_id == "a1"
+    assert (result.tokens_in, result.tokens_out) == (700, 25)
+
+    broken = [pieces[0], b'{"error": "model runner has stopped"}\n']
+    with pytest.raises(ProviderError, match="stopped"):
+        ollama(lambda _: httpx.Response(200, content=b"".join(broken))).decide(sample_request())
+
+
+def test_a_call_nobody_waits_for_hangs_up() -> None:
+    """The rest of an answer that is no longer needed is not read: closing the
+    connection is what makes Ollama stop writing it."""
+    stop = threading.Event()
+    sent: list[int] = []
+
+    def slowly() -> Iterator[bytes]:
+        for i in range(100):
+            if i == 3:
+                stop.set()
+            sent.append(i)
+            yield piece("x")
+
+    provider = ollama(lambda _: httpx.Response(200, content=slowly()))
+    with stoppable(stop), pytest.raises(CallStoppedError):
+        provider.decide(sample_request())
+    assert len(sent) == 4
+    with stoppable(stop), pytest.raises(CallStoppedError):  # nor is another one started
+        provider.decide(sample_request())
+    assert len(sent) == 4
+
+
+def question() -> MindRequest:
+    return MindRequest(
+        citizen_id="c",
+        tick=0,
+        trigger="mind:tea:1",
+        kind="tea",
+        form=AnswerForm.CHOICE,
+        about=[],
+        situation=[],
+        question="Tea or coffee?",
+        options=[MindOption(id=i, key=i, text=i) for i in "ab"],
+        most=1,
+        seed=1,
+        max_tokens=80,
+    )
+
+
+def test_a_model_that_thinks_first_gets_room_for_its_answer() -> None:
+    """A small limit is used up by the thinking and leaves no answer."""
+    limits: list[int] = []
+
+    def thinks_first(req: httpx.Request) -> httpx.Response:
+        limits.append(json.loads(req.content)["max_completion_tokens"])
+        enough = limits[-1] >= 300
+        reply = openai_reply('{"pick": "a", "why": "x"}' if enough else "")
+        reply["choices"][0]["finish_reason"] = "stop" if enough else "length"
+        return httpx.Response(200, json=reply)
+
+    provider = openai(thinks_first)
+    with pytest.raises(ProviderError, match="length"):
+        provider.answer(question())
+    assert provider.answer(question()).raw_text
+    assert limits == [80, 300]
+
+    asked: list[int] = []
+
+    def answers(req: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(req.content)["options"]["num_predict"])
+        return httpx.Response(200, content=piece('{"pick": "a", "why": "x"}', done=True))
+
+    for think in (False, True, None):
+        ollama(answers, think=think).answer(question())
+    assert asked == [80, 300, 300]
 
 
 def test_ollama_missing_model_says_how_to_fix_it() -> None:

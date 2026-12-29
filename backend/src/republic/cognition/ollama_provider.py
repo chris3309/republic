@@ -47,6 +47,8 @@ class OllamaCognitionProvider:
         # straight away; None leaves it to Ollama. Not saved in snapshots: it
         # changes speed, and recorded runs replay without a model anyway.
         self.think = think
+        # Set once an answer did not fit in a small limit (see `_most_tokens`).
+        self._needs_room = False
         self._url = base_url.rstrip("/") + "/api/chat"
         self._client = httpx.Client(timeout=timeout_seconds, transport=transport)
 
@@ -58,7 +60,7 @@ class OllamaCognitionProvider:
         max_tokens: int | None = None,
     ) -> dict[str, object]:
         options: dict[str, object] = {
-            "num_predict": min(max_tokens or self.max_output_tokens, self.max_output_tokens),
+            "num_predict": self._most_tokens(max_tokens),
             "seed": seed,
         }
         if self.temperature is not None:
@@ -66,7 +68,8 @@ class OllamaCognitionProvider:
         body: dict[str, object] = {
             "model": self.model,
             "messages": messages,
-            "stream": False,
+            # Piece by piece, so that a call nobody waits for any more can hang up.
+            "stream": True,
             "format": schema,
             "options": options,
             # Keep the model loaded between ticks instead of reloading it.
@@ -75,6 +78,13 @@ class OllamaCognitionProvider:
         if self.think is not None:
             body["think"] = self.think
         return body
+
+    def _most_tokens(self, wanted: int | None) -> int:
+        """The limit for one answer. Short ones have a small limit, unless the
+        model may think first: that counts too and would use all of it."""
+        if wanted is None or self.think is not False or self._needs_room:
+            return self.max_output_tokens
+        return min(wanted, self.max_output_tokens)
 
     def decide(self, request: CognitionRequest) -> ProviderResult:
         return self.complete(
@@ -126,6 +136,8 @@ class OllamaCognitionProvider:
             raise
         message = data.get("message")
         content = message.get("content") if isinstance(message, dict) else None
+        if data.get("done_reason") == "length":
+            self._needs_room = True  # the next ones get the full limit
         if not isinstance(content, str) or not content.strip():
             raise ProviderError(f"empty answer (done_reason={data.get('done_reason')})")
         raw = prompt.strip_code_fence(content)

@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Activity, Citizen
-from republic.agents.knowledge import money_need
+from republic.agents.knowledge import believed_food_price, money_need
 from republic.agreements.models import (
     CREDITS,
     Agreement,
@@ -39,7 +39,8 @@ from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, remember
 from republic.minds.assignment import uses_model
-from republic.minds.desk import Case, decide_now
+from republic.minds.desk import Case, decide_later, decide_now, is_waiting
+from republic.minds.registry import Data
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -206,6 +207,15 @@ def describe_term(sim: Simulation, term: Term, *, deadline: bool = True) -> str:
     return text
 
 
+def worth(sim: Simulation, c: Citizen, term: Term) -> int:
+    """What is owed, in credits, at prices the debtor knows of."""
+    if term.kind != TermKind.DELIVER:
+        return 0
+    if term.resource == CREDITS:
+        return term.quantity
+    return term.quantity * believed_food_price(sim, c)
+
+
 def make_agreement(
     sim: Simulation,
     kind: AgreementKind,
@@ -260,7 +270,12 @@ def make_agreement(
         Case(
             sim.citizens[t.from_id],
             MEANT if t.sincere else PRETENDED,
-            {"term": t.id, "to": t.to_id, "what": describe_term(sim, t)},
+            {
+                "term": t.id,
+                "to": t.to_id,
+                "what": describe_term(sim, t),
+                "worth": worth(sim, sim.citizens[t.from_id], t),
+            },
         )
         for t in thought_over
     ]
@@ -349,7 +364,7 @@ def tick(sim: Simulation) -> None:
             if (
                 t.kind == TermKind.DELIVER
                 and may_settle
-                and now >= t.next_decision_tick
+                and (now >= t.next_decision_tick or t.will_keep)
                 and _awake(debtor)
                 and _awake(other)
                 and sim.can_talk(debtor, other)
@@ -374,12 +389,27 @@ def tick(sim: Simulation) -> None:
 
 
 def _keeps_now(sim: Simulation, debtor: Citizen, t: Term) -> bool:
+    if t.will_keep:
+        return True
+    data: Data = {"term": t.id, "to": t.to_id}
+    thinks = uses_model(sim, debtor)
+    if thinks and is_waiting(sim, debtor, "keep_promise", data):
+        return False
     keeps = sim.rng.agreements.random() < keep_probability(sim, debtor, t)
-    if uses_model(sim, debtor):
-        case = Case(debtor, KEEP if keeps else HOLD_BACK, {"term": t.id, "to": t.to_id})
-        [verdict] = decide_now(sim, "keep_promise", [case])
+    if not thinks:
+        return keeps
+    rule = KEEP if keeps else HOLD_BACK
+    last = t.window_end - 1  # after this tick the promise is broken
+    if sim.cfg.minds.wait:
+        [verdict] = decide_now(sim, "keep_promise", [Case(debtor, rule, data)])
         return verdict.choice == KEEP
-    return keeps
+    if sim.clock.tick >= last:
+        return keeps  # no time left to think
+    # What is handed over cannot be taken back, so nothing changes hands before
+    # they have made up their mind (`made_up_mind`).
+    by_tick = min(last, t.next_decision_tick)
+    decide_later(sim, debtor, "keep_promise", rule, data, by_tick)
+    return False
 
 
 # -- answers of model minds that come after the moment (minds/promises.py) ---------
@@ -394,17 +424,23 @@ def open_term(sim: Simulation, c: Citizen, term_id: str) -> tuple[Agreement, Ter
     return None
 
 
-def hand_over_after_all(sim: Simulation, c: Citizen, term_id: str) -> bool:
-    """They decided to give what they owe while the two were still together."""
+def made_up_mind(sim: Simulation, c: Citizen, term_id: str, choice: str) -> bool:
+    """They decided whether to give what they owe. If the other has left in the
+    meantime, someone who means to keep their word does so when they next meet."""
     found = open_term(sim, c, term_id)
     if found is None:
         return False
+    if choice != KEEP:
+        return True
     ag, t = found
     other = sim.citizens[t.to_id]
     in_time = sim.clock.tick < t.window_end and (t.periods == 1 or sim.clock.tick >= t.window_start)
-    together = _awake(c) and _awake(other) and sim.can_talk(c, other)
-    if not (in_time and together and can_hand_over(c, t)):
+    if not in_time:
         return False
+    together = _awake(c) and _awake(other) and sim.can_talk(c, other)
+    if not (together and can_hand_over(c, t)):
+        t.will_keep = True
+        return True
     _hand_over(sim, t)
     _period_done(sim, ag, t)
     if not ag.open and ag.closed_tick is None:
@@ -414,6 +450,7 @@ def hand_over_after_all(sim: Simulation, c: Citizen, term_id: str) -> bool:
 
 def _period_done(sim: Simulation, ag: Agreement, t: Term) -> None:
     t.periods_done += 1
+    t.will_keep = False  # the next time is another decision
     if t.periods_done >= t.periods:
         _resolve(sim, ag, t, TermStatus.KEPT)
         return

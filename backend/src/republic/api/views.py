@@ -58,7 +58,7 @@ STAGE_LABELS = {"infant": "Infant", "child": "Child", "adolescent": "Teenager", 
 
 
 def summary(
-    sim: Simulation, running: bool, speed: float, parent_id: str | None
+    sim: Simulation, running: bool, speed: float, parent_id: str | None, held_back: bool = False
 ) -> SimulationSummary:
     return SimulationSummary(
         id=sim.state.simulation_id,
@@ -73,6 +73,7 @@ def summary(
         tick_minutes=sim.clock.tick_minutes,
         parent_id=parent_id,
         cognition_provider=sim.cognition.provider.name,
+        held_back=held_back,
     )
 
 

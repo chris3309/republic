@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -160,4 +161,5 @@ class CognitionRow(Base):
     decided_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
     reason: Mapped[str | None] = mapped_column(String(24), nullable=True)
     asked_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    called: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     latency_ms: Mapped[int] = mapped_column(Integer, server_default="0")

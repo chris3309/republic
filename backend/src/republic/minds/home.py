@@ -16,7 +16,7 @@ from republic.minds.registry import (
     Verdict,
     register,
 )
-from republic.minds.words import Words, bond, considerations, count, listed
+from republic.minds.words import Words, bond, considerations, count, listed, stakes
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -53,12 +53,11 @@ def _ask_home(sim: Simulation, c: Citizen, data: Data) -> Question | None:
     if plan is None or not plan.options:
         return None  # they know of nowhere to go
     ranked = sorted(plan.options, key=lambda o: (-plan.options[o], o))[:MOST_PLACES]
+    places = [Option(o, _place(sim, c, o)) for o in ranked]
     return Question(
         text="Do you move house today, and where to?",
-        options=[
-            Option(market.STAY, "stay where you are"),
-            *(Option(o, _place(sim, c, o)) for o in ranked),
-        ],
+        options=[Option(market.STAY, "stay where you are"), *places],
+        topic="; ".join(p.text for p in places),  # another price is another question
         considerations=considerations(plan.move_factors, MOVE),
     )
 
@@ -92,6 +91,7 @@ def _ask_evict(sim: Simulation, c: Citizen, data: Data) -> Question | None:
         considerations=[
             f"Your tenants have not paid the full rent {count(lease.missed_payments, 'time')} "
             "in a row.",
+            f"What they owe you is worth {stakes(sim, c, lease.arrears)}.",
             *(["They have children living with them."] if kids > 0 else []),
             *(bond(sim, c, t.id) for t in tenants[:2]),
         ],

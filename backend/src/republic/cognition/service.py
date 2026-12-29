@@ -6,6 +6,7 @@ call finishes first, so concurrency never changes the outcome of a run.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,7 @@ from functools import partial
 
 from pydantic import BaseModel, Field
 
+from republic.cognition.calls import CallGate, Stopwatch, stoppable
 from republic.cognition.mind import MindRequest
 from republic.cognition.performance import RequestMonitor
 from republic.cognition.provider import (
@@ -46,6 +48,8 @@ class CognitionRecord(BaseModel):
     # For a model mind's question: when it was asked. `tick` is when the
     # answer was used, which can be later (minds/desk.py).
     asked_tick: int | None = None
+    # False if no model ever worked on it (None in records from older runs).
+    called: bool | None = None
     latency_ms: int = 0
 
     def as_result(self) -> ProviderResult:
@@ -172,6 +176,8 @@ class SpeechRound:
         queue_full: bool = False,
     ) -> None:
         self._service = service
+        # With less time than usual, a line that would not be ready is not asked for.
+        self._hurried = seconds is not None
         limit = service.config.timeout_seconds
         self._deadline = time.monotonic() + (limit if seconds is None else min(limit, seconds))
         self._queue_full = queue_full
@@ -195,18 +201,33 @@ class SpeechRound:
             return result
         if self._queue_full:
             raise QueueFullError
-        left = self._deadline - time.monotonic()
-        if left <= 0:
+        service = self._service
+        if not self._time_enough():
             raise OutOfTimeError
-        monitor = self._service.monitor
+        place = service.gate.enter(self._left())
+        if place is None:
+            raise OutOfTimeError
+        if not self._time_enough():  # waiting for a place took some of it
+            service.gate.leave(place)
+            raise OutOfTimeError
+        monitor = service.monitor
         key = monitor.start(request)
-        call = self._pool.submit(monitor.run, key, partial(speak, request))
+        stop = threading.Event()
+        call = self._pool.submit(service.run_call, place, stop, key, partial(speak, request))
         try:
-            return call.result(timeout=left)
+            return call.result(timeout=self._left())
         except FutureTimeout:
+            stop.set()
             timeout = TimeoutError("provider timed out")
             monitor.finish(key, timeout)
             raise timeout from None
+
+    def _left(self) -> float:
+        return max(0.0, self._deadline - time.monotonic())
+
+    def _time_enough(self) -> bool:
+        needed = self._service.stopwatch.usual() if self._hurried else 0.0
+        return self._left() > needed
 
 
 class CognitionService:
@@ -220,10 +241,37 @@ class CognitionService:
         self.monitor = RequestMonitor()
         self.config = config
         self.state = state
+        # A call may take a timeout per try, and a little more in between.
+        self.gate = CallGate(
+            lambda: config.max_concurrency,
+            lambda: config.timeout_seconds * (config.max_retries + 1) + 10,
+        )
+        self.stopwatch = Stopwatch()
         self._sinks: list[RecordSink] = []
 
     def add_sink(self, sink: RecordSink) -> None:
         self._sinks.append(sink)
+
+    def run_call(
+        self,
+        place: int,
+        stop: threading.Event,
+        key: int,
+        call: Callable[[], ProviderResult],
+    ) -> ProviderResult:
+        """One call, on a thread of its own and from a place at the gate."""
+        started = time.monotonic()
+        try:
+            with stoppable(stop):
+                result = self.monitor.run(key, call)
+            self.stopwatch.note(time.monotonic() - started, finished=True)
+            return result
+        except Exception:
+            if stop.is_set():
+                self.stopwatch.note(time.monotonic() - started, finished=False)
+            raise
+        finally:
+            self.gate.leave(place)
 
     def has_global_budget(self, pending: int = 0) -> bool:
         """Count queued decisions here. Reserve money when dispatching each round."""
@@ -336,6 +384,7 @@ class CognitionService:
                 decided_by=decided_by,
                 reason=reason,
                 asked_tick=request.tick,
+                called=called,
                 latency_ms=latency_ms,
             )
         )
@@ -421,17 +470,18 @@ class CognitionService:
         pool = ThreadPoolExecutor(max_workers=len(requests))
         try:
             futures = {}
+            stops: dict[int, threading.Event] = {}
             for request in requests:
                 key = self.monitor.start(request)
-                futures[key] = pool.submit(
-                    self.monitor.run, key, partial(self.provider.decide, request)
-                )
+                stops[key] = threading.Event()
+                futures[key] = pool.submit(self._decide, request, key, stops[key])
             results: list[ProviderResult | Exception] = []
             for key, fut in futures.items():
                 try:
                     left = max(0.0, deadline - time.monotonic())
                     results.append(fut.result(timeout=left))
                 except FutureTimeout:
+                    stops[key].set()
                     timeout = TimeoutError("provider timed out")
                     self.monitor.finish(key, timeout)
                     results.append(timeout)
@@ -441,6 +491,10 @@ class CognitionService:
         finally:
             # Don't wait for calls that timed out; drop ones not started yet.
             pool.shutdown(wait=False, cancel_futures=True)
+
+    def _decide(self, request: CognitionRequest, key: int, stop: threading.Event) -> ProviderResult:
+        with stoppable(stop):
+            return self.monitor.run(key, partial(self.provider.decide, request))
 
     def _finish(
         self, request: CognitionRequest, res: ProviderResult | Exception, reserve: int

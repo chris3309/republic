@@ -3,7 +3,8 @@
 When there is enough on a citizen's mind (agents/reflection.py), a model mind
 picks up to two of the things it was about and puts a lesson from each into
 words. It cannot invent an experience: the engine lists the subjects, and what
-an insight is worth still comes from what happened.
+an insight is worth still comes from what happened. What it did not pick is
+thought over as the rules would, so nothing that happened to them is lost.
 """
 
 from __future__ import annotations

@@ -56,6 +56,8 @@ class SimulationSummary(BaseModel):
     parent_id: str | None = None
     # Tier 3 provider and model in use, e.g. "mock" or "ollama:llama3.2:3b".
     cognition_provider: str = "mock"
+    # Slower than `speed` at the moment, for the model to keep up with its questions.
+    held_back: bool = False
 
 
 class CreateSimulation(BaseModel):

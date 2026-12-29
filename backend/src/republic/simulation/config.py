@@ -513,9 +513,8 @@ class KindBudget(BaseModel):
 class MindDeadlines(BaseModel):
     """Ticks an answer may take before the rules decide instead (minds/desk.py).
 
-    With `minds.wait = false` the town moves on while a model thinks, so these
-    have to cover the time a call takes: at one tick a second, an answer that
-    takes 20 seconds is 20 ticks late.
+    How long that is in real time depends on the model: the town slows down so
+    that answers can meet these (see `MindsConfig.slowest_tick_seconds`).
     """
 
     crisis: int = Field(default=16, ge=1)
@@ -539,12 +538,20 @@ class MindsConfig(BaseModel):
     # False: the town goes on while a model thinks, and an answer is used from
     # the first tick after it arrives. True: the tick waits for its answers.
     wait: bool = False
+    # With `wait = false`, ticks are spaced out just enough for the open questions
+    # to be answered before their deadlines, but never further apart than this.
+    # 0 never slows the town, however late the answers are. Changes nothing about
+    # what happens in a tick, only when the next one starts.
+    slowest_tick_seconds: float = Field(default=120.0, ge=0.0)
     # Questions waiting for a model before the least urgent go back to the rules.
     max_waiting: int = Field(default=100, ge=1)
     deadline_ticks: MindDeadlines = MindDeadlines()
     # How long (ticks) an answer is reused for the same question in the same
     # situation. 0 asks every time.
     cache_ticks: int = Field(default=288, ge=0)
+    # Whether an answer also serves other citizens in the same situation. Saves
+    # calls, but makes citizens who are alike decide alike.
+    share_answers: bool = False
     # Daily calls per kind of decision, for the kinds that should differ from
     # their defaults (minds/registry.py). The money caps in `cognition` apply too.
     budgets: dict[str, KindBudget] = {}
@@ -553,8 +560,9 @@ class MindsConfig(BaseModel):
     # How strongly the morning's plan pulls when its hour comes. 0 = no effect.
     plan_influence: float = Field(default=1.0, ge=0.0, le=3.0)
     # With `wait = false`, the longest one tick waits for spoken lines, which
-    # have to be said within the tick. 0 leaves all of them to the rules.
-    dialogue_seconds: float = Field(default=20.0, ge=0.0)
+    # have to be said within the tick. Lines a model would need longer for, going
+    # by its latest calls, are not asked for. 0 leaves all of them to the rules.
+    dialogue_seconds: float = Field(default=5.0, ge=0.0)
     # Latest decisions each citizen keeps on record.
     log_kept: int = Field(default=20, ge=1)
 

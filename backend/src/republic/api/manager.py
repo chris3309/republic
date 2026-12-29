@@ -64,6 +64,7 @@ class ManagedSimulation:
         self.repo = repo
         self.parent_id = parent_id
         self.controller = SimulationController(sim, speed=speed, running=running)
+        self.controller.on_held_back = self.broadcast_status
         self.task: asyncio.Task[None] | None = None
         self.subscribers: list[asyncio.Queue[str]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -115,7 +116,8 @@ class ManagedSimulation:
     def summary(self) -> SimulationSummary:
         # Safe without the lock: it reads a few counters, never a structure
         # that a tick could leave half-changed.
-        return summary(self.sim, self.controller.running, self.controller.speed, self.parent_id)
+        ctl = self.controller
+        return summary(self.sim, ctl.running, ctl.speed, self.parent_id, ctl.held_back)
 
     def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -196,7 +198,7 @@ class ManagedSimulation:
             # Retry on the next flush. Never checkpoint past uncommitted history.
             log.exception("failed to persist tick for %s", self.id)
         message = TickMessage(
-            simulation=summary(sim, self.controller.running, self.controller.speed, self.parent_id),
+            simulation=self.summary(),
             citizens=[citizen_view(c) for c in sim.state.citizens],
             businesses=business_views(sim),
             properties=property_views(sim),

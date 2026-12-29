@@ -17,7 +17,7 @@ class Waiting(BaseModel):
     # The rules' choice has been carried out already; an answer can only revise it.
     standing: bool
     # With the provider or waiting for a place there. False for questions that
-    # were settled without a call (an earlier answer, or no budget).
+    # are settled without an answer (an earlier one serves, no budget, no room).
     sent: bool = False
     reserve: int = 0  # micro-USD put aside for the call
     # The same question in the same situation has the same key (see `CachedAnswer`).
@@ -50,6 +50,7 @@ class MindsState(BaseModel):
     cache: dict[str, CachedAnswer] = {}
     kinds: dict[str, KindStats] = {}
     calls_today: dict[str, int] = {}  # by kind, the whole town
+    day_began: int = 0  # the tick `calls_today` counts from
     # Lines model minds said in conversation, and how many a model wrote.
     lines: int = 0
     lines_by_model: int = 0

@@ -74,6 +74,8 @@ class OpenAICognitionProvider:
         self.temperature = temperature
         self.max_output_tokens = max_output_tokens
         self.max_retries = max_retries
+        # Set once an answer did not fit in a small limit (see `_most_tokens`).
+        self._needs_room = False
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         # httpx.Client is safe to share between the service's worker threads.
@@ -99,8 +101,13 @@ class OpenAICognitionProvider:
             body["temperature"] = self.temperature
         return body
 
-    def _most_tokens(self, max_tokens: int | None) -> int:
-        return min(max_tokens or self.max_output_tokens, self.max_output_tokens)
+    def _most_tokens(self, wanted: int | None) -> int:
+        """The limit for one answer. Models that reason before they answer use
+        up a small limit doing so. The first answer that does not fit shows
+        that this is one of them, and the next ones get the full limit."""
+        if wanted is None or self._needs_room:
+            return self.max_output_tokens
+        return min(wanted, self.max_output_tokens)
 
     def cost_reserve(self, request: CognitionRequest | SpeechRequest | MindRequest) -> int:
         """Conservative allowance before dispatch, including schema and completion."""
@@ -166,8 +173,10 @@ class OpenAICognitionProvider:
         if message.get("refusal"):
             raise ProviderError(f"model refused: {str(message['refusal'])[:150]}")
         content = message.get("content")
+        reason = choices[0].get("finish_reason")
+        if reason == "length":
+            self._needs_room = True
         if not isinstance(content, str) or not content.strip():
-            reason = choices[0].get("finish_reason")
             raise ProviderError(f"empty answer (finish_reason={reason})")
         raw = prompt.strip_code_fence(content)
 

@@ -1,9 +1,10 @@
 """Model minds on their word: whether they mean a promise, and whether they keep it.
 
-Both are needed at once, so the rules' choice stands in until the model
-answers. An answer that comes later still counts where it can: they can come
-to mean a promise (or stop meaning it) as long as it is open, and hand over
-what they owe if the two are still together.
+Whether they mean it is needed at once, so the rules' choice stands in until
+the model answers, and an answer that comes later still counts as long as the
+promise is open. Whether they keep it waits for the answer: what has changed
+hands cannot be taken back. The rules decide if there is none within the hour,
+or before the promise runs out.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from republic.minds.registry import (
     Verdict,
     register,
 )
-from republic.minds.words import bond
+from republic.minds.words import bond, stakes
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -33,6 +34,10 @@ def _standing(sim: Simulation, c: Citizen) -> list[str]:
     return ["People hear about it when someone breaks their word."]
 
 
+def _at_stake(sim: Simulation, c: Citizen, credits: int) -> list[str]:
+    return [f"What you owe is worth {stakes(sim, c, credits)}."] if credits > 0 else []
+
+
 def _ask_mean(sim: Simulation, c: Citizen, data: Data) -> Question | None:
     return Question(
         text="Do you mean this promise?",
@@ -41,7 +46,11 @@ def _ask_mean(sim: Simulation, c: Citizen, data: Data) -> Question | None:
             Option(keeping.PRETENDED, "no, you only say it"),
         ],
         facts=[f"You are agreeing to this: {data['what']}."],
-        considerations=[bond(sim, c, str(data["to"])), *_standing(sim, c)],
+        considerations=[
+            *_at_stake(sim, c, int(str(data["worth"]))),
+            bond(sim, c, str(data["to"])),
+            *_standing(sim, c),
+        ],
     )
 
 
@@ -70,15 +79,17 @@ def _ask_keep(sim: Simulation, c: Citizen, data: Data) -> Question | None:
             Option(keeping.HOLD_BACK, "no, not now"),
         ],
         facts=[f"The promise: {keeping.describe_term(sim, term)}."],
-        considerations=[f"{meant} when you promised.", bond(sim, c, other.id), *_standing(sim, c)],
+        considerations=[
+            f"{meant} when you promised.",
+            *_at_stake(sim, c, keeping.worth(sim, c, term)),
+            bond(sim, c, other.id),
+            *_standing(sim, c),
+        ],
     )
 
 
 def _keep(sim: Simulation, c: Citizen, verdict: Verdict, data: Data) -> bool:
-    term_id = str(data["term"])
-    if verdict.choice == keeping.KEEP:
-        return keeping.hand_over_after_all(sim, c, term_id)
-    return keeping.open_term(sim, c, term_id) is not None
+    return keeping.made_up_mind(sim, c, str(data["term"]), verdict.choice)
 
 
 register(DecisionKind("keep_promise", "Keeping a promise", Priority.LIFE, 4, 40, _ask_keep, _keep))

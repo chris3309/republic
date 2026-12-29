@@ -11,8 +11,10 @@ The engine asks in one of two ways:
 
 With `minds.wait = false` the town goes on while a model thinks. Answers are
 used at the start of the first tick after they arrive (`collect`), and a
-question past its deadline goes to the rules. With `minds.wait = true` the tick
-waits for its answers (`settle`), each call up to `cognition.timeout_seconds`.
+question past its deadline goes to the rules. So that a slow model can meet its
+deadlines, whoever runs the ticks spaces them out while questions are open
+(`holds_back`). With `minds.wait = true` the tick itself waits for its answers
+(`settle`), each call up to `cognition.timeout_seconds`.
 
 Only the calls themselves (minds/calls.py) depend on real time. Which tick used
 which answer is recorded, so a replay settles every question at the same point
@@ -113,7 +115,8 @@ class MindDesk:
             # Arrives as a real answer would, just without taking any time.
             self.ready[w.no] = _Ready(Arrival(provider.answer(w.request)), tick)  # type: ignore[attr-defined]
         else:
-            self.calls.send(w.no, w.priority, w.request)
+            # What is needed first goes first, so that as much as possible is in time.
+            self.calls.send(w.no, (w.deadline_tick, w.priority), w.request)
 
     def answer_to(self, w: Waiting, tick: int) -> _Ready | None:
         """How this question turned out, if it has by this tick."""
@@ -124,6 +127,35 @@ class MindDesk:
             return self.ready.pop(w.no)
         arrival = self.calls.take(w.no) if w.sent else None
         return _Ready(arrival, tick) if arrival is not None else None
+
+    def withdraw(self, w: Waiting) -> tuple[bool, int]:
+        """Stop waiting for an answer. Returns whether a model has worked on it,
+        and what to charge for that (a provider may bill it all the same)."""
+        recorded = getattr(self.service.provider, "recorded_answer", None)
+        if recorded is not None:
+            record: CognitionRecord | None = recorded(w.request)
+            if record is not None:
+                return record.called is not False, record.cost_micro_usd
+        called = self.calls.drop(w.no)
+        return called, w.reserve if called else 0
+
+    def holds_back(self, tick: int, elapsed: float) -> bool:
+        """Whether tick `tick` should start a little later, `elapsed` seconds
+        after the one before it, for the open questions to be answered in time.
+
+        If every tick took as long as this one, there would be time for
+        `ticks left * elapsed` seconds of work before a deadline. The town never
+        waits longer than it has to: an answer needed in 40 ticks holds each of
+        them back by a fortieth of the time it takes. Only for whoever runs the
+        ticks; the simulation itself never asks.
+        """
+        if self.cfg.wait or elapsed >= self.cfg.slowest_tick_seconds:
+            return False
+        left = self.calls.seconds_left()
+        return any(
+            left.get(w.no, 0.0) > elapsed * max(0, w.deadline_tick - tick - 1)
+            for w in list(self.state.waiting)
+        )
 
     def wait_for(self, questions: list[Waiting]) -> None:
         self.calls.wait_for([w.no for w in questions if w.no not in self.ready])
@@ -138,20 +170,33 @@ class MindDesk:
 
 def _arrival_from(record: CognitionRecord) -> Arrival:
     result = record.as_result() if record.raw_text else None
-    return Arrival(result, record.reason, record.error, record.latency_ms, record.cost_micro_usd)
+    return Arrival(
+        result,
+        record.reason,
+        record.error,
+        record.latency_ms,
+        called=record.called is not False,
+        cost=record.cost_micro_usd,
+    )
 
 
 # -- asking ----------------------------------------------------------------------
 
 
 def decide_later(
-    sim: Simulation, c: Citizen, kind: str, rule: str | None, data: Data | None = None
+    sim: Simulation,
+    c: Citizen,
+    kind: str,
+    rule: str | None,
+    data: Data | None = None,
+    by_tick: int | None = None,
 ) -> None:
     """Put a question to a model mind. `rule` is the option the rules chose
-    (None: the rules would do nothing), carried out if the model does not answer."""
+    (None: the rules would do nothing), carried out if the model does not answer
+    in time, or by `by_tick` where the matter itself does not wait longer."""
     data = data or {}
     spec = sim.minds.kinds[kind]
-    if _ask(sim, spec, Case(c, rule or "", data), standing=False) is None:
+    if _ask(sim, spec, Case(c, rule or "", data), standing=False, by_tick=by_tick) is None:
         # Not a question at all (nothing to choose between): the rules decide.
         spec.carry_out(sim, c, by_rules(rule, "rules"), data)
 
@@ -173,9 +218,11 @@ def decide_now(sim: Simulation, kind: str, cases: Iterable[Case]) -> list[Verdic
     return verdicts
 
 
-def is_waiting(sim: Simulation, c: Citizen, kind: str) -> bool:
+def is_waiting(sim: Simulation, c: Citizen, kind: str, data: Data | None = None) -> bool:
+    """Whether they are still thinking about this (with `data`: about this very case)."""
     return any(
-        w.request.kind == kind and w.request.citizen_id == c.id for w in sim.state.minds.waiting
+        w.request.kind == kind and w.request.citizen_id == c.id and (data is None or w.data == data)
+        for w in sim.state.minds.waiting
     )
 
 
@@ -191,7 +238,14 @@ def budget(cfg: MindsConfig, kind: DecisionKind) -> KindBudget:
     return cfg.budgets.get(kind.name) or KindBudget(per_mind=kind.per_mind, per_town=kind.per_town)
 
 
-def _ask(sim: Simulation, spec: DecisionKind, case: Case, *, standing: bool) -> Waiting | None:
+def _ask(
+    sim: Simulation,
+    spec: DecisionKind,
+    case: Case,
+    *,
+    standing: bool,
+    by_tick: int | None = None,
+) -> Waiting | None:
     c = case.citizen
     question = spec.ask(sim, c, case.data)
     least = 2 if spec.form == AnswerForm.CHOICE else 1
@@ -200,11 +254,12 @@ def _ask(sim: Simulation, spec: DecisionKind, case: Case, *, standing: bool) -> 
     desk = sim.minds
     state = sim.state.minds
     tick = sim.clock.tick
+    deadline = tick + _deadline(sim.cfg.minds, spec.priority)
     w = Waiting(
         no=state.next_no,
         request=_request(sim, spec, c, question, case.rule, state.next_no),
         priority=int(spec.priority),
-        deadline_tick=tick + _deadline(sim.cfg.minds, spec.priority),
+        deadline_tick=deadline if by_tick is None else min(deadline, by_tick),
         standing=standing,
         same_as=_same_as(sim, c, spec, question) if spec.reuse else None,
         data=case.data,
@@ -215,19 +270,27 @@ def _ask(sim: Simulation, spec: DecisionKind, case: Case, *, standing: bool) -> 
     state.waiting.append(w)
     earlier = _earlier_answer(sim, w)
     if earlier is not None:
-        desk.ready[w.no] = _Ready(Arrival(None), tick, earlier.picks, earlier.why)
+        desk.ready[w.no] = _Ready(Arrival(None, called=False), tick, earlier.picks, earlier.why)
         return w
     reason = _why_not_call(sim, spec, c, w)
     if reason is not None:
-        desk.ready[w.no] = _Ready(Arrival(None, reason), tick)
+        desk.ready[w.no] = _Ready(Arrival(None, reason, called=False), tick)
         return w
     w.sent = True
-    c.model_calls += 1
-    c.mind_calls_today[spec.name] = c.mind_calls_today.get(spec.name, 0) + 1
-    state.calls_today[spec.name] = state.calls_today.get(spec.name, 0) + 1
-    _stats(state, spec.name).calls += 1
+    _count_call(sim, w, 1)
     desk.send(w, tick)
     return w
+
+
+def _count_call(sim: Simulation, w: Waiting, n: int) -> None:
+    """One more call today, or (n = -1) one less: it never reached a model."""
+    state = sim.state.minds
+    kind, c = w.request.kind, sim.citizens[w.request.citizen_id]
+    c.model_calls += n
+    _stats(state, kind).calls += n
+    if w.request.tick >= state.day_began:  # yesterday's counts are gone already
+        c.mind_calls_today[kind] = c.mind_calls_today.get(kind, 0) + n
+        state.calls_today[kind] = state.calls_today.get(kind, 0) + n
 
 
 def _why_not_call(sim: Simulation, spec: DecisionKind, c: Citizen, w: Waiting) -> str | None:
@@ -268,10 +331,18 @@ def _make_room(sim: Simulation, priority: Priority) -> bool:
     last = max(sent, key=lambda w: (w.priority, w.no))
     if last.priority <= priority:
         return False
-    desk.calls.drop(last.no)
-    last.sent = False
-    desk.ready[last.no] = _Ready(Arrival(None, QUEUE_FULL), sim.clock.tick)
+    _give_up_on(sim, last, QUEUE_FULL)
     return True
+
+
+def _give_up_on(sim: Simulation, w: Waiting, reason: str, error: str | None = None) -> None:
+    """Leave a question that was sent to the rules."""
+    called, cost = sim.minds.withdraw(w)
+    if not called:
+        _count_call(sim, w, -1)
+    w.sent = False
+    arrival = Arrival(None, reason, error, called=called, cost=cost)
+    sim.minds.ready[w.no] = _Ready(arrival, sim.clock.tick)
 
 
 def _deadline(cfg: MindsConfig, priority: Priority) -> int:
@@ -313,7 +384,9 @@ def _request(
 
 
 def _same_as(sim: Simulation, c: Citizen, spec: DecisionKind, q: Question) -> str:
-    parts = [spec.name, q.topic, *sorted(o.key for o in q.options), *words.coarse(sim, c)]
+    # What someone answered once is theirs, unless answers are shared to save calls.
+    whose = "anyone" if sim.cfg.minds.share_answers else c.id
+    parts = [spec.name, whose, q.topic, *sorted(o.key for o in q.options), *words.coarse(sim, c)]
     parts += sorted(q.considerations)
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:24]
 
@@ -338,9 +411,11 @@ def collect(sim: Simulation) -> None:
     sim.look_around()  # carrying out an answer may need to know who is where
     for w in list(sim.state.minds.waiting):
         ready = sim.minds.answer_to(w, sim.clock.tick)
-        if ready is None and sim.clock.tick >= w.deadline_tick:
-            sim.minds.calls.drop(w.no)
-            ready = _Ready(Arrival(None, LATE, "no answer before the deadline"), sim.clock.tick)
+        if ready is None and w.sent and sim.clock.tick >= w.deadline_tick:
+            _give_up_on(sim, w, LATE, "no answer before the deadline")
+            ready = sim.minds.answer_to(w, sim.clock.tick)
+        elif ready is not None and w.sent and not ready.arrival.called:
+            _count_call(sim, w, -1)  # in a replay: the run gave up on it before it started
         if ready is not None:
             _settle_one(sim, w, ready)
 
@@ -434,13 +509,12 @@ def _record(
     if arrival.result is not None:
         kind.latency_ms += arrival.latency_ms
     # A call given up on may still be billed.
-    given_up = w.sent and arrival.result is None and arrival.reason in (LATE, "timeout")
-    cost = w.reserve if given_up else 0
+    cost = w.reserve if arrival.result is None and arrival.reason == "timeout" else 0
     sim.cognition.record_mind(
         w.request,
         sim.clock.tick,
         arrival.result,
-        called=w.sent,
+        called=arrival.called,
         cost=cost if arrival.cost is None else arrival.cost,
         decided_by=by,
         reason=reason,
@@ -459,7 +533,11 @@ def _tell(
     reason: str | None,
     latency_ms: int,
 ) -> None:
-    """Keep the decision in the citizen's log and show it in the event feed."""
+    """Keep the decision in the citizen's log and show it in the event feed.
+
+    Where the rules stood in there is nothing to see in town: the inspector and
+    the Society tab count those. Only a crisis is worth an event all the same.
+    """
     said = {o.key: o.text for o in w.request.options}
     choice = "; ".join(said[p.key] for p in verdict.picks if p.key in said)
     choice = choice or ("as usual" if by == "fallback" else "nothing")
@@ -483,6 +561,8 @@ def _tell(
         "provider": sim.cognition.provider.name,
     }
     if by == "fallback":
+        if spec.priority != Priority.CRISIS:
+            return
         because = (reason or "error").replace("_", " ")
         sim.emit(
             EventType.COGNITION_FALLBACK,
@@ -510,5 +590,6 @@ def _stats(state: MindsState, kind: str) -> KindStats:
 def new_day(sim: Simulation) -> None:
     state = sim.state.minds
     state.calls_today = {}
+    state.day_began = sim.clock.tick
     ttl = sim.cfg.minds.cache_ticks
     state.cache = {k: a for k, a in state.cache.items() if sim.clock.tick - a.tick < ttl}

@@ -37,6 +37,7 @@ from republic.experiments.spec import Arm, ExperimentSpec, SetConfig, build_conf
 from republic.simulation.engine import Simulation
 from republic.simulation.invariants import check_invariants
 from republic.simulation.rng import RngStreams
+from republic.simulation.runner import let_the_model_keep_up
 from republic.simulation.state import WorldState
 
 
@@ -273,7 +274,9 @@ def run_arm(
             done.append(f"day {day}: {interventions.apply(sim, iv, start.founders)}")
         day_ends = origin + ticks_after(day + 1, sim.clock.tick_minutes)
         while sim.clock.tick < day_ends:
+            tick_began = time.monotonic()
             sim.step()
+            let_the_model_keep_up(sim, tick_began)
         violations.extend(f"day {day}: {p}" for p in check_invariants(sim))
         row = {**compute_metrics(sim), **experiment_metrics(sim, start)}
         row["day"] = float(day + 1)  # days completed

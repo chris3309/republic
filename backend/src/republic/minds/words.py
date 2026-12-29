@@ -26,9 +26,18 @@ Words = Mapping[str, tuple[str, str]]
 
 # Factors any decision can have.
 COMMON: Words = {
-    "goal_build_savings": ("You are trying to build up savings.", "You are trying to save."),
-    "goal_own_home": ("You want a home of your own.", "You want a home of your own."),
-    "goal_start_business": ("You want to run a business.", "You want to run a business."),
+    "goal_build_savings": (
+        "It would help you to build up savings.",
+        "You are trying to save, and this costs money.",
+    ),
+    "goal_own_home": (
+        "It would bring you closer to a home of your own.",
+        "You are saving for a home of your own, and this would set you back.",
+    ),
+    "goal_start_business": (
+        "It would bring you closer to a business of your own.",
+        "You are saving for a business of your own, and this would set you back.",
+    ),
 }
 SMALL = 0.05  # a factor weaker than this is not worth a sentence
 
@@ -161,6 +170,17 @@ def considerations(factors: Mapping[str, float], words: Words, most: int = 5) ->
         if len(out) == most:
             break
     return out
+
+
+def stakes(sim: Simulation, c: Citizen, credits: float) -> str:
+    """What an amount means to them, next to what they spend on food."""
+    days = credits / expected_daily_food_cost(sim, c)
+    if days < 1:
+        return "less than a day's food"
+    for limit, much in ((3, "a few days' food"), (7, "most of a week's food")):
+        if days < limit:
+            return much
+    return "more than a week's food" if days < 21 else "a small fortune"
 
 
 def bond(sim: Simulation, c: Citizen, other_id: str) -> str:

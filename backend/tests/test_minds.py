@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -22,18 +23,27 @@ from republic.agents import reflection
 from republic.agents.citizen import Activity, Citizen, DayItem, DayPlan, Experience, IntentionKind
 from republic.agents.observe_choices import decision_observation
 from republic.agents.utility import score_candidates
+from republic.agreements import keeping
+from republic.agreements.models import AgreementKind, Term, TermStatus
 from republic.analytics.minds import mind_overview
+from republic.cognition.calls import CallGate
 from republic.cognition.mind import MindRequest, parse_answer, user_message
 from republic.cognition.ollama_provider import OllamaCognitionProvider
 from republic.cognition.provider import ProviderResult
 from republic.cognition.service import CognitionRecord, ReplayCognitionProvider
 from republic.cognition.speech import SpeechRequest
-from republic.minds.assignment import inherit_mind, set_mind
+from republic.minds import aims, home, words
+from republic.minds.assignment import in_use, inherit_mind, set_mind
 from republic.minds.desk import Case, decide_later, decide_now
+from republic.minds.kinds import KINDS
 from republic.minds.registry import DecisionKind, Option, Priority, Question, Verdict
 from republic.simulation.config import KindBudget, MindDeadlines, MindsConfig, SimulationConfig
 from republic.simulation.engine import Simulation
 from republic.simulation.invariants import check_invariants
+from republic.simulation.runner import let_the_model_keep_up
+from republic.world.grid import LocationKind
+from test_agreements import away, deliver, give, place
+from test_demographics import make_couple
 
 DAY = 96
 
@@ -359,6 +369,128 @@ def test_the_least_pressing_question_makes_way_when_the_queue_is_full() -> None:
     assert reasons == ["queue_full", "queue_full"]
 
 
+def test_a_question_that_never_reached_the_model_costs_no_call() -> None:
+    sim, c = quiet_town(Scripted(seconds=0.5), Tea(), max_waiting=2)
+    sim.cfg.cognition.max_concurrency = 1
+    chores = Tea("chores", priority=Priority.REFLECTION)
+    crisis = Tea("crisis", priority=Priority.CRISIS)
+    sim.minds.kinds = {"chores": chores.kind, "crisis": crisis.kind}
+    decide_later(sim, c, "chores", "tea")  # goes to the model at once
+    decide_later(sim, c, "chores", "tea")  # waits, and makes way for the crisis
+    decide_later(sim, c, "crisis", "tea")
+    assert c.mind_calls_today == {"chores": 1, "crisis": 1}
+    assert sim.state.minds.calls_today == {"chores": 1, "crisis": 1}
+    assert sim.state.minds.kinds["chores"].calls == 1 and c.model_calls == 2
+    records = recorded(sim)
+    next_tick(sim)
+    assert [(r.reason, r.called) for r in records] == [("queue_full", False)]
+    assert sim.cognition.state.stats.mind_calls == 0
+
+
+def test_a_question_left_waiting_past_its_deadline_costs_no_call() -> None:
+    late = MindDeadlines(life=1)
+    sim, c = quiet_town(Scripted(seconds=0.5), tea := Tea(), deadline_ticks=late)
+    sim.cfg.cognition.max_concurrency = 1
+    records = recorded(sim)
+    for _ in range(2):
+        decide_later(sim, c, "tea", "tea")
+    next_tick(sim)
+    assert tea.done == [("tea", "fallback")] * 2
+    assert [(r.reason, r.called) for r in records] == [("late", True), ("late", False)]
+    assert c.mind_calls_today == {"tea": 1}
+
+
+# -- keeping up with a slow model ------------------------------------------------------
+
+
+def ticks_at_full_speed(sim: Simulation, n: int) -> None:
+    """The queue's side of `n` ticks, as fast as whoever runs them may go."""
+    for _ in range(n):
+        began = time.monotonic()
+        next_tick(sim)
+        let_the_model_keep_up(sim, began)
+
+
+def test_the_town_slows_down_until_a_slow_model_keeps_up() -> None:
+    late = MindDeadlines(life=6)
+    for slowest, expected in ((5.0, "model"), (0.0, "fallback")):
+        provider = Scripted(picking("coffee"), seconds=0.1)
+        sim, _c = quiet_town(
+            provider, tea := Tea(), deadline_ticks=late, slowest_tick_seconds=slowest, cache_ticks=0
+        )
+        sim.cfg.cognition.max_concurrency = 1
+        people = sim.state.citizens[:4]
+        for person in people:  # four calls, one after another
+            decide_later(sim, person, "tea", "tea")
+        let_the_model_keep_up(sim, time.monotonic())
+        ticks_at_full_speed(sim, 7)
+        assert [by for _, by in tea.done] == [expected] * 4, slowest
+
+
+def test_the_town_is_held_back_no_longer_than_it_has_to_be() -> None:
+    sim, c = quiet_town(Scripted(seconds=0.3), Tea(), deadline_ticks=MindDeadlines(life=2))
+    assert not sim.minds.holds_back(sim.clock.tick, 0.0)  # nobody is waiting for anything
+    decide_later(sim, c, "tea", "tea")
+    time.sleep(0.05)
+    last_chance = sim.clock.tick + 2
+    assert sim.minds.holds_back(last_chance, 1.0)
+    assert not sim.minds.holds_back(last_chance, sim.cfg.minds.slowest_tick_seconds)
+    assert not sim.minds.holds_back(sim.clock.tick - 1000, 1.0)  # there is time enough
+    time.sleep(0.5)
+    assert not sim.minds.holds_back(last_chance, 0.0)  # it has been answered
+
+    sim, c = quiet_town(Scripted(seconds=0.3), Tea(), wait=True)
+    decide_later(sim, c, "tea", "tea")
+    assert not sim.minds.holds_back(sim.clock.tick, 0.0)  # the tick itself waits
+
+
+class Counting(Scripted):
+    """Knows how many calls it is working on at once."""
+
+    def __init__(self, seconds: float) -> None:
+        super().__init__(seconds=seconds)
+        self.lock = threading.Lock()
+        self.now = self.most = 0
+
+    def answer(self, request: MindRequest) -> ProviderResult:
+        with self.lock:
+            self.now += 1
+            self.most = max(self.most, self.now)
+        try:
+            return super().answer(request)
+        finally:
+            with self.lock:
+                self.now -= 1
+
+
+@pytest.mark.parametrize("given_up", ["late", "timeout"])
+def test_a_call_that_was_given_up_still_takes_its_place(given_up: str) -> None:
+    provider = Counting(0.15)
+    late = MindDeadlines(life=1 if given_up == "late" else 50)
+    sim, c = quiet_town(provider, _tea := Tea(), deadline_ticks=late, cache_ticks=0)
+    sim.cfg.minds.budgets = {"tea": KindBudget(per_mind=100, per_town=100)}
+    sim.cfg.cognition.max_concurrency = 2
+    if given_up == "timeout":
+        sim.cfg.cognition.timeout_seconds = 0.02
+    for _ in range(12):
+        decide_later(sim, c, "tea", "tea")
+        next_tick(sim, 0.03)
+    assert provider.most == 2
+    assert sim.state.minds.kinds["tea"].fallback[given_up] >= 2
+
+
+def test_a_call_that_never_ends_loses_its_place() -> None:
+    gate = CallGate(lambda: 1, lambda: 0.05)
+    assert gate.enter() is not None
+    assert gate.enter() is None
+    assert gate.enter(0.0) is None
+    time.sleep(0.06)
+    assert gate.enter() is not None
+
+
+# -- calls per day ---------------------------------------------------------------------
+
+
 def test_calls_per_day_are_limited_for_each_kind() -> None:
     provider = Scripted(instant=True)
     sim, c = quiet_town(
@@ -401,15 +533,149 @@ def test_the_same_question_in_the_same_situation_reuses_the_answer_for_a_while()
     assert tea.done[-1][1] == "fallback"  # out of date, and the budget of two is used up
 
 
+@pytest.mark.parametrize("share", [False, True])
+def test_an_answer_is_someones_own_unless_answers_are_shared(share: bool) -> None:
+    provider = Scripted(picking("coffee"), instant=True)
+    sim, c = quiet_town(provider, tea := Tea(), share_answers=share)
+    twin = sim.state.citizens[1]
+    keep = {"id", "first_name", "last_name", "mind_seed", "mind_log"}
+    for name, value in c.model_copy(deep=True):
+        if name not in keep:
+            setattr(twin, name, value)
+    for citizen in (c, twin):
+        decide_later(sim, citizen, "tea", "tea")
+        next_tick(sim)
+    assert [by for _, by in tea.done] == ["model", "cache" if share else "model"]
+
+
+def test_only_a_crisis_left_to_the_rules_makes_the_news() -> None:
+    sim, c = quiet_town(Scripted(lambda _: "?", instant=True), tea := Tea())
+    crisis = Tea("crisis", priority=Priority.CRISIS)
+    sim.minds.kinds = {"tea": tea.kind, "crisis": crisis.kind}
+    decide_later(sim, c, "tea", "tea")
+    next_tick(sim)
+    assert sim.log.counts.get("cognition_fallback", 0) == 0
+    assert c.mind_log[-1].reason == "invalid"  # the inspector shows it all the same
+    decide_later(sim, c, "crisis", "tea")
+    next_tick(sim)
+    assert sim.log.counts["cognition_fallback"] == 1
+
+
+def test_the_rules_keep_the_town_after_the_last_model_mind_died() -> None:
+    sim = town(founders=[0])
+    sim.state.citizens[0].alive = False
+    assert in_use(sim)
+
+
+# -- promises ------------------------------------------------------------------------
+
+
+def owing(provider: Scripted, **minds: Any) -> tuple[Simulation, Citizen, Citizen, Term]:
+    """A model mind owes a neighbour a portion of food, and they stand together."""
+    sim = town(provider, **minds)
+    debtor, creditor = [c for c in sim.state.citizens if c.is_adult][:2]
+    set_mind(sim, debtor, "model")
+    place(sim, [debtor, creditor], LocationKind.PARK)
+    give(sim, debtor, food=3)
+    term = deliver(sim, debtor, creditor, hours=12)
+    ag = keeping.make_agreement(sim, AgreementKind.PROMISE, debtor.id, [term], "a promise")
+    assert ag is not None
+    return sim, debtor, creditor, ag.terms[0]
+
+
+def meet(sim: Simulation) -> None:
+    keeping.tick(sim)
+    next_tick(sim)
+
+
+def by_kind(**choices: str) -> Callable[[MindRequest], str]:
+    return lambda request: picking(choices[request.kind])(request)
+
+
+def test_a_model_mind_can_break_a_promise_the_rules_would_keep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(keeping, "keep_probability", lambda *_: 1.0)
+    choose = by_kind(mean_promise=keeping.MEANT, keep_promise=keeping.HOLD_BACK)
+    sim, debtor, creditor, term = owing(Scripted(choose, instant=True))
+    had = creditor.food
+    while sim.clock.tick < 60 and term.status == TermStatus.OPEN:
+        meet(sim)
+        if len([r for r in debtor.mind_log if r.kind == "keep_promise"]) >= 4:
+            # Its calls for the day are used up: from here the rules decide.
+            break
+    assert (creditor.food, term.status) == (had, TermStatus.OPEN)
+    assert {d.decided_by for d in debtor.mind_log if d.kind == "keep_promise"} <= {"model", "cache"}
+
+
+def test_nothing_is_handed_over_before_they_have_made_up_their_mind() -> None:
+    choose = by_kind(mean_promise=keeping.MEANT, keep_promise=keeping.KEEP)
+    sim, _debtor, _creditor, term = owing(Scripted(choose, seconds=0.1))
+    keeping.tick(sim)
+    assert term.status == TermStatus.OPEN
+    next_tick(sim)
+    keeping.tick(sim)
+    assert [w.request.kind for w in sim.state.minds.waiting].count("keep_promise") == 1
+    next_tick(sim, 0.3)
+    assert term.status == TermStatus.KEPT
+    assert not check_invariants(sim)
+
+
+def test_someone_who_decided_to_keep_their_word_does_so_when_they_next_meet() -> None:
+    choose = by_kind(mean_promise=keeping.MEANT, keep_promise=keeping.KEEP)
+    provider = Scripted(choose, instant=True)
+    sim, debtor, creditor, term = owing(provider)
+    keeping.tick(sim)
+    away(sim, creditor)
+    next_tick(sim)
+    assert term.status == TermStatus.OPEN and term.will_keep
+    asked = len(provider.asked)
+    place(sim, [debtor, creditor], LocationKind.PARK)
+    keeping.tick(sim)
+    assert term.status == TermStatus.KEPT and not term.will_keep
+    assert len(provider.asked) == asked
+
+
+@pytest.mark.parametrize("keeps", [True, False])
+def test_without_an_answer_the_rules_settle_a_promise_before_it_runs_out(
+    keeps: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(keeping, "keep_probability", lambda *_: 1.0 if keeps else 0.0)
+    sim, _debtor, _creditor, term = owing(Scripted(seconds=5.0))
+    term.window_end = sim.clock.tick + 3
+    for _ in range(3):
+        meet(sim)
+    assert term.status == (TermStatus.KEPT if keeps else TermStatus.BROKEN)
+
+
+def test_what_is_at_stake_makes_another_question_of_it() -> None:
+    provider = Scripted(instant=True)
+    sim, debtor, creditor, term = owing(provider)
+    questions = []
+    for quantity in (1, 1, 40):
+        term.quantity = quantity
+        question = KINDS["keep_promise"].ask(sim, debtor, {"term": term.id, "to": creditor.id})
+        assert question is not None
+        questions.append(question.considerations)
+    assert questions[0] == questions[1] != questions[2]
+
+
 # -- what model minds decide ---------------------------------------------------------
+
+
+def test_a_reason_against_is_never_the_reason_for() -> None:
+    tables = [words.COMMON, aims.WHY, aims.HOPE, home.MOVE]
+    for table in tables:
+        assert [k for k, (pro, con) in table.items() if pro == con] == []
 
 
 @pytest.fixture(scope="module")
 def busy_town() -> Simulation:
     """Everyone has a model mind (the mock's) for long enough to meet every
     kind of decision. Read-only: the tests below share it."""
-    sim = town(population=30, seed=2, model_share=1.0, wait=True)
-    sim.run(23 * DAY)
+    sim = town(population=30, seed=1, model_share=1.0, wait=True)
+    make_couple(sim)  # few find each other this soon, and some questions are for couples
+    sim.run(21 * DAY)
     return sim
 
 
@@ -549,11 +815,23 @@ def test_a_model_words_a_lesson_but_cannot_add_evidence() -> None:
     assert mine.text == "The woods feed you." and mine.own_words
     # What it is worth comes from what happened, exactly as for anyone else.
     assert (mine.value, mine.evidence) == (theirs.value, theirs.evidence)
-    # Only the subject they picked was thought over, and the rest let go.
-    assert reflection.key("read_board", None) not in c.insights
     assert c.experiences == []
     assert c.reflections[-1].decided_by == "model"
-    assert c.reflections[-1].considered == 2
+    assert c.reflections[-1].considered == 3
+
+
+def test_a_model_mind_learns_as_much_as_anyone_from_what_it_did_not_pick() -> None:
+    subject = reflection.key("forage", None)
+    sim, c = thoughtful(Scripted(lesson(subject, True, "The woods feed you."), instant=True))
+    by_rules, twin = thoughtful(Scripted())
+    reflection.reflect(by_rules, twin)
+    reflect(sim, c)
+    ours = {"text", "own_words"}  # all that may differ
+    assert list(c.insights) == list(twin.insights)
+    for k, mine in c.insights.items():
+        assert mine.model_dump(exclude=ours) == twin.insights[k].model_dump(exclude=ours)
+    board = reflection.key("read_board", None)
+    assert c.insights[board].text == twin.insights[board].text
 
 
 def test_a_lesson_that_contradicts_what_happened_keeps_the_engines_words() -> None:
@@ -596,6 +874,18 @@ def test_model_minds_speak_for_themselves_and_nobody_else() -> None:
     assert all(
         r.about and "{" not in r.prompt_payload().split("Answer:")[0] for r in provider.lines
     )
+
+
+def test_a_line_the_model_would_need_too_long_for_is_not_asked_for() -> None:
+    provider = Talkative()
+    sim = town(provider, population=12, model_share=1.0, dialogue_seconds=2.0)
+    sim.cognition.stopwatch.note(3.0, finished=True)
+    sim.run(DAY)
+    assert provider.lines == [] and sim.state.minds.lines > 0
+    quick = town(provider, population=12, model_share=1.0, dialogue_seconds=5.0)
+    quick.cognition.stopwatch.note(3.0, finished=True)
+    quick.run(DAY)
+    assert provider.lines
 
 
 def test_lines_stop_at_the_daily_limit() -> None:
@@ -695,3 +985,8 @@ def test_the_estimate_counts_calls_without_making_any() -> None:
         sum(k.calls_per_day for k in estimate.kinds), abs=0.2
     )
     assert estimate.seconds_per_day == pytest.approx(estimate.calls_per_day * 5, abs=1)
+    # At 10 s a line the town would not wait for the model to speak, at 1 s it would.
+    quick = estimate_minds(config, days=2, seconds_per_call=1.0)
+    lines = next(k for k in quick.kinds if k.kind == "dialogue").calls_per_day
+    assert (estimate.lines_by_rules, quick.lines_by_rules) == (lines, 0)
+    assert quick.calls_per_day == pytest.approx(estimate.calls_per_day + lines, abs=0.2)

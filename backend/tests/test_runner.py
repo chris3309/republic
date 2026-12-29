@@ -139,3 +139,28 @@ def test_daily_planning_on_non_divisor_ticks() -> None:
             if event.type == "day_started":
                 dawns.append(result.tick)
     assert dawns == [0, 206, 412]
+
+
+def test_the_controller_slows_the_town_down_for_the_model_and_says_so() -> None:
+    async def scenario() -> None:
+        sim = make_sim(population=8)
+        behind = True
+        sim.minds.holds_back = lambda tick, elapsed: behind  # type: ignore[method-assign]
+        ctl = SimulationController(sim, speed=64.0, running=True)
+        told: list[bool] = []
+        ctl.on_held_back = lambda: told.append(ctl.held_back)
+        task = asyncio.create_task(ctl.run_forever())
+        await asyncio.sleep(0.4)
+        assert sim.clock.tick == 1 and ctl.held_back
+        ctl.pause()  # takes effect while the town is held back
+        await asyncio.sleep(0.2)
+        assert sim.clock.tick == 1
+        behind = False
+        ctl.resume()
+        await asyncio.sleep(0.4)
+        assert sim.clock.tick > 3
+        assert told == [True, False]
+        ctl.stop()
+        await asyncio.wait_for(task, 3.0)
+
+    asyncio.run(scenario())

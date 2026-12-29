@@ -423,9 +423,14 @@ def minds() -> ExperimentSpec:
             Arm(
                 name="all_rules",
                 description="Everyone goes by the rules.",
-                # Without this, rare crises would go to the Tier 3 provider here
-                # but not in the other arm, where the model is for model minds only.
-                overrides={"cognition.global_daily_budget": 0},
+                # Here nobody may use a model, whatever provider the experiment
+                # runs with: neither in a crisis nor to speak. In the other arm
+                # the model is for model minds only.
+                overrides={
+                    "cognition.global_daily_budget": 0,
+                    "cognition.provider": "mock",
+                    "conversation.model_share": 0.0,
+                },
             ),
             Arm(
                 name="half_model",

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 WHY: Words = {
     "loneliness": ("you feel lonely", ""),
     "has_friends": ("", "you have friends already"),
-    "money_need": ("money is tight", "money is tight"),
+    "money_need": ("money is tight", "money is too tight for it now"),
     "insecurity": ("money is tight", ""),
     "purpose": ("you have little to do", ""),
     "shortage": ("there is little food in the house", ""),

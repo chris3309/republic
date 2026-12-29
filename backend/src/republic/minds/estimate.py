@@ -38,12 +38,18 @@ class MindsEstimate(BaseModel):
     seconds_per_tick: float
     # Calls asked for at 06:00, when plans for the day are made (average).
     calls_at_dawn: float
+    waits: bool  # `minds.wait`
+    # Lines a day that model minds say by the rules, because the model would need
+    # longer for one than a tick waits (`minds.dialogue_seconds`).
+    lines_by_rules: float
 
 
 def estimate_minds(
     config: SimulationConfig, days: int, seconds_per_call: float, at_once: int = 1
 ) -> MindsEstimate:
     config = config.model_copy(deep=True)
+    waits = config.minds.wait
+    speaks = waits or seconds_per_call <= config.minds.dialogue_seconds
     config.cognition.enabled = True
     config.cognition.provider = "mock"
     config.cognition.model = None
@@ -54,7 +60,7 @@ def estimate_minds(
     # have written, up to the daily limit.
     line_limit = config.conversation.model_turns_per_day
     daily: list[dict[str, int]] = []
-    dawn = 0
+    dawn = unspoken = 0
 
     def counts() -> dict[str, int]:
         return {k: s.calls for k, s in sim.state.minds.kinds.items()}
@@ -65,7 +71,9 @@ def estimate_minds(
         dawn += sum(counts().values()) - sum(before.values())
         sim.run(sim.clock.ticks_per_day - 1)
         today = {k: n - before.get(k, 0) for k, n in counts().items()}
-        today[LINES] = min(line_limit, sim.state.minds.lines - lines)
+        spoken = min(line_limit, sim.state.minds.lines - lines)
+        today[LINES] = spoken if speaks else 0
+        unspoken += 0 if speaks else spoken
         daily.append(today)
     kinds = []
     for name in [*sim.minds.kinds, LINES]:
@@ -97,6 +105,8 @@ def estimate_minds(
         seconds_per_day=round(seconds, 1),
         seconds_per_tick=round(seconds / sim.clock.ticks_per_day, 2),
         calls_at_dawn=round(dawn / days, 1),
+        waits=waits,
+        lines_by_rules=round(unspoken / days, 1),
     )
 
 
@@ -123,10 +133,18 @@ def print_estimate(e: MindsEstimate) -> None:
     print(f"At {e.seconds_per_call:g} s per call{several}:")
     print(f"  one simulated day takes the model {in_time(e.seconds_per_day)}")
     print(
-        f"  to keep up without waiting, run no faster than one tick every "
-        f"{in_time(e.seconds_per_tick)}"
-    )
-    print(
         f"  the questions asked at 06:00 (about {e.calls_at_dawn:.0f}) take "
         f"{in_time(e.calls_at_dawn * e.seconds_per_call / e.at_once)}"
     )
+    if e.waits:
+        print("  each tick waits for its answers, so those hold up the town at 06:00")
+        return
+    print(
+        f"  the town slows down by itself for that, to one tick every "
+        f"{in_time(e.seconds_per_tick)} or so on average"
+    )
+    if e.lines_by_rules:
+        print(
+            f"  about {e.lines_by_rules:.0f} lines a day are spoken by the rules: the model is too "
+            "slow for talk, unless the town waits for it (--minds-wait)"
+        )

@@ -419,6 +419,15 @@ def test_two_arms_that_differ_only_in_who_has_a_model_mind() -> None:
     assert "## Groups of founders" in render_markdown(summary)
 
 
+def test_the_minds_baseline_never_uses_a_model() -> None:
+    """Also when the experiment runs with a real provider for the other arm."""
+    spec = preset("minds")
+    for arm, provider, talk in zip(spec.arms, ("mock", "ollama"), (0.0, 0.25), strict=True):
+        overrides = {"cognition.provider": "ollama", **arm.overrides}
+        cfg = build_config(spec, arm.model_copy(update={"overrides": overrides}), seed=1)
+        assert (cfg.cognition.provider, cfg.conversation.model_share) == (provider, talk)
+
+
 def test_minds_can_be_given_back_to_the_rules() -> None:
     sim = make_sim(population=6)
     ids = founders(sim)

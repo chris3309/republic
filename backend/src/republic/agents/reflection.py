@@ -202,32 +202,29 @@ def by_subject(on_mind: list[Experience]) -> dict[str, list[Experience]]:
 def draw_lessons(
     sim: Simulation, c: Citizen, until: int, lessons: list[Lesson], by: DecidedBy
 ) -> bool:
-    """A model mind draws its own lessons from what happened up to a tick, and
-    lets go of the rest.
+    """A model mind draws its own lessons from what happened up to a tick.
 
-    Only the choice of subjects and the wording are the model's. How well a
-    thing tends to go, and how sure they are of it, comes from what happened.
-    Their own words are kept only if they agree with that.
+    They learn from all of it, like anyone else: how well a thing tends to go,
+    and how sure they are of it, comes from what happened. The model chooses
+    which subjects matter most to them and finds the words for those, which are
+    kept only if they agree with what happened.
     """
     on_mind = [e for e in c.experiences if e.tick <= until]
     groups = by_subject(on_mind)
-    chosen = [lesson for lesson in lessons if lesson.subject in groups]
+    chosen = {lesson.subject: lesson for lesson in lessons if lesson.subject in groups}
     if not chosen:
         return False
     c.experiences = [e for e in c.experiences if e.tick > until]
     realised: list[Insight | None] = []
-    considered: list[Experience] = []
-    for lesson in chosen:
-        group = groups[lesson.subject]
-        considered.extend(group)
-        news = _revise(sim, c, lesson.subject, group)
-        insight = c.insights[lesson.subject]
-        agrees = verdict(insight) == (1 if lesson.good else -1)
-        if agrees and lesson.text:
+    for subject in [*chosen, *(k for k in groups if k not in chosen)]:
+        news = _revise(sim, c, subject, groups[subject])
+        lesson = chosen.get(subject)
+        insight = c.insights[subject]
+        if lesson and lesson.text and verdict(insight) == (1 if lesson.good else -1):
             insight.text, insight.own_words = lesson.text, True
             news = insight
         realised.append(news)
-    _conclude(sim, c, considered, realised, by)
+    _conclude(sim, c, on_mind, realised, by)
     return True
 
 

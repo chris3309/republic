@@ -26,9 +26,10 @@ def uses_model(sim: Simulation, c: Citizen) -> bool:
 
 
 def in_use(sim: Simulation) -> bool:
-    """Whether anyone here has a model mind. In such a town the model speaks and
-    decides for them alone: everyone else goes by the rules, always."""
-    return sim.cfg.cognition.enabled and any(c.mind == "model" for c in sim.alive)
+    """Whether anyone here has, or had when they died, a model mind. In such a
+    town the model speaks and decides for them alone: everyone else goes by the
+    rules, always, also after the last model mind has died."""
+    return sim.cfg.cognition.enabled and any(c.mind == "model" for c in sim.state.citizens)
 
 
 def set_mind(sim: Simulation, c: Citizen, mind: Mind) -> None:
