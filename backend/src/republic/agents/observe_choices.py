@@ -23,6 +23,7 @@ from republic.agents.observation import (
     CivicObservation,
     ClockView,
     Friend,
+    HeldGoal,
     PersonalNeeds,
     RoutineObservation,
     Shift,
@@ -211,6 +212,13 @@ def _civic(sim: Simulation, c: Citizen) -> CivicObservation | None:
     )
 
 
+def _read_board_today(sim: Simulation, c: Citizen) -> bool:
+    """Whether they have read the board since today's notices went up at 06:00."""
+    since_dawn = (sim.clock.minute_of_day - 6 * 60) % (24 * 60)
+    dawn = sim.clock.tick - since_dawn // sim.clock.tick_minutes
+    return c.last_board_tick is not None and c.last_board_tick >= dawn
+
+
 def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
     """Project only public landmarks, personally known destinations and route costs."""
     square = sim.first_location(LocationKind.SQUARE)
@@ -284,6 +292,10 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
         money_short=owed(sim, c, CREDITS) > c.balance,
         reputation_immune=is_immune(sim, c.id),
         appointments=meetings,
+        goals=tuple(HeldGoal(g.kind, g.commitment * sim.cfg.goals.influence) for g in c.goals)
+        if sim.cfg.goals.enabled
+        else (),
+        read_board_today=_read_board_today(sim, c),
         civic=_civic(sim, c),
         may_escalate=c.is_adult
         and cfg.enabled

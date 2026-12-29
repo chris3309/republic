@@ -142,6 +142,23 @@ export function SocietyPanel({
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle>Goals</CardTitle>
+          <span className="text-[10px] text-stone-500">{history.at(-1)?.goals_set ?? 0} set so far</span>
+        </CardHeader>
+        <CardContent>
+          <LineChart
+            xs={xs}
+            min={0}
+            series={[
+              { label: "reached", colour: "#8bc57a", values: history.map((m) => m.goals_achieved ?? 0) },
+              { label: "given up", colour: "#d9534f", values: history.map((m) => m.goals_abandoned ?? 0) },
+              { label: "being pursued", colour: "#e0b84f", values: history.map((m) => m.goals_active ?? 0) },
+            ]}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
           <CardTitle>Friendships and mood</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">

@@ -339,6 +339,7 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         days_employed=c.days_employed,
         days_unemployed=c.days_unemployed,
         goals=c.goals,
+        past_goals=list(reversed(c.past_goals)),
         intention=c.intention.kind.value if c.intention else None,
         relationships=rels[:40],
         memories=sorted(c.memories, key=lambda m: (-m.tick, m.id))[:30],

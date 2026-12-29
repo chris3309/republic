@@ -200,11 +200,24 @@ export interface Needs {
   purpose: number;
 }
 
+/** Something a citizen has set out to do, kept until reached or given up. */
 export interface Goal {
   kind: string;
   description: string;
-  priority: number;
+  /** "short" | "long" */
   horizon: string;
+  adopted_tick: number;
+  /** 0..1: how much it still matters to them. */
+  commitment: number;
+  start: number;
+  target: number;
+  current: number;
+  progress: number;
+  best_progress: number;
+  /** Why they took it on. */
+  factors: Record<string, number>;
+  status: "active" | "achieved" | "abandoned";
+  resolved_tick: number | null;
 }
 
 export interface RelationshipView {
@@ -399,6 +412,8 @@ export interface CitizenDetail {
   days_employed: number;
   days_unemployed: number;
   goals: Goal[];
+  /** Reached or given up, latest first. */
+  past_goals: Goal[];
   intention: string | null;
   relationships: RelationshipView[];
   memories: Memory[];

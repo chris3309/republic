@@ -150,6 +150,8 @@ def test_food_consumption_removes_food() -> None:
     before_food = c.food
     before_consumed = sim.ledger.totals.consumed.get(FOOD, 0)
     c.needs.hunger = 60
+    for other in sim.alive:  # everyone else waits, so this is the only meal
+        sim.inject_action(Action(citizen_id=other.id, kind=ActionKind.IDLE))
     sim.inject_action(Action(citizen_id=c.id, kind=ActionKind.EAT))
     sim.step()
     assert c.food == before_food - 1

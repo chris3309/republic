@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Citizen
 from republic.demographics.care import dependants
 from republic.economy.business import Business, BusinessKind
-from republic.memory.store import belief_int
+from republic.memory.store import belief_int, belief_value
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -21,6 +21,16 @@ def food_price_at(sim: Simulation, c: Citizen, business_id: str) -> int:
 
 def expected_wage(sim: Simulation, c: Citizen, business_id: str) -> int:
     return belief_int(c, f"wage:{business_id}", sim.cfg.economy.initial_wage_per_tick)
+
+
+def believes_hiring(c: Citizen) -> bool:
+    """Whether they know of an opening at a business they think still trades."""
+    return any(
+        key.startswith("opening:")
+        and belief_int(c, key) > 0
+        and belief_value(c, f"closed:{key.removeprefix('opening:')}") is not True
+        for key in c.beliefs
+    )
 
 
 MEALS_PER_DAY = 3

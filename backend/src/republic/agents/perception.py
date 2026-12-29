@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Activity, Citizen
+from republic.agents.goal_choices import summary
 from republic.cognition.provider import CitizenContext, KnownPerson
 from republic.economy.business import BusinessKind
 from republic.economy.ledger import FOOD, RAW
@@ -170,5 +171,9 @@ def citizen_context(sim: Simulation, c: Citizen, tags: list[str]) -> CitizenCont
             )
             for r in people
         ],
-        goals=[g.description for g in c.goals],
+        # What matters most to them first.
+        goals=[
+            summary(g, tick, sim.clock.ticks_per_day)
+            for g in sorted(c.goals, key=lambda g: -g.commitment)
+        ],
     )

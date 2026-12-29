@@ -281,6 +281,7 @@ class CitizenDetail(BaseModel):
     days_employed: int
     days_unemployed: int
     goals: list[Goal]
+    past_goals: list[Goal] = []  # reached or given up, latest first
     intention: str | None
     relationships: list[RelationshipView]
     memories: list[Memory]

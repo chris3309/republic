@@ -13,7 +13,8 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import Citizen
+from republic.agents.citizen import Citizen, GoalKind
+from republic.agents.goal_choices import daily_goal_factor
 from republic.agents.knowledge import expected_daily_food_cost, money_need
 from republic.demographics.care import home_crowding
 from republic.events.models import EventType
@@ -258,6 +259,7 @@ def move_factors(sim: Simulation, c: Citizen, unit: list[Citizen]) -> dict[str, 
     affordable = [v for k, v in _known(c, "sale") if 0 < v <= budget]
     if affordable:
         factors["own_a_home"] = 0.4 * (p.ambition + p.conscientiousness) / 2 + 0.3 * p.status_desire
+        factors.update(daily_goal_factor(c.goals, GoalKind.OWN_HOME, 0.5, sim.cfg.goals.influence))
     factors["settled"] = -0.3 * p.conscientiousness - 0.2 * (1 - p.openness)
     factors["money_need"] = -0.8 * money_need(sim, c)
     return factors
@@ -281,6 +283,7 @@ def _options(sim: Simulation, c: Citizen, unit: list[Citizen]) -> dict[str, floa
     adults = sum(1 for u in unit if u.is_adult)
     rent_budget = _unit_money(sim, unit, hc.rent_food_reserve_days)
     buy_budget = _unit_money(sim, unit, hc.purchase_reserve_days)
+    wish = daily_goal_factor(c.goals, GoalKind.OWN_HOME, 0.3, sim.cfg.goals.influence)
     out: dict[str, float] = {}
     for house_id in [h for h, v in _known(c, "free") if v > 0]:
         known = house_id != c.home_id and house_id in sim.properties
@@ -304,6 +307,7 @@ def _options(sim: Simulation, c: Citizen, unit: list[Citizen]) -> dict[str, floa
             0.6
             + 0.4 * (p.ambition + p.conscientiousness) / 2
             + 0.2 * p.status_desire
+            + sum(wish.values())
             - 0.3 * price / max(1, hc.initial_house_price),
             4,
         )

@@ -6,7 +6,8 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import Citizen, VentureDecision, VenturePlan
+from republic.agents.citizen import Citizen, GoalKind, VentureDecision, VenturePlan
+from republic.agents.goal_choices import daily_goal_factor
 from republic.agents.knowledge import expected_daily_food_cost, known_groceries
 from republic.demographics.care import dependants
 from republic.economy import market
@@ -221,6 +222,7 @@ def _decide_venture(sim: Simulation, c: Citizen, sites: list[Location]) -> None:
         "children": -0.12 * len(dependants(sim, c)),
         "hunger": -1.0 * max(0.0, h - 0.5),
         "health": -0.6 * (1 - c.needs.health / 100),
+        **daily_goal_factor(c.goals, GoalKind.START_BUSINESS, 0.35, sim.cfg.goals.influence),
     }
     prob = _sigmoid(sum(factors.values()) / cfg.venture_temperature)
     wants = sim.rng.business.random() < prob

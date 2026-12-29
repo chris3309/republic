@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from republic.agents.citizen import GoalKind, GoalStatus
 from republic.economy.ledger import RESOURCES, AccountHolder
 from republic.housing.registry import (
     adult_residents,
@@ -70,6 +71,7 @@ def check_invariants(sim: Simulation) -> list[str]:
     if housing_on(sim):
         problems.extend(_housing_problems(sim))
     problems.extend(_civic_problems(sim))
+    problems.extend(_goal_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
@@ -192,6 +194,34 @@ def _civic_problems(sim: Simulation) -> list[str]:
             c = sim.citizens.get(cid)
             if c is None or not c.alive:
                 problems.append(f"drive {drive.id} lists {cid} who is not alive")
+    return problems
+
+
+def _goal_problems(sim: Simulation) -> list[str]:
+    """Goals held are open ones, one of each kind and within the limit, and
+    every goal ever taken on is held, reached, given up or died with its owner."""
+    problems: list[str] = []
+    stats = sim.state.goal_stats
+    held: dict[str, int] = {}
+    for c in sim.state.citizens:
+        kinds = [g.kind for g in c.goals]
+        for kind in kinds:
+            held[kind.value] = held.get(kind.value, 0) + 1
+        if len(kinds) != len(dict.fromkeys(kinds)):
+            problems.append(f"{c.name} holds two goals of the same kind")
+        if len(kinds) > sim.cfg.goals.max_active:
+            problems.append(f"{c.name} holds too many goals")
+        if any(g.status != GoalStatus.ACTIVE for g in c.goals):
+            problems.append(f"{c.name} still pursues a finished goal")
+        if any(g.status == GoalStatus.ACTIVE or g.resolved_tick is None for g in c.past_goals):
+            problems.append(f"{c.name} has an open goal on record as finished")
+        if not c.is_adult and any(k != GoalKind.MAKE_FRIENDS for k in kinds):
+            problems.append(f"{c.name} is a minor with an adult's goal")
+    for kind in GoalKind:
+        k = kind.value
+        ended = stats.achieved.get(k, 0) + stats.abandoned.get(k, 0)
+        if stats.adopted.get(k, 0) != ended + held.get(k, 0):
+            problems.append(f"{k} goals do not add up")
     return problems
 
 

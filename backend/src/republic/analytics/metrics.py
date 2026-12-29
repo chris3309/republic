@@ -143,6 +143,11 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "promises_kept": float(deals.stats.terms_kept),
         "promises_broken": float(deals.stats.terms_broken),
         "promise_keep_rate": round(deals.stats.terms_kept / resolved, 4) if resolved else 0.0,
+        # Goals citizens hold, and running totals of how they went (agents/goals.py).
+        "goals_active": float(sum(len(c.goals) for c in alive)),
+        "goals_set": float(sum(state.goal_stats.adopted.values())),
+        "goals_achieved": float(sum(state.goal_stats.achieved.values())),
+        "goals_abandoned": float(sum(state.goal_stats.abandoned.values())),
         # Civic life (institutions/).
         "councils": float(len(state.institutions)),
         "council_members": float(sum(len(i.member_ids) for i in state.institutions)),

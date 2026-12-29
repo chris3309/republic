@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicView
@@ -131,6 +131,11 @@ class TravelState(BaseModel):
     carry: int = 0
 
 
+# What it takes, in this citizen's own eyes, to call someone a friend.
+FRIEND_FAMILIARITY = 0.25
+FRIEND_AFFINITY = 0.35
+
+
 class Relationship(BaseModel):
     """How *this* citizen sees another. Relationships are directional."""
 
@@ -157,7 +162,7 @@ class Relationship(BaseModel):
             return "partner"
         if self.is_family:
             return "family"
-        if self.familiarity >= 0.25 and self.affinity >= 0.35:
+        if self.familiarity >= FRIEND_FAMILIARITY and self.affinity >= FRIEND_AFFINITY:
             return "friend"
         if self.familiarity >= 0.15 and self.affinity <= -0.25:
             return "rival"
@@ -166,11 +171,42 @@ class Relationship(BaseModel):
         return "stranger"
 
 
+class GoalKind(StrEnum):
+    # Short-term: a gap in daily life to close.
+    FIND_WORK = "find_work"
+    SECURE_FOOD = "secure_food"
+    MAKE_FRIENDS = "make_friends"
+    # Long-term: something to work towards for days or weeks.
+    BUILD_SAVINGS = "build_savings"
+    OWN_HOME = "own_home"
+    START_BUSINESS = "start_business"
+
+
+class GoalStatus(StrEnum):
+    ACTIVE = "active"
+    ACHIEVED = "achieved"
+    ABANDONED = "abandoned"
+
+
 class Goal(BaseModel):
-    kind: str
+    """Something a citizen has set out to do, kept until it is reached or
+    given up (see agents/goals.py). Measures come from what they know."""
+
+    kind: GoalKind
     description: str
-    priority: float = Field(ge=0.0, le=1.0)
     horizon: str  # "short" or "long"
+    adopted_tick: int
+    # 0..1: how much it still matters to them. Grows with headway, fades without.
+    commitment: float = Field(ge=0.0, le=1.0)
+    # The measure when adopted, the value that counts as done, and the latest one.
+    start: float
+    target: float
+    current: float
+    progress: float = Field(default=0.0, ge=0.0, le=1.0)
+    best_progress: float = 0.0  # the furthest they had got at a morning review
+    factors: dict[str, float] = {}  # why they took it on
+    status: GoalStatus = GoalStatus.ACTIVE
+    resolved_tick: int | None = None
 
 
 class CandidateScore(BaseModel):
@@ -279,7 +315,8 @@ class Citizen(BaseModel):
     travel: TravelState | None = None
 
     # Cognitive state.
-    goals: list[Goal] = []
+    goals: list[Goal] = []  # being pursued, oldest first
+    past_goals: list[Goal] = []  # reached or given up, oldest first
     beliefs: dict[str, Belief] = {}
     memories: list[Memory] = []
     recent_decisions: list[DecisionRecord] = []
@@ -302,9 +339,19 @@ class Citizen(BaseModel):
     cognition_calls_today: int = 0
     next_memory_id: int = 0
     forage_progress: float = 0.0
+    last_board_tick: int | None = None  # when they last read the notice board
     talked_tick: int = -1
     last_trigger_day: dict[str, int] = {}
     collapsed: bool = False
+
+    @field_validator("goals", mode="before")
+    @classmethod
+    def _drop_daily_labels(cls, value: object) -> object:
+        # Older snapshots hold labels rebuilt every morning (with a "priority"),
+        # which nobody had set out to do. Real goals form at the next dawn.
+        if isinstance(value, list):
+            return [g for g in value if not (isinstance(g, dict) and "priority" in g)]
+        return value
 
     @property
     def name(self) -> str:
