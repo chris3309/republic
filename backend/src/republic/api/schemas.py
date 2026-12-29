@@ -18,6 +18,7 @@ from republic.agents.citizen import (
     VentureDecision,
     VenturePlan,
 )
+from republic.cognition.performance import ModelPerformance as ModelPerformance
 from republic.economy.business import PricingChoice
 from republic.events.models import Event
 from republic.housing.models import HousingPlan

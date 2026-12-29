@@ -12,7 +12,7 @@ export function Tabs<T extends string>({
   items: { value: T; label: string }[];
 }) {
   return (
-    <div role="tablist" className="flex gap-1 border-b border-stone-800 px-2">
+    <div role="tablist" className="grid grid-cols-3 gap-x-1 border-b border-stone-800 px-2">
       {items.map((it) => (
         <button
           key={it.value}

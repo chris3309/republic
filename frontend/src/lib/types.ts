@@ -559,3 +559,24 @@ export type ServerMessage =
       locations: Location[] | null;
     }
   | { type: "status"; simulation: SimulationSummary };
+
+export interface RequestTiming {
+  id: number;
+  tick: number;
+  citizen_id: string;
+  kind: "decision" | "speech";
+  trigger: string;
+  status: "running" | "returned" | "failed" | "timeout";
+  elapsed_ms: number;
+  tokens_in: number | null;
+  tokens_out: number | null;
+}
+
+export interface ModelPerformance {
+  provider: string;
+  active: RequestTiming[];
+  recent: RequestTiming[];
+  average_ms: number | null;
+  p95_ms: number | null;
+  failures: number;
+}

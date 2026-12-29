@@ -351,3 +351,41 @@ def test_failed_batch_retries_once_without_replaying_committed_data(tmp_path: Pa
     assert repo.metrics_history(managed.id)
     assert repo.query_events(managed.id)
     engine.dispose()
+
+
+def test_request_performance(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from republic.cli import sample_request
+    from republic.cognition.performance import RequestMonitor
+    from republic.cognition.provider import ProviderResult
+
+    sim_id = _default_id(client)
+    url = f"/api/simulations/{sim_id}/performance"
+    assert client.get("/api/simulations/missing/performance").status_code == 404
+    monitor = RequestMonitor()
+    service = client.app.state.manager.get(sim_id).sim.cognition  # type: ignore[attr-defined]
+    monkeypatch.setattr(service, "monitor", monitor)
+    now = 10.0
+    monkeypatch.setattr("republic.cognition.performance.monotonic", lambda: now)
+    request = sample_request()
+    key = monitor.start(request)
+    now += 0.25
+    live = client.get(url).json()
+    assert live["active"][0]["elapsed_ms"] == 250
+    assert live["average_ms"] is None and live["recent"] == []
+    result = ProviderResult(raw_text="private response", tokens_in=42, tokens_out=7)
+    monitor.finish(key, TimeoutError("private error"))
+    monitor.finish(key, result)  # late response must not replace or duplicate the timeout
+    key = monitor.start(request)
+    now += 0.75
+    monitor.finish(key, result)
+    report = client.get(url).json()
+    assert report["active"] == []
+    assert report["average_ms"] == 500 and report["p95_ms"] == 750
+    assert report["failures"] == 1
+    assert [row["status"] for row in report["recent"]] == ["returned", "timeout"]
+    assert report["recent"][0]["tokens_in"] == 42
+    assert "private" not in json.dumps(report)
+    for _ in range(101):
+        monitor.finish(monitor.start(request), RuntimeError())
+    latest = client.get(url).json()
+    assert len(latest["recent"]) == latest["failures"] == 100

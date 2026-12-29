@@ -270,6 +270,13 @@ explains why. These are emergent results of the current rules, not targets.
   its count and the proposer's reasons, and charts of support, membership,
   laws and the treasury. The citizen inspector shows each adult's civic view
   and how they voted, with their reasons.
+- **Performance** shows live elapsed time for each decision or conversation
+  request and the most recent 100 completed calls per simulation. The average
+  and 95th percentile include failures, timeouts and time spent retrying.
+  “Returned” means the provider answered, even if the simulation later rejected
+  its output. Mock calls run locally. The panel refreshes once a second while
+  open, even during a slow tick. Restarting the server or restoring a snapshot
+  starts a fresh timing history.
 
 ## Development
 

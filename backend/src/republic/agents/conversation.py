@@ -537,7 +537,8 @@ def _model_turn(
     try:
         if speak is None:
             raise LookupError("provider cannot speak")
-        result: ProviderResult = speak(request)
+        monitor = sim.cognition.monitor
+        result = monitor.run(monitor.start(request), lambda: speak(request))
     except Exception as exc:  # any provider failure means: use the rules
         cost = reserve if isinstance(exc, TimeoutError) else 0
         convo.money_left -= cost

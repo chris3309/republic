@@ -136,6 +136,9 @@ def test_each_speaker_sees_only_what_they_know() -> None:
     convo = conversation.Conversation(id="t", location_id=a.location_id, participants=[a.id, b.id])
     conversation.run_all(sim, [convo])
     assert len(speaker.requests) >= 2
+    timings = sim.cognition.monitor.snapshot(speaker.name)
+    assert len(timings.recent) == len(speaker.requests)
+    assert all(row.kind == "speech" for row in timings.recent)
     for req in speaker.requests:
         me = sim.citizens[req.citizen_id]
         assert req.context.name == me.name
