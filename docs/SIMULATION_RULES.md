@@ -632,6 +632,9 @@ aid": citizens who expect aid from a law they believe in want the taxes that
 pay for it, `personal(0.4 × expected aid × min(1, rate / 10))`, halved when
 the treasury they know of could already pay a day of it.
 
+Where people can steal there are three more laws: fines for theft, town guards
+and leniency for the hungry (§18).
+
 Taxes are collected before aid is paid. Every movement goes through the
 ledger with a named reason (`food_tax`, `income_tax`, `poor_relief`,
 `food_aid_purchase`, `food_aid`); the treasury is an ordinary account
@@ -1414,3 +1417,136 @@ Metrics: `model_minds` (alive), and running totals `mind_questions`,
 `GET /api/simulations/{id}/minds` compares the two groups: survival, savings,
 trust received, promises, businesses, partners, children, friends and council
 seats.
+
+## 18. Theft and justice
+
+Off by default (`crime.enabled`): without it nobody can steal, the laws below
+are never proposed, and runs are identical to a town without this section. Turn
+it on for a new town on the start page, with `republic run --theft`, or with
+`--set crime.enabled=true`. Every number below is in `CrimeConfig`; the code is
+in `crime/`.
+
+### Stealing
+
+`steal` is an action like buying or working. It is checked when it is proposed
+and again when it happens, in the tick's priority order, so two thieves cannot
+take the same last portion.
+
+| From | When | At most |
+|---|---|---|
+| a shop | it is open for business (outside opening hours the door is locked), and it is not their own | `shop_portions` = 3 portions |
+| a home | the resident is out, or asleep in bed | `home_portions` = 3 portions |
+| a person | they are an adult within reach | `person_portions` = 2 portions, or `purse_share` = 35% of their money, but no more than `purse_days` = 1.5 days of food costs |
+
+Only adults steal, and only from adults and shops. Stealing from their
+partner, parents or children never crosses anyone's mind. Food and money move through the ledger with the
+reason `theft`, and the theft's id as reference. The thief remembers it, and
+feels bad about it as far as they are honest and empathetic.
+
+Whether someone steals is a Tier 2 choice (DECISION_ENGINE.md §3), weighed on what they
+believe. A model mind is asked outright, at most every six hours, when need or
+greed is strong; nothing is taken before the answer (or, after 90 minutes, the
+rules' own choice).
+
+### Who sees it
+
+Everyone awake who could see the thief, children excepted, notices who it was
+with a chance of `notice_here` = 0.5 at the same place or `notice_near` = 0.2
+close by in the open, times `0.6 + 0.4 × (conscientiousness + curiosity)`,
+times 0.6 while they talk, work or read, or 1.2 when it is their own goods or
+their employer's; at most 0.95. A guard on duty notices with `notice_guard` =
+0.9.
+
+A victim who did not see it finds out later: a person when they are awake (for a
+theft from their home, once they are back there), a shop at 06:00, when its
+owner, or else its longest-serving worker, counts the stock. With a chance of
+`suspicion_chance` = 0.4 × (0.6 + 0.8 × neuroticism) they suspect somebody who
+was around, with a confidence of `suspicion_confidence` = 0.5. If they were not
+there themselves, they can only suspect people they last knew to be at that
+place. Who it is comes down to a draw, weighted by `1.1 − trust − 0.5 ×
+affinity` (at least 0.05). It can be the wrong person.
+
+### What people believe about it
+
+An accusation is a belief `theft:<id>` whose value is whoever they think did it,
+with confidence and provenance like any other. What the engine knows
+(`Theft` in the world state) never enters a decision.
+
+- **Word of mouth**: in conversation someone can say who stole (an `accuse`
+  move, weight `1.1 × (0.5 + extraversion) × (0.7 + 0.6 × (1 −
+  agreeableness))`), for `word_days` = 5 days after the theft and up to
+  `word_max_hops` = 3 hops. It is not said to the accused. A listener's
+  confidence is `0.85 × (0.5 + 0.5 × trust in the speaker)` of the speaker's.
+- **Mixed-up names**: someone who only heard about it names somebody else who
+  was there with a chance of `misname_chance` = 0.1. People do not mix up what
+  they saw or suspect themselves.
+- **Consequences**: believing it costs the accused `trust_loss` = 0.25 trust
+  and `affinity_loss` = 0.2 affinity with the believer, times confidence, times
+  1.5 for the victim or the shop's owner, 0.8 for another person where a shop
+  was robbed, and `1 + 0.4 × affinity` for a friend of the victim, times `0.6 +
+  0.4 × (1 − agreeableness)`. This follows the belief, true or not.
+- **Changing their mind**: a surer account replaces a less sure one, and whoever
+  was blamed before gets 80% of what it cost them back. Nobody is talked out of
+  what they saw. The thief and the accused know better and believe nothing of
+  it.
+
+### Laws
+
+A council in such a town can also propose, vote on and repeal three laws
+(§9). Support grows with `worry` = `0.4 × thefts they lost by + 0.2 × thefts they
+heard of`, at most 1. Members with thefts of their own on their conscience are
+less keen. Worry also makes people want a council in the first place (a factor
+`insecurity` of `0.4 × worry` in their civic view).
+
+| Law | Variants | What it does |
+|---|---|---|
+| Fine for theft | 2 or 5 days of food, to the victim or the treasury | see below |
+| Town guards | one, or one per 25 people and one more, at the best wage they know | pays people to patrol |
+| Leniency for the hungry | hunger of at least 60 or 80; only once theft is fined | those that hungry when it happened are let off |
+
+**Punishment.** The council does not know who did it. It fines someone only
+when a fine for theft was in force at the time of the theft (new laws do not reach
+back; a law that was replaced by one with another amount counts) and
+
+- a guard on duty saw it: at once; or
+- enough people believe the same person did it, checked every morning at 06:00
+  for `trial_days` = 4 days: at least `least_believers` = 3 adults and at least
+  `believers_share` = 15% of the other adults, each with a confidence of at least
+  `sure_enough` = 0.4. The accused and the thief do not count.
+
+So an innocent can be fined, and a thief nobody saw is not. The fine is what the
+law says on that day. It moves through the ledger with the reason `theft_fine`, to
+the victim if the law says so and they are alive (or the shop is open), otherwise
+to the treasury. Someone who cannot pay it all pays what they have; the rest is
+dropped. The notice board names whoever was fined for three days
+(`fined:<id>`), and this is passed on along with the accusation.
+
+**Guards.** At 06:00, after taxes and before any aid, the council fills its posts
+from the adults out of work who know of the law and want one (a draw on need of
+money, status desire, risk tolerance, aggressiveness and conscientiousness), the
+most trusted first. It takes on no more than the treasury can pay for that day, and sets that
+pay aside, so that aid does not use it up. Guards are on duty from 09:00 to 19:00
+and move every hour between the square, the open groceries and the park. Each tick
+on patrol is paid from the treasury with the reason `guard_wage`. A guard leaves
+when they find other work, went unpaid the day before, or the law or their post
+goes.
+
+### The Ring of Gyges
+
+Citizens in `agreements.reputation_immune` (§12) are never seen stealing, never
+suspected, never named in a retelling and never fined. They know it: being
+watched, guards and punishment do not hold them back, only their conscience does.
+The theft itself is still recorded and noticed.
+
+### Metrics and invariants
+
+`thefts`, `theft_worth`, `thefts_detected` (somebody saw who did it),
+`thefts_noticed` (the victim knows), `wrongly_blamed` (thefts for which someone
+believed it was an innocent person), `theft_fines`, `wrong_fines`,
+`theft_fines_paid`, `theft_forgiven` (all running totals) and `guards` (now, counted
+as employed). Thefts stay on record, and in people's minds, for `history_days` =
+10 days; the totals keep counting them.
+
+The invariants check that thefts add up with what citizens stole, fines with what
+they paid, that every fine paid has its transaction, and that guards are living
+adults with one post each.

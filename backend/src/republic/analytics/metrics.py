@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
+from republic.crime.record import guard_post
 from republic.economy.ledger import FOOD, RAW
 from republic.housing.models import Tenure
 from republic.housing.registry import housing_on, is_vacant, owner_lives_in, shelter_id, tenure
@@ -30,6 +31,8 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
     pop = len(alive)
     balances = [c.balance for c in alive]
     employed = [c for c in alive if c.employer_id is not None]
+    on_guard = sum(guard_post(sim, c) is not None for c in alive)
+    at_work = len(employed) + on_guard
     wages = [sim.businesses[c.employer_id].wage_per_tick for c in employed if c.employer_id]
     citizen_money = sum(c.balance for c in state.citizens)
     business_money = sum(b.balance for b in state.businesses)
@@ -78,6 +81,8 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         rel.trust for c in alive for rel in c.relationships.values() if rel.familiarity > 0.05
     ]
 
+    crime = state.crime.stats
+
     return {
         "tick": float(sim.clock.tick),
         "day": float(sim.clock.day),
@@ -101,9 +106,9 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "mean_balance": mean([float(b) for b in balances]),
         "median_balance": float(sorted(balances)[pop // 2]) if pop else 0.0,
         "gini": round(gini(balances), 4),
-        "employed": float(len(employed)),
+        "employed": float(at_work),
         # Unemployment counts adults only: children are not in the labour force.
-        "unemployment_rate": round(1.0 - len(employed) / len(adults), 4) if adults else 0.0,
+        "unemployment_rate": round(1.0 - at_work / len(adults), 4) if adults else 0.0,
         "average_wage_per_tick": round(mean([float(w) for w in wages]), 3),
         "average_daily_wage": round(mean([float(w) for w in wages]) * shift_ticks, 2),
         "food_price": float(sim.first_business_kind("grocery").price),
@@ -137,6 +142,17 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "starving": float(sum(1 for c in alive if c.needs.hunger >= 85)),
         "friendships": float(friendships),
         "mean_trust": round(mean(trusts), 4),
+        # Theft and justice (crime/); all zero in a town without theft.
+        "thefts": float(crime.thefts),
+        "theft_worth": float(crime.worth_taken),
+        "thefts_detected": float(crime.detected),
+        "thefts_noticed": float(crime.noticed),
+        "wrongly_blamed": float(crime.wrongly_blamed),
+        "theft_fines": float(crime.fined),
+        "wrong_fines": float(crime.wrongly_fined),
+        "theft_fines_paid": float(crime.fines_paid),
+        "theft_forgiven": float(crime.forgiven),
+        "guards": float(on_guard),
         "agreements_made": float(deals.stats.made),
         "agreements_open": float(open_agreements),
         "deals_declined": float(deals.stats.declined),

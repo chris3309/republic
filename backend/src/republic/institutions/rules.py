@@ -40,6 +40,8 @@ from republic.agents.knowledge import (
     town_grocery,
 )
 from republic.agents.observation import Traits
+from republic.agreements.keeping import is_immune
+from republic.crime.record import accusations, recent_losses, recent_thefts
 from republic.economy.business import SHIFT, Business, BusinessKind
 from republic.economy.ledger import FOOD
 from republic.events.models import EventType
@@ -51,7 +53,7 @@ if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
 
 SELF_WEIGHT = 1.5
-SPENDING_RULES = ("poor_relief", "food_aid")
+SPENDING_RULES = ("poor_relief", "food_aid", "guards")
 TAX_RULES = ("food_tax", "income_tax")
 
 Params = dict[str, int]
@@ -84,10 +86,20 @@ class Outlook:
     sees_openings: bool  # believes some business is hiring
     believed_laws: Mapping[str, int]  # rule type -> main parameter, as believed
     treasury: int | None  # known only to members who attend meetings
+    # Theft (crime/): what they lost, what they heard of and what they did
+    # themselves, lately. All zero in a town without it.
+    robbed: int = 0
+    thefts_known: int = 0
+    own_thefts: int = 0
 
     def personal(self, credits_per_day: float) -> float:
         """Credits per day in support units (see the module docstring)."""
         return SELF_WEIGHT * (0.5 + self.money_need) * credits_per_day / max(1, self.food_cost_day)
+
+    @property
+    def worry(self) -> float:
+        """0..1: how much theft troubles them, from what they lost and heard."""
+        return min(1.0, 0.4 * self.robbed + 0.2 * self.thefts_known)
 
     @property
     def believes_spending(self) -> bool:
@@ -149,6 +161,10 @@ def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Out
         sees_openings=any(belief_int(c, f"opening:{b.id}", 0) > 0 for b in sim.state.businesses),
         believed_laws=MappingProxyType(laws),
         treasury=treasury,
+        robbed=recent_losses(sim, c),
+        thefts_known=len(accusations(c)),
+        # Nobody will ever name them, so a law against theft is no risk to them.
+        own_thefts=0 if is_immune(sim, c.id) else recent_thefts(sim, c),
     )
 
 
@@ -215,12 +231,12 @@ def _funds_aid(view: Outlook, rate_pct: int) -> float:
     return view.personal(0.4 * aid * min(1.0, rate_pct / 10) * empty)
 
 
-def _compassion(view: Outlook) -> float:
+def compassion(view: Outlook) -> float:
     p = view.personality
     return 0.35 * p.empathy + 0.1 * p.agreeableness - 0.15 * p.greed - 0.08
 
 
-def _funding(view: Outlook, cost_per_day: int) -> float:
+def funding(view: Outlook, cost_per_day: int) -> float:
     """Conscientious citizens doubt spending that nothing pays for."""
     if view.believes_tax:
         return 0.0
@@ -229,7 +245,7 @@ def _funding(view: Outlook, cost_per_day: int) -> float:
     return -0.2 * view.personality.conscientiousness
 
 
-def _tax_payer(view: Outlook) -> float:
+def tax_payer(view: Outlook) -> float:
     """Greedy citizens who are not eligible for aid dislike paying for it."""
     return -0.15 * view.personality.greed if view.believes_tax and view.money_need < 0.5 else 0.0
 
@@ -526,9 +542,9 @@ class PoorRelief(RuleType):
             gain = 0.0
         return {
             "own_relief": view.personal(gain),
-            "compassion": _compassion(view),
-            "funding": _funding(view, amount),
-            "tax_payer": _tax_payer(view),
+            "compassion": compassion(view),
+            "funding": funding(view, amount),
+            "tax_payer": tax_payer(view),
         }
 
     def daily(self, sim: Simulation, inst: Institution, law: Law) -> None:
@@ -540,7 +556,7 @@ class PoorRelief(RuleType):
         paid_to = 0
         total = 0
         for c in poor:
-            give = min(amount, inst.balance)
+            give = min(amount, inst.to_spend)
             if give <= 0:
                 break
             sim.ledger.transfer(inst.id, c.id, give, "poor_relief", ref=law.id)
@@ -592,9 +608,9 @@ class FoodAid(RuleType):
         cost = params["units"] * view.food_price // 2
         return {
             "own_meals": view.personal(gain),
-            "compassion": _compassion(view),
-            "funding": _funding(view, cost),
-            "tax_payer": _tax_payer(view),
+            "compassion": compassion(view),
+            "funding": funding(view, cost),
+            "tax_payer": tax_payer(view),
         }
 
     def daily(self, sim: Simulation, inst: Institution, law: Law) -> None:
@@ -609,7 +625,7 @@ class FoodAid(RuleType):
             sim.first_business(BusinessKind.FARM),
             sim.first_business(BusinessKind.GROCERY),
         ):
-            affordable = inst.balance // max(1, seller.price)
+            affordable = inst.to_spend // max(1, seller.price)
             qty = min(want, affordable, seller.inventory.get(FOOD, 0))
             if qty <= 0:
                 continue

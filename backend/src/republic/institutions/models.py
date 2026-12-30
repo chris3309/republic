@@ -134,6 +134,12 @@ class Institution(Organization):
     next_law_seq: int = 0
     ballots: list[Ballot] = []  # votes that are still open
     next_ballot: int = 0
+    set_aside: int = 0  # credits in the treasury kept for today's guards (crime/)
+
+    @property
+    def to_spend(self) -> int:
+        """What is left in the treasury for aid."""
+        return max(0, self.balance - self.set_aside)
 
     def law_of(self, rule_type: str) -> Law | None:
         for law in self.laws:

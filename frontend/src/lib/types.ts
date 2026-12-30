@@ -36,6 +36,8 @@ export interface NewTownDefaults {
   tick_minutes: number;
   model_share: number;
   minds_wait: boolean;
+  /** Whether people can steal. */
+  theft: boolean;
   /** The provider and model a new town would use, e.g. "mock" or "ollama:llama3.2:3b". */
   cognition_provider: string;
   /** Why that provider cannot be set up on the server, if it can't. */
@@ -664,6 +666,7 @@ export type MomentKind =
   | "business"
   | "council"
   | "promise"
+  | "crime"
   | "goal"
   | "lesson"
   | "hardship"
@@ -789,6 +792,92 @@ export interface LifeStory extends FinishedTickView {
   summary: StorySummary | null;
 }
 
+/** Someone people firmly believe did it. */
+export interface SuspectView {
+  person: PersonRef;
+  /** Adults, not counting the accused and the thief. */
+  believers: number;
+  /** What the engine knows and the believers may not. */
+  guilty: boolean;
+}
+
+/** A theft as the engine recorded it, and what became of it. */
+export interface TheftView {
+  id: string;
+  tick: number;
+  /** 0 is the first day. */
+  day: number;
+  way: "shop" | "home" | "person";
+  /** e.g. "3 portions of food". */
+  goods: string;
+  worth: number;
+  thief: PersonRef;
+  victim_id: string;
+  victim_name: string;
+  /** Otherwise it is a shop. */
+  victim_is_citizen: boolean;
+  seen_by: PersonRef[];
+  /** Who saw it on duty. */
+  guard: PersonRef | null;
+  /** Whether the victim knows. */
+  noticed: boolean;
+  /** Most believed first. */
+  suspects: SuspectView[];
+  /** "no_law": there was no law against theft when it happened. */
+  outcome: "unpunished" | "no_law" | "fined" | "forgiven";
+  /** Not always the thief. */
+  punished: PersonRef | null;
+  believers_then: number;
+  fine: number;
+  fine_paid: number;
+}
+
+export interface GuardView {
+  person: PersonRef;
+  since_tick: number;
+  paid: number;
+}
+
+/** One citizen and theft: what they did, what was done to them, what others think. */
+export interface CrimeRecord {
+  thefts: number;
+  times_robbed: number;
+  fines_paid: number;
+  /** People who believe they stole something lately. */
+  thought_a_thief_by: number;
+  /** Wears the Ring of Gyges. */
+  never_named: boolean;
+  guard: GuardView | null;
+  /** As thief, victim or accused, latest first. */
+  recent: TheftView[];
+}
+
+export interface CrimeStats {
+  thefts: number;
+  food_taken: number;
+  money_taken: number;
+  worth_taken: number;
+  detected: number;
+  noticed: number;
+  wrongly_blamed: number;
+  fined: number;
+  wrongly_fined: number;
+  fines_paid: number;
+  forgiven: number;
+  guard_wages: number;
+  archived: number;
+}
+
+export interface CrimeOverview {
+  stats: CrimeStats;
+  fines_in_force: boolean;
+  /** How many must be sure of the same person for a fine. */
+  believers_needed: number;
+  guards: GuardView[];
+  /** Latest first. */
+  recent: TheftView[];
+}
+
 export interface CitizenDetail extends FinishedTickView {
   identity: CitizenIdentity;
   biography: string;
@@ -830,6 +919,8 @@ export interface CitizenDetail extends FinishedTickView {
   venture: VentureView | null;
   housing: HousingView;
   civic: CivicView | null;
+  /** Null where nobody steals. */
+  crime: CrimeRecord | null;
   /** e.g. "Leader of the Town Council". */
   roles: string[];
   /** Model minds only: what they mean to do today. */
@@ -955,6 +1046,8 @@ export interface CivicOverview extends FinishedTickView {
   drives: DriveView[];
   stats: CivicStats;
   rule_types: Record<string, string>;
+  /** Null where nobody steals. */
+  crime: CrimeOverview | null;
 }
 
 export interface RelationshipGraph extends FinishedTickView {

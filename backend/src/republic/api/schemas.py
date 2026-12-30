@@ -26,6 +26,7 @@ from republic.agents.citizen import (
 from republic.analytics.minds import MindOverview
 from republic.api.timings import EndpointTimings, TickTimings
 from republic.cognition.performance import ModelPerformance
+from republic.crime.models import CrimeStats
 from republic.economy.business import PricingChoice
 from republic.events.models import Event
 from republic.housing.models import HousingPlan
@@ -86,6 +87,8 @@ class CreateSimulation(BaseModel):
     model_share: float = Field(default=0.0, ge=0.0, le=1.0)
     # Whether ticks wait for the model's answers.
     minds_wait: bool = False
+    # Whether people can steal (docs/SIMULATION_RULES.md §18).
+    theft: bool = False
 
 
 class NewTownDefaults(BaseModel):
@@ -99,6 +102,7 @@ class NewTownDefaults(BaseModel):
     tick_minutes: int
     model_share: float
     minds_wait: bool
+    theft: bool
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
     # "ollama:llama3.2:3b", and why it could not be set up, if it can't.
     cognition_provider: str
@@ -410,6 +414,68 @@ class LifeStory(FinishedTickView):
     summary: Summary | None  # a written biography, if someone asked for one
 
 
+class SuspectView(BaseModel):
+    """Someone people firmly believe did it."""
+
+    person: PersonRef
+    believers: int  # adults, not counting the accused and the thief
+    guilty: bool  # what the engine knows and the believers may not
+
+
+class TheftView(BaseModel):
+    """A theft as the engine recorded it, and what became of it."""
+
+    id: str
+    tick: int
+    day: int  # 0 is the first day
+    way: str  # "shop" | "home" | "person"
+    goods: str  # "3 portions of food"
+    worth: int
+    thief: PersonRef
+    victim_id: str
+    victim_name: str
+    victim_is_citizen: bool  # else a shop
+    seen_by: list[PersonRef]
+    guard: PersonRef | None  # who saw it on duty
+    noticed: bool  # whether the victim knows
+    suspects: list[SuspectView]  # most believed first
+    # "no_law": there was no law against theft when it happened.
+    outcome: Literal["unpunished", "no_law", "fined", "forgiven"]
+    punished: PersonRef | None  # not always the thief
+    believers_then: int  # when it was settled
+    fine: int
+    fine_paid: int
+
+
+class GuardView(BaseModel):
+    person: PersonRef
+    since_tick: int
+    paid: int
+
+
+class CrimeRecord(BaseModel):
+    """One citizen and theft: what they did, what was done to them, and what
+    others think of them."""
+
+    thefts: int
+    times_robbed: int
+    fines_paid: int
+    thought_a_thief_by: int  # people who believe they stole something lately
+    never_named: bool  # wears the Ring of Gyges
+    guard: GuardView | None
+    recent: list[TheftView]  # as thief, victim or accused, latest first
+
+
+class CrimeOverview(BaseModel):
+    """Theft and justice in the whole town."""
+
+    stats: CrimeStats
+    fines_in_force: bool
+    believers_needed: int  # how many must name the same person for a fine
+    guards: list[GuardView]
+    recent: list[TheftView]  # latest first
+
+
 class CitizenDetail(FinishedTickView):
     identity: CitizenIdentity
     biography: str
@@ -447,6 +513,7 @@ class CitizenDetail(FinishedTickView):
     venture: VentureView | None = None
     housing: HousingView
     civic: CivicView | None = None
+    crime: CrimeRecord | None = None  # None where nobody steals
     # e.g. "Leader of the Town Council", "Member of the Town Council".
     roles: list[str] = []
     # Model minds only: what they mean to do today, and what the model decided.
@@ -568,6 +635,7 @@ class CivicOverview(FinishedTickView):
     drives: list[DriveView]
     stats: CivicStats
     rule_types: dict[str, str]  # law type -> label
+    crime: CrimeOverview | None = None  # None where nobody steals
 
 
 class PerformanceReport(ModelPerformance):

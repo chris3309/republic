@@ -157,7 +157,7 @@
 - [x] Each citizen thinks by the rules or with a model; a share of founders or named ones, inherited by children, set per experiment arm or mid-run
 - [x] A queue for model decisions with priorities and deadlines, so ticks do not wait; a mode that does wait, for experiments
 - [x] The town slows down to the pace of its model, so that answers come in time; calls that are given up are ended and keep their place until then
-- [x] Seventeen kinds of decisions in a registry: crises, children, partners, homes, evictions, businesses, prices, promises, the council, laws and votes, goals, plans, the day and lessons
+- [x] Kinds of decisions in a registry: crises, children, partners, homes, evictions, businesses, prices, promises, the council, laws and votes, goals, plans, the day and lessons
 - [x] A morning plan by the model, as a factor in Tier 2 choices
 - [x] Lessons chosen and worded by the model, with the evidence still the engine's
 - [x] Every line of a model mind spoken by the model, within the daily limit
@@ -173,7 +173,18 @@
 - [x] The people who mattered most, with reasons, and a money trail that adds up to the last credit
 - [x] A biography on demand, written by the model from the timeline alone, with limits of its own; a template without a model
 - [x] Stories of branched towns go back to before the branch
-- [ ] Thefts in the timeline (once there are any)
+- [x] Thefts in the timeline and the money trail
+
+## Milestone 14: Theft and justice
+
+- [x] Stealing from shops, homes and people, contested and checked by the engine, through the ledger
+- [x] A choice from need, greed and character against the punishment people believe in; a question of its own for model minds
+- [x] Witnesses, victims who find out later, suspicion that can fall on the wrong person
+- [x] Accusations as beliefs that spread in conversation, with names that get mixed up, and trust that follows the belief
+- [x] Laws a council can pass: fines, town guards and leniency for the hungry
+- [x] The Ring of Gyges hides thieves; presets "State of Nature" (with theft) and "Ring of Gyges with theft"
+- [x] Crime figures in the metrics, the Government tab, the inspector and experiment reports
+- [ ] Violence, prison or exile; laws against theft enforced by more than one council
 
 ## Next
 

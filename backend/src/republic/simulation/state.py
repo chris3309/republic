@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from republic.agents.citizen import Citizen
 from republic.agreements.models import AgreementsState
 from republic.cognition.service import CognitionState
+from republic.crime.models import CrimeState
 from republic.economy.business import Business
 from republic.economy.ledger import LedgerTotals, Transaction
 from republic.events.models import Event
@@ -133,3 +134,4 @@ class WorldState(BaseModel):
     plan_stats: PlanStats = Field(default_factory=PlanStats)
     reflection_stats: ReflectionStats = Field(default_factory=ReflectionStats)
     minds: MindsState = Field(default_factory=MindsState)
+    crime: CrimeState = Field(default_factory=CrimeState)

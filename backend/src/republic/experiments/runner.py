@@ -54,6 +54,7 @@ class SubjectOutcome(BaseModel):
     wealth_rank: float | None = None
     promises_kept: int = 0
     promises_broken: int = 0
+    thefts: int = 0
 
 
 class RunResult(BaseModel):
@@ -306,6 +307,7 @@ def run_arm(
                 ),
                 promises_kept=kept.get(c.id, 0),
                 promises_broken=broken.get(c.id, 0),
+                thefts=c.thefts,
             )
         )
     result = RunResult(

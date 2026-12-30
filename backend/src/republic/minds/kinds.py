@@ -6,8 +6,19 @@ the modules below calls `register` there. A new mechanic adds its module here.
 
 from __future__ import annotations
 
-from republic.minds import aims, business, civic, crisis, family, home, lessons, morning, promises
+from republic.minds import (
+    aims,
+    business,
+    civic,
+    crime,
+    crisis,
+    family,
+    home,
+    lessons,
+    morning,
+    promises,
+)
 from republic.minds.registry import REGISTRY, DecisionKind
 
-MODULES = (crisis, family, home, business, promises, civic, aims, morning, lessons)
+MODULES = (crisis, family, home, business, promises, civic, aims, morning, lessons, crime)
 KINDS: dict[str, DecisionKind] = REGISTRY

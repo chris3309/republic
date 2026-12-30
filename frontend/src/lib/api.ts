@@ -60,6 +60,8 @@ export interface NewTown {
   model_share: number;
   /** Whether every tick waits for all of the model's answers. */
   minds_wait: boolean;
+  /** Whether people can steal. */
+  theft: boolean;
   government?: Government;
   /** Whether it runs as soon as it exists (otherwise it waits, paused). */
   start?: boolean;

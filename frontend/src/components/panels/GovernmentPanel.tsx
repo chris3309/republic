@@ -2,6 +2,7 @@
 
 import { memo } from "react";
 import { LineChart } from "@/components/charts/LineChart";
+import { TownCrimeCard } from "@/components/panels/CrimeCards";
 import { AsOf, Loading } from "@/components/ui/as-of";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -206,8 +207,15 @@ export function GovernmentPanel({
   const view = useCivics(simId, lastCivicEvent);
   const overview = view.data;
   if (!overview) return <Loading view={view} what="the government" />;
+  const crime = <TownCrimeCard crime={overview.crime} history={history} onSelect={onSelectCitizen} />;
   if (!overview.enabled) {
-    return <div className="p-4 text-xs text-stone-500">Institutions are switched off in this world.</div>;
+    return (
+      <div className="space-y-2 p-2">
+        {overview.crime && <AsOf view={view} summary={summary} />}
+        <p className="p-2 text-xs text-stone-500">Institutions are switched off in this world.</p>
+        {crime}
+      </div>
+    );
   }
   return (
     <div className="space-y-2 p-2">
@@ -249,6 +257,7 @@ export function GovernmentPanel({
       {overview.institutions.map((inst) => (
         <Institution key={inst.id} inst={inst} onSelect={onSelectCitizen} />
       ))}
+      {crime}
       <Card>
         <CardHeader>
           <CardTitle>Support and treasury</CardTitle>

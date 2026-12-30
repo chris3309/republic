@@ -94,6 +94,7 @@ def outcomes(sim: Simulation, people: list[Citizen]) -> dict[str, float]:
         "children": float(len(children)),
         "friends_each": mean(friends, len(adults)),
         "council_seats": float(sum(1 for c in adults if c.id in seats)),
+        "thefts": float(sum(c.thefts for c in people)),
         "model_calls": float(sum(c.model_calls for c in people)),
         "model_fallbacks": float(sum(c.model_fallbacks for c in people)),
     }

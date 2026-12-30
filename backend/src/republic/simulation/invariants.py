@@ -76,6 +76,7 @@ def check_invariants(sim: Simulation) -> list[str]:
     problems.extend(_goal_problems(sim))
     problems.extend(_plan_problems(sim))
     problems.extend(_reflection_problems(sim))
+    problems.extend(_crime_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
@@ -280,6 +281,47 @@ def _reflection_problems(sim: Simulation) -> list[str]:
     stats = sim.state.reflection_stats
     if stats.formed != held + stats.faded:
         problems.append("insights do not add up")
+    return problems
+
+
+def _crime_problems(sim: Simulation) -> list[str]:
+    """Every theft on record moved something, every fine was paid through the
+    ledger and by someone, and guards are people who can keep watch."""
+    from republic.crime.models import Way
+
+    problems: list[str] = []
+    state = sim.state.crime
+    stats = state.stats
+    if stats.thefts != len(state.thefts) + stats.archived or stats.thefts != state.next_theft:
+        problems.append("thefts do not add up")
+    if stats.thefts != sum(c.thefts for c in sim.state.citizens):
+        problems.append("thefts do not add up to what citizens stole")
+    if stats.fines_paid != sum(c.fines_paid for c in sim.state.citizens):
+        problems.append("fines do not add up to what citizens paid")
+    for t in state.thefts:
+        shop = t.way == Way.SHOP
+        if t.thief_id not in sim.citizens or t.thief_id == t.victim_id:
+            problems.append(f"{t.id} has no real thief")
+        if t.victim_id not in (sim.businesses if shop else sim.citizens):
+            problems.append(f"{t.id} has no real victim")
+        if t.amount <= 0 or t.thief_id not in t.around:
+            problems.append(f"{t.id} could not have happened like that")
+        if t.punished_id is not None:
+            if t.punished_tick is None or t.punished_tick < t.tick:
+                problems.append(f"{t.id} was punished before it happened")
+            if t.forgiven and (t.fine or t.fine_paid):
+                problems.append(f"{t.id} was forgiven and fined")
+        if not 0 <= t.fine_paid <= t.fine or (t.fine_paid > 0) != (
+            t.fine_transaction_seq is not None
+        ):
+            problems.append(f"{t.id} has a fine that was not paid through the ledger")
+    guards = [g.citizen_id for g in state.guards]
+    if len(guards) != len(dict.fromkeys(guards)):
+        problems.append("a guard holds two posts")
+    for cid in guards:
+        c = sim.citizens.get(cid)
+        if c is None or not c.alive or not c.is_adult:
+            problems.append(f"guard {cid} cannot keep watch")
     return problems
 
 

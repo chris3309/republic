@@ -43,6 +43,9 @@ from republic.cognition.factory import ProviderConfigError, UnavailableProvider,
 from republic.cognition.provider import CognitionProvider, CognitionRequest
 from republic.cognition.service import CognitionService
 from republic.cognition.triggers import build_request, check_trigger, describe, sanitize
+from republic.crime import justice, stealing, witnesses
+from republic.crime.record import describe_belief as describe_crime
+from republic.crime.record import guard_post
 from republic.demographics.care import estate_heirs, feed_children, pass_on_estate
 from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
@@ -60,6 +63,7 @@ from republic.institutions import civics
 from republic.institutions.models import CivicStats, Institution
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, daily_forgetting, remember
+from republic.minds import crime as crime_minds
 from republic.minds import crisis, morning
 from republic.minds import desk as minds
 from republic.minds.assignment import assign_founders, in_use, uses_model
@@ -164,6 +168,13 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.PROPOSAL_REJECTED: EventCategory.POLITICS,
     EventType.TAX_COLLECTED: EventCategory.POLITICS,
     EventType.AID_PAID: EventCategory.POLITICS,
+    EventType.THEFT: EventCategory.CRIME,
+    EventType.THEFT_SEEN: EventCategory.CRIME,
+    EventType.THEFT_DISCOVERED: EventCategory.CRIME,
+    EventType.THEFT_PUNISHED: EventCategory.CRIME,
+    EventType.THEFT_FORGIVEN: EventCategory.CRIME,
+    EventType.GUARD_HIRED: EventCategory.CRIME,
+    EventType.GUARD_LEFT: EventCategory.CRIME,
 }
 
 EventValue = int | float | str | bool | None
@@ -500,7 +511,7 @@ class Simulation:
         civic = civics.describe_belief(key, value)
         if civic is not None:
             return civic
-        return f"about {key}"
+        return describe_crime(self, key, value) or f"about {key}"
 
     @property
     def open_businesses(self) -> list[Business]:
@@ -757,7 +768,7 @@ class Simulation:
         for c in self.alive:
             if tick > 0:
                 c.income_yesterday = c.income_today
-                if c.employer_id is None:
+                if c.employer_id is None and guard_post(self, c) is None:
                     c.days_unemployed += 1
                 else:
                     c.days_employed += 1
@@ -770,6 +781,8 @@ class Simulation:
         daily_demographics(self)
         daily_housing(self)
         civics.daily(self)
+        if self.cfg.crime.enabled:
+            justice.daily(self)
         enterprise.daily_ventures(self)
         agreements.daily(self)
         self._update_reputation()
@@ -837,6 +850,7 @@ class Simulation:
             market.separate(self, c, biz, EventType.LAID_OFF, "deceased")
         c.venture = None
         civics.on_death(self, c)
+        justice.dismiss(self, c, "died")
         self.emit(
             EventType.DIED,
             f"{c.name} died of {cause}.",
@@ -976,6 +990,10 @@ class Simulation:
             goals.take_stock(self, c)
             view = plans.look_ahead(self, c, decision_observation(self, c))
             scored = score_candidates(view)
+            if self.cfg.crime.enabled and uses_model(self, c):
+                scored = crime_minds.set_aside(self, c, view, scored)
+                if c.intention is not None:
+                    continue  # settled on the spot, and they are off
             # Only adults escalate to Tier 3.
             trigger = check_trigger(view)
             if trigger is not None and scored and uses_model(self, c):
@@ -1064,6 +1082,7 @@ class Simulation:
             IntentionKind.FOUND_INSTITUTION: ActionKind.FOUND,
             IntentionKind.JOIN_INSTITUTION: ActionKind.JOIN,
             IntentionKind.ATTEND_MEETING: ActionKind.ATTEND,
+            IntentionKind.PATROL: ActionKind.PATROL,
         }
         minute = self.clock.minute_of_day
         if it.kind in (IntentionKind.WORK, IntentionKind.BUY_FOOD) and it.business_id:
@@ -1080,6 +1099,16 @@ class Simulation:
                 business_id=it.business_id,
                 quantity=it.quantity,
                 institution_id=it.institution_id,
+                origin=origin,
+            )
+        if it.kind == IntentionKind.STEAL:
+            return Action(
+                citizen_id=c.id,
+                kind=ActionKind.STEAL,
+                location_id=it.location_id,
+                target_citizen_id=it.target_citizen_id,
+                business_id=it.business_id,
+                resource=it.resource,
                 origin=origin,
             )
         if it.kind == IntentionKind.VISIT and it.target_citizen_id:
@@ -1151,6 +1180,7 @@ class Simulation:
             ActionKind.BUY,
             ActionKind.QUIT,
             ActionKind.FOUND_BUSINESS,
+            ActionKind.STEAL,
         ):
             return "too young"
         if k == ActionKind.MOVE:
@@ -1219,6 +1249,10 @@ class Simulation:
             return None
         if k in civics.ACTIONS:
             return civics.validate(self, c, a)
+        if k == ActionKind.STEAL:
+            return stealing.validate(self, c, a)
+        if k == ActionKind.PATROL:
+            return justice.validate_patrol(self, c)
         return "unknown action"
 
     def _reject(self, c: Citizen, a: Action, reason: str) -> None:
@@ -1309,6 +1343,14 @@ class Simulation:
             c.intention = None
             if c.activity != Activity.SHOPPING:
                 c.activity = Activity.IDLE
+        for a in by_kind.get(ActionKind.PATROL, []):
+            justice.patrol(self, self.citizens[a.citizen_id])
+        for a in by_kind.get(ActionKind.STEAL, []):
+            c = self.citizens[a.citizen_id]
+            theft = stealing.steal(self, c, a)
+            c.intention = None
+            c.activity = Activity.IDLE
+            self._history(c, "steal", "ok" if theft else "too late")
         applicants: dict[str, list[Citizen]] = {}
         for a in by_kind.get(ActionKind.APPLY, []):
             applicants.setdefault(a.business_id or "", []).append(self.citizens[a.citizen_id])
@@ -1333,6 +1375,8 @@ class Simulation:
         # Promises and deals: handovers, attendance and deadlines.
         agreements.tick(self)
         civics.after_actions(self)
+        if self.cfg.crime.enabled:
+            witnesses.discover(self)
 
     def _simple(self, c: Citizen, kind: ActionKind) -> None:
         if kind == ActionKind.SLEEP:

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Citizen, Personality
 from republic.agents.insight_choices import clearest
 from republic.agents.knowledge import expected_daily_food_cost
+from republic.crime.record import guard_post
 from republic.demographics.care import dependants
 from republic.housing.registry import housing_on, sleeps_rough
 
@@ -88,7 +89,7 @@ def food_days(sim: Simulation, c: Citizen) -> float:
 def occupation(sim: Simulation, c: Citizen) -> str:
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
     if employer is None:
-        return "out of work"
+        return "a town guard" if guard_post(sim, c) is not None else "out of work"
     return ("the owner of " if employer.owner_id == c.id else "working at ") + employer.name
 
 

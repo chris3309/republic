@@ -71,6 +71,8 @@ recorded:
 | Forage (wilds) | hunger (+`1.6 h²` with no food), money need, temperament, effort `−0.75`, food already held, believed scarcity; at night only when desperate |
 | Keep an appointment | only near and during an agreement's window (SIMULATION_RULES.md §12). Debtors who meant it: promise `0.7 + 0.8 × honesty + 0.2 × loyalty`, reputation `0.25 × status desire` (0 if reputation-immune), window open `0.3`, company `0.3 × affinity` (meetings), missing goods `−0.9`. Beneficiaries collecting a delivery: expected `0.3 + 0.6 × trust`, value `0.4 × min(1, worth / 2 portions)`, window open `0.3`. Insincere debtors get no candidate. At the place they talk to the other party if present, otherwise wait |
 | Found a business (site) | only with today's plan (below): plan `1.3`, ambition `0.3`, hunger `−0.9 h²`, fatigue `−0.6 (1−e)²`, own shift `−1.0` |
+| Steal (from a shop, a home, a person) | only where people can (SIMULATION_RULES.md §18); see below |
+| Patrol | town guards on duty: duty `0.6 + 1.0 × conscientiousness`, money need `0.6`, fatigue `−0.9 (1−e)²`, hunger `−0.9 h²` |
 | Rest (home), wander (park) | tiredness, introversion, children `0.12 × min(children, 3) × (0.5 + empathy)` by day for parents; curiosity, openness |
 
 **Minors** (under the adult age) get no work, quit, job-search or shopping
@@ -82,6 +84,28 @@ A sincere debtor short of promised food also gets `promised_food`
 `0.5 × (0.5 + honesty)` on foraging and `0.4 × (0.5 + honesty)` on buying
 food, and one short of promised credits gets `debt` `0.3 × (0.5 + honesty)`
 on working.
+
+**Stealing** (`agents/crime_choices.py`) is weighed for the shops they believe to
+be open and stocked, the two people within reach and the two homes of
+acquaintances they like least (not where they believe somebody is in). Gain is `1 − exp(−worth / 4 meals)`; nobody can see
+how much money someone carries, so they reckon with the usual.
+
+| Factor | Weight |
+|---|---|
+| hunger | `1.8 h²` for food when they have none, else `0.2 h²` |
+| money need, greed | `0.7 × money need × gain`, `0.8 × greed × gain` |
+| honesty | `−1.5 × honesty` |
+| empathy | `−0.7 × empathy × harm` (harm: 1 for a person, 0.6 for an owned shop, 0.35 for a founding shop) |
+| affinity | `−0.6 × affinity` with the victim or the shop's owner |
+| watched | `−0.8 × w × (1.2 − 0.6 × risk tolerance)`; `w` is the chance that someone around looks up (0.6 for a shop and 0.3 for a home they are not at yet) |
+| guard | `−0.6` when they see one |
+| punishment | `−1.6 × caught × (1 − exp(−fine / 7 meals)) × (1.4 − 0.8 × risk tolerance)` |
+| effort | `−0.2`, and `crime.baseline` (0) |
+
+The punishment is the one they **believe** in: the fine they heard the law sets (0
+if they know of none, also when there is one), and a chance of being caught of
+0.15, plus 0.12 for each fine they heard of and 0.15 if they know of guards, at
+most 0.8. If they believe the hungry are let off and are that hungry, it is 0.
 
 **Goals** a citizen holds (SIMULATION_RULES.md §13) add one factor each,
 named `goal_<kind>`, to the options that serve them
@@ -569,6 +593,7 @@ by registering one.
 | `mean_promise`, `keep_promise` | Mean a promise when giving it; hand over what is due | 3, 30; 4, 40 |
 | `council_view` | Join, support or oppose the council; stay or leave | 1, 30 |
 | `propose_law`, `vote` | What to table at today's meeting; yes, no or abstain | 1, 20; 4, 40 |
+| `steal` | Take one of a few things within reach, or leave it. Only where people can steal, when need and greed are strong, at most every six hours | 2, 40 |
 | `goal`, `approach` | Which goal to take on, at most one a day; how to go about it | 1, 30; 3, 40 |
 | `morning` | Up to four things to do today, each with an hour | 1, 60 |
 | `lessons` | Up to two lessons from recent experiences | 2, 40 |

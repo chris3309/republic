@@ -18,6 +18,7 @@ class EventCategory(StrEnum):
     LIFE = "life"
     HOUSING = "housing"
     POLITICS = "politics"
+    CRIME = "crime"
 
 
 class EventType(StrEnum):
@@ -109,6 +110,14 @@ class EventType(StrEnum):
     PLAN_MADE = "plan_made"
     PLAN_ENDED = "plan_ended"
     REFLECTED = "reflected"
+    # Theft and justice (crime/).
+    THEFT = "theft"
+    THEFT_SEEN = "theft_seen"
+    THEFT_DISCOVERED = "theft_discovered"
+    THEFT_PUNISHED = "theft_punished"
+    THEFT_FORGIVEN = "theft_forgiven"
+    GUARD_HIRED = "guard_hired"
+    GUARD_LEFT = "guard_left"
     # A change made by an experiment mid-run (experiments/interventions.py).
     INTERVENTION = "intervention"
 

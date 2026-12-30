@@ -16,6 +16,7 @@ const CATEGORY_COLOURS: Record<string, string> = {
   housing: "text-orange-200",
   cognition: "text-violet-200",
   politics: "text-orange-200",
+  crime: "text-rose-300",
   system: "text-stone-400",
   movement: "text-stone-400",
 };
@@ -64,6 +65,13 @@ const TYPES = [
   "proposal_rejected",
   "tax_collected",
   "aid_paid",
+  "theft",
+  "theft_seen",
+  "theft_discovered",
+  "theft_punished",
+  "theft_forgiven",
+  "guard_hired",
+  "guard_left",
   "day_started",
 ];
 

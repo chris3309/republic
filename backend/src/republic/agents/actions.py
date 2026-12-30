@@ -23,6 +23,8 @@ class ActionKind(StrEnum):
     READ_BOARD = "read_board"
     IDLE = "idle"
     FOUND_BUSINESS = "found_business"  # found a business at the site the citizen stands on
+    STEAL = "steal"  # take food or money from a shop, a home or a person
+    PATROL = "patrol"  # keep watch as a town guard
     # Civic actions (institutions/civics.py).
     FOUND = "found"  # start a founding drive
     JOIN = "join"  # sign a drive or join an institution
@@ -37,6 +39,7 @@ class Action(BaseModel):
     business_id: str | None = None
     quantity: int = 0
     institution_id: str | None = None
+    resource: str | None = None  # STEAL: food or money
     # Free-form origin label ("routine", "utility", "cognition", "test").
     origin: str = "routine"
 
@@ -49,6 +52,7 @@ class Scored(BaseModel):
     quantity: int = 0
     term_id: str | None = None  # APPOINTMENT: the agreement term it serves
     institution_id: str | None = None
+    resource: str | None = None  # STEAL: food or money
     utility: float = 0.0
     factors: dict[str, float] = {}
     duration_ticks: int = 4

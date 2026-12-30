@@ -22,11 +22,15 @@ const OUTCOMES: [key: string, label: string, format: (n: number) => string][] = 
   ["children", "Children", whole],
   ["friends_each", "Friends each", (n) => n.toFixed(1)],
   ["council_seats", "Council seats", whole],
+  ["thefts", "Thefts committed", whole],
   ["model_calls", "Model calls", whole],
   ["model_fallbacks", "Left to the rules, lines included", whole],
 ];
 
 function Groups({ groups }: { groups: MindGroup[] }) {
+  // In most towns nobody can steal, and a row of zeros would say nothing.
+  const anyThefts = groups.some((g) => (g.outcomes.thefts ?? 0) > 0);
+  const rows = OUTCOMES.filter(([key]) => key !== "thefts" || anyThefts);
   return (
     <table className="w-full text-[11px] tabular-nums">
       <thead>
@@ -42,7 +46,7 @@ function Groups({ groups }: { groups: MindGroup[] }) {
         </tr>
       </thead>
       <tbody>
-        {OUTCOMES.map(([key, label, format]) => (
+        {rows.map(([key, label, format]) => (
           <tr key={key}>
             <td className="text-stone-300">{label}</td>
             {groups.map((g) => (

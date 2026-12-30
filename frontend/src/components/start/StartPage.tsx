@@ -152,6 +152,7 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
   const [government, setGovernment] = useState<Government>("free");
   const [percent, setPercent] = useState(Math.round(defaults.model_share * 100));
   const [waits, setWaits] = useState(defaults.minds_wait);
+  const [theft, setTheft] = useState(defaults.theft);
   const [speed, setSpeed] = useState(defaults.speed);
   const [startRunning, setStartRunning] = useState(true);
   const running = towns.filter((t) => t.running);
@@ -178,6 +179,7 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
         government,
         model_share: percent / 100,
         minds_wait: percent > 0 && waits,
+        theft,
         start: startRunning,
       });
       // The new town exists whether or not the others could be paused.
@@ -266,6 +268,25 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
             </label>
           ))}
         </fieldset>
+      </Section>
+
+      <Section title="Theft">
+        <div>
+          <label className="flex items-start gap-2 text-xs font-medium text-stone-200">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-amber-200"
+              checked={theft}
+              onChange={(e) => setTheft(e.target.checked)}
+            />
+            People can steal
+          </label>
+          <p className="mt-1 pl-5 text-[11px] leading-relaxed text-stone-400">
+            {theft
+              ? "Citizens may take food or money when need or greed outweighs honesty and the fear of being caught. Witnesses talk, and sometimes the wrong person gets the blame. A council can pass fines, hire guards and spare the hungry."
+              : "Nobody steals, however hungry or greedy they are."}
+          </p>
+        </div>
       </Section>
 
       <Section title="Minds">

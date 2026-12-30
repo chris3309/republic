@@ -16,6 +16,7 @@ MomentKind = Literal[
     "business",
     "council",
     "promise",
+    "crime",
     "goal",
     "lesson",
     "hardship",

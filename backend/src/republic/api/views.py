@@ -7,6 +7,8 @@ from republic.agents.insight_choices import confidence
 from republic.agreements.keeping import describe_term, is_immune
 from republic.agreements.models import Agreement
 from republic.analytics.minds import mind_overview
+from republic.api.crime_views import crime_overview, crime_record
+from republic.api.refs import person_ref
 from republic.api.schemas import (
     AgreementList,
     AgreementView,
@@ -36,6 +38,7 @@ from republic.api.schemas import (
     VoteView,
     WorldView,
 )
+from republic.crime.record import guard_post
 from republic.economy.ledger import FOOD
 from republic.housing.models import Property
 from republic.housing.registry import (
@@ -241,11 +244,6 @@ def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
     )
 
 
-def person_ref(sim: Simulation, citizen_id: str) -> PersonRef:
-    other = sim.citizens[citizen_id]
-    return PersonRef(id=other.id, name=other.name, age=other.age, alive=other.alive)
-
-
 def family_view(sim: Simulation, c: Citizen) -> FamilyView:
     due: int | None = None
     for preg in sim.state.pregnancies:
@@ -326,6 +324,8 @@ def occupation(sim: Simulation, c: Citizen) -> str:
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
     if employer:
         return f"Owner, {employer.name}" if employer.owner_id == c.id else employer.name
+    if guard_post(sim, c) is not None:
+        return "Town guard"
     return "Unemployed" if c.is_adult else STAGE_LABELS[c.life_stage.value]
 
 
@@ -394,6 +394,7 @@ def citizen_detail(sim: Simulation, c: Citizen) -> CitizenDetail:
         else None,
         housing=housing_view(sim, c),
         civic=c.civic,
+        crime=crime_record(sim, c),
         roles=civic_roles(sim, c),
         day_plan=c.day_plan,
         mind_log=list(reversed(c.mind_log)),
@@ -502,7 +503,10 @@ def civic_overview(sim: Simulation) -> CivicOverview:
             for d in sim.state.drives
         ],
         stats=sim.civic_stats,
-        rule_types={name: REGISTRY[name].label for name in cfg.rule_types if name in REGISTRY},
+        crime=crime_overview(sim),
+        rule_types={
+            name: REGISTRY[name].label for name in civics.rule_types(sim) if name in REGISTRY
+        },
     )
 
 
