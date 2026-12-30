@@ -34,12 +34,14 @@ from republic.crime.record import (
     goods,
     guard_post,
     on_duty,
+    talked_about,
 )
 from republic.economy.business import BusinessKind
 from republic.events.models import EventType
 from republic.institutions.models import Institution, Law
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import believe, remember
+from republic.rumours import tracking
 from republic.simulation.state import Notice
 from republic.world.grid import LocationKind
 
@@ -161,6 +163,8 @@ def _punish(
             importance=0.65,
         )
         return
+    if theft.invented:
+        tracking.fined(sim, THEFT_KEY + theft.id, accused)
     theft.fine = law.params["amount"]
     # A victim who died, or a shop that closed, cannot be paid: the treasury gets it.
     payee = inst.id
@@ -183,7 +187,9 @@ def _punish(
         stats.wrongly_fined += 1
     innocent = accused != theft.thief_id
     rest = "" if paid == theft.fine else f" They could only pay {paid}."
-    if innocent:  # the event log knows better than the council
+    if theft.invented:  # the event log knows better than the council
+        rest += " But there had been no theft."
+    elif innocent:
         rest += f" But it was {sim.name_of(theft.thief_id)}."
     event = sim.emit(
         EventType.THEFT_PUNISHED,
@@ -222,7 +228,7 @@ def post_notices(sim: Simulation) -> None:
     since = sim.clock.tick - NOTICE_DAYS * sim.clock.ticks_per_day
     sim.state.notices = [n for n in sim.state.notices if n.kind != NOTICE] + [
         Notice(business_id=t.id, kind=NOTICE, value=t.fine, posted_tick=t.punished_tick)
-        for t in sim.state.crime.thefts
+        for t in talked_about(sim)
         if t.punished_tick is not None and not t.forgiven and t.punished_tick >= since
     ]
 
@@ -372,7 +378,7 @@ def daily(sim: Simulation) -> None:
     cfg = sim.cfg.crime
     state = sim.state.crime
     day = sim.clock.ticks_per_day
-    for theft in list(state.thefts):
+    for theft in talked_about(sim):
         if theft.punished_id is None and sim.clock.tick - theft.tick <= cfg.trial_days * day:
             consider(sim, theft)
     if law_in_force(sim, GUARD_LAW) is None:
@@ -380,11 +386,13 @@ def daily(sim: Simulation) -> None:
             dismiss(sim, sim.citizens[guard.citizen_id], "the council no longer pays for guards")
         for inst in sim.state.institutions:
             inst.set_aside = 0
-    kept = [t for t in state.thefts if sim.clock.tick - t.tick <= cfg.history_days * day]
-    if len(kept) < len(state.thefts):
+    since = sim.clock.tick - cfg.history_days * day
+    kept = [t for t in state.thefts if t.tick >= since]
+    invented = [t for t in state.invented if t.tick >= since]
+    if len(kept) < len(state.thefts) or len(invented) < len(state.invented):
         state.stats.archived += len(state.thefts) - len(kept)
-        state.thefts = kept
-        ids = {t.id for t in kept}  # only looked up in, never iterated
+        state.thefts, state.invented = kept, invented
+        ids = {t.id for t in talked_about(sim)}  # only looked up in, never iterated
         for c in sim.alive:
             for theft_id in accusations(c):
                 if theft_id not in ids:

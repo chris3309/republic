@@ -629,6 +629,24 @@ class CrimeConfig(BaseModel):
         return self
 
 
+class IllnessConfig(BaseModel):
+    """An illness that spreads by contact (illness/). Documented in
+    SIMULATION_RULES.md §20. It never breaks out by itself: an experiment's
+    `illness` intervention brings it to town."""
+
+    # Chance to catch it in a quarter of an hour within talking distance of
+    # one person who has it.
+    chance: float = Field(default=0.002, ge=0.0, le=1.0)
+    days: float = Field(default=4.0, gt=0.0)  # on average
+    immune_days: float = Field(default=60.0, ge=0.0)  # after getting over it
+    # Health lost per 15 minutes in an average case; less while resting or asleep.
+    health_loss: float = Field(default=0.18, ge=0.0)
+    rest_factor: float = Field(default=0.5, ge=0.0, le=1.0)
+    energy_loss: float = Field(default=0.3, ge=0.0)  # on top, per 15 minutes awake
+    # Cases differ: between this much milder and this much harder than average.
+    spread_of_severity: float = Field(default=0.5, ge=0.0, lt=1.0)
+
+
 class StoryConfig(BaseModel):
     """Biographies written on demand for the life story page (story/summary.py).
 
@@ -669,6 +687,7 @@ class SimulationConfig(BaseModel):
     reflection: ReflectionConfig = ReflectionConfig()
     minds: MindsConfig = MindsConfig()
     crime: CrimeConfig = CrimeConfig()
+    illness: IllnessConfig = IllnessConfig()
     story: StoryConfig = StoryConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0

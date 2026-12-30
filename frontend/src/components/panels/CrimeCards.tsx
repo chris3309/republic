@@ -35,7 +35,7 @@ function Outcome({ t, onSelect }: { t: TheftView; onSelect: Select }) {
     const known = t.suspects.length > 0 && t.outcome === "no_law";
     return known ? <div>Not fined: there was no law against theft then</div> : null;
   }
-  const guilty = t.punished.id === t.thief.id;
+  const guilty = t.punished.id === t.thief?.id;
   return (
     <div className={t.outcome === "forgiven" ? "text-sky-200" : "text-amber-200"}>
       {t.outcome === "forgiven" ? (
@@ -61,7 +61,7 @@ function Theft({ t, onSelect }: { t: TheftView; onSelect: Select }) {
       <div className="flex items-start gap-1.5">
         <Badge className="shrink-0 whitespace-nowrap">day {t.day + 1}</Badge>
         <span>
-          <Name p={t.thief} onSelect={onSelect} /> took {t.goods} from{" "}
+          {t.thief ? <Name p={t.thief} onSelect={onSelect} /> : "A rumour: someone"} took {t.goods} from{" "}
           {t.victim_is_citizen ? (
             <button type="button" className="text-stone-200 hover:underline" onClick={() => onSelect(t.victim_id)}>
               {t.victim_name}
@@ -72,18 +72,20 @@ function Theft({ t, onSelect }: { t: TheftView; onSelect: Select }) {
           {t.way === "home" && "'s home"}
         </span>
       </div>
-      <div>
-        {t.guard ? (
-          <>
-            Seen by <Name p={t.guard} onSelect={onSelect} />, on guard
-          </>
-        ) : t.seen_by.length > 0 ? (
-          `Seen by ${people(t.seen_by.length)}`
-        ) : (
-          "Nobody saw it"
-        )}
-        {!t.noticed && " · not noticed yet"}
-      </div>
+      {t.thief && (
+        <div>
+          {t.guard ? (
+            <>
+              Seen by <Name p={t.guard} onSelect={onSelect} />, on guard
+            </>
+          ) : t.seen_by.length > 0 ? (
+            `Seen by ${people(t.seen_by.length)}`
+          ) : (
+            "Nobody saw it"
+          )}
+          {!t.noticed && " · not noticed yet"}
+        </div>
+      )}
       {t.suspects.length > 0 && (
         <div>
           People are sure it was{" "}

@@ -241,10 +241,10 @@ have it ticked already. Rules: [SIMULATION_RULES.md §18](docs/SIMULATION_RULES.
 
 `republic experiment` runs one town several ways (a baseline and variants)
 on several seeds, in parallel, and writes a comparison report with CSV and
-JSON data. There are presets for ten experiments: Garden of Eden, Tower of
+JSON data. There are fifteen presets, among them Garden of Eden, Tower of
 Babel, Ring of Gyges, Veil of Ignorance, State of Nature, Automation,
-Philosopher King, Great Reset, Free Will and Minds. Batch runs always use the free
-mock provider.
+Philosopher King, Great Reset, Free Will, Minds, Rumours, Epidemic, Strangers and
+Drought. Batch runs always use the free mock provider.
 
 ```bash
 cd backend
@@ -366,7 +366,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 493 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 538 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

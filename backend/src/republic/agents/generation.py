@@ -52,6 +52,58 @@ def _describe(p: Personality) -> list[str]:
     return [w[1] for w in words[:3]]
 
 
+def unused_name(citizens: list[Citizen], last: str, rng: random.Random) -> tuple[str, str]:
+    """A first name to go with `last` that nobody has, or has had, in town."""
+    taken = {(c.first_name, c.last_name) for c in citizens}  # membership only
+    for _ in range(200):
+        first = rng.choice(FIRST_NAMES)
+        if (first, last) not in taken:
+            return first, last
+    first = rng.choice(FIRST_NAMES)
+    n = 2
+    while (first, f"{last} {n}") in taken:
+        n += 1
+    return first, f"{last} {n}"
+
+
+def random_adult(
+    rng: random.Random, first: str, last: str, home: Location, history: str, age: int | None = None
+) -> Citizen:
+    """Someone with a character, looks and skills of their own. `history` is a
+    few words on where they live or come from, for their biography."""
+    personality = Personality(**{t: _trait(rng) for t in TRAITS})
+    age = rng.randint(18, 74) if age is None else age
+    cid = seeded_uuid(rng)
+    words = _describe(personality)
+    citizen = Citizen(
+        id=cid,
+        first_name=first,
+        last_name=last,
+        age=age,
+        biography=f"{first} {last} is {age}, {history}, and is "
+        f"{words[0]}, {words[1]} and {words[2]}.",
+        home_id=home.id,
+        appearance=Appearance(
+            skin=rng.choice(SKIN),
+            hair=rng.choice(HAIR),
+            shirt=rng.choice(SHIRT),
+            pants=rng.choice(PANTS),
+        ),
+        personality=personality,
+        position=home.entrance,
+        location_id=home.id,
+        skills={
+            "farming": round(rng.uniform(0.2, 0.8), 3),
+            "crafting": round(rng.uniform(0.2, 0.8), 3),
+            "retail": round(rng.uniform(0.2, 0.8), 3),
+        },
+    )
+    citizen.needs.hunger = round(rng.uniform(10, 40), 2)
+    citizen.needs.energy = round(rng.uniform(70, 95), 2)
+    citizen.needs.social = round(rng.uniform(10, 40), 2)
+    return citizen
+
+
 def generate_citizens(
     population: int, houses: list[Location], house_capacity: int, rng: random.Random
 ) -> list[Citizen]:
@@ -84,41 +136,9 @@ def generate_citizens(
                 last = rng.choice(LAST_NAMES)
             used.add((first, last))
             full_names.append((first, last))
-            personality = Personality(**{t: _trait(rng) for t in TRAITS})
-            age = rng.randint(18, 74)
-            cid = seeded_uuid(rng)
-            words = _describe(personality)
-            bio = (
-                f"{first} {last} is {age}, lives at {house.name}, and is "
-                f"{words[0]}, {words[1]} and {words[2]}."
-            )
-            citizen = Citizen(
-                id=cid,
-                first_name=first,
-                last_name=last,
-                age=age,
-                biography=bio,
-                home_id=house.id,
-                appearance=Appearance(
-                    skin=rng.choice(SKIN),
-                    hair=rng.choice(HAIR),
-                    shirt=rng.choice(SHIRT),
-                    pants=rng.choice(PANTS),
-                ),
-                personality=personality,
-                position=house.entrance,
-                location_id=house.id,
-                skills={
-                    "farming": round(rng.uniform(0.2, 0.8), 3),
-                    "crafting": round(rng.uniform(0.2, 0.8), 3),
-                    "retail": round(rng.uniform(0.2, 0.8), 3),
-                },
-            )
-            citizen.needs.hunger = round(rng.uniform(10, 40), 2)
-            citizen.needs.energy = round(rng.uniform(70, 95), 2)
-            citizen.needs.social = round(rng.uniform(10, 40), 2)
+            citizen = random_adult(rng, first, last, house, f"lives at {house.name}")
             citizens.append(citizen)
-            member_ids.append(cid)
+            member_ids.append(citizen.id)
         house.capacity = max(house.capacity, size)
         # Housemates sharing a surname are family; all housemates know each other.
         members = citizens[-size:]

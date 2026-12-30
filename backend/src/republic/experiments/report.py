@@ -26,7 +26,9 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from republic.experiments.interventions import CAME, ILL, NOT_ILL, NOT_PLANTED, PLANTED_IN
 from republic.experiments.runner import ExperimentResult, RunResult
+from republic.rumours.outcome import PlantOutcome
 
 # Shown after an experiment's own focus metrics.
 STANDARD = (
@@ -66,6 +68,29 @@ GROUP_LABELS = {
     "thefts": "Thefts committed",
     "model_calls": "Model calls",
     "model_fallbacks": "Decisions left to the rules",
+}
+
+# What the report shows of a planted belief, in this order. Rows that do not
+# apply to its kind are left out.
+PLANT_LABELS = {
+    "heard": "People told",
+    "believed": "Came to believe it",
+    "still_believed": "Still believe it at the end",
+    "average_hops": "Mouths it went through (average)",
+    "furthest": "Mouths it went through (most)",
+    "days_told": "Days until it was last told",
+    "tellings": "Times it was told",
+    "changed": "Times it changed in the telling",
+    "planted_value": "Value planted",
+    "lowest_value": "Lowest value believed",
+    "highest_value": "Highest value believed",
+    "named_another": "Came to believe it of somebody else",
+    "liking_shift": "Change in liking of the person",
+    "trust_shift": "Change in trust in the person",
+    "fined": "Somebody was fined for it (share of runs)",
+    "entered": "Decisions it entered",
+    "tipped": "Decisions that would have gone another way",
+    "shown": "Questions to a model it was part of",
 }
 
 # How many of the first metrics get a day-by-day table.
@@ -119,6 +144,16 @@ LABELS = {
     "theft_fines_paid": "Fines paid (credits)",
     "theft_forgiven": "Let off as hungry",
     "guards": "Town guards",
+    "ill": "Ill now",
+    "illness_cases": "Fell ill",
+    "deaths_illness": "Died of the illness",
+    "newcomers": "Newcomers",
+    "newcomers_alive": "Newcomers still alive",
+    "newcomers_working": "Newcomers in work",
+    "newcomers_housed": "Newcomers with a home",
+    "newcomers_balance": "Newcomers' savings (mean)",
+    "planted_heard": "Heard a planted belief",
+    "planted_believed": "Hold a planted belief",
 }
 
 
@@ -139,6 +174,19 @@ class Difference(BaseModel):
     clear: bool
 
 
+class PlantSummary(BaseModel):
+    """One planted belief over the seeds."""
+
+    kind: str
+    label: str
+    runs: int  # it can be impossible to plant on some seeds
+    numbers: dict[str, Stat]
+    # Mean number of decisions per run, by kind (see rumours/models.py).
+    entered: dict[str, float]
+    tipped: dict[str, float]
+    shown: dict[str, float]
+
+
 class ArmSummary(BaseModel):
     arm: str
     description: str
@@ -155,6 +203,7 @@ class ArmSummary(BaseModel):
     # the baseline.
     groups: dict[str, dict[str, Stat]] = {}
     groups_vs_baseline: dict[str, dict[str, Difference]] = {}
+    planted: list[PlantSummary] = []
     interventions: list[str] = []
     invariant_violations: int = 0
     runtime_seconds: float = 0.0
@@ -210,6 +259,34 @@ def checkpoints(days: int, start: int = 0) -> list[int]:
     return [*marks, days]
 
 
+def _plants(runs: list[RunResult]) -> list[PlantSummary]:
+    """The same belief over the seeds. Its label names founders by number, so
+    it is the same in every run; an arm can plant the same thing twice."""
+    same: dict[tuple[str, int], list[PlantOutcome]] = {}
+    for run in runs:
+        seen: dict[str, int] = {}
+        for p in run.planted:
+            seen[p.label] = seen.get(p.label, 0) + 1
+            same.setdefault((p.label, seen[p.label]), []).append(p)
+
+    def mean(tallies: list[dict[str, int]]) -> dict[str, float]:
+        kinds = sorted({k for t in tallies for k in t})
+        return {k: sum(t.get(k, 0) for t in tallies) / len(tallies) for k in kinds}
+
+    return [
+        PlantSummary(
+            kind=plants[0].kind.value,
+            label=label,
+            runs=len(plants),
+            numbers={k: _stat([p.numbers[k] for p in plants]) for k in plants[0].numbers},
+            entered=mean([p.entered for p in plants]),
+            tipped=mean([p.tipped for p in plants]),
+            shown=mean([p.shown for p in plants]),
+        )
+        for (label, _), plants in same.items()
+    ]
+
+
 def summarize(result: ExperimentResult, metrics: list[str] | None = None) -> Summary:
     spec = result.spec
     base_runs = {r.seed: r for r in result.runs_of(spec.baseline.name)}
@@ -237,6 +314,7 @@ def summarize(result: ExperimentResult, metrics: list[str] | None = None) -> Sum
         summary.groups = {
             g: {k: _stat([r.groups[g][k] for r in runs]) for k in GROUP_LABELS} for g in spec.groups
         }
+        summary.planted = _plants(runs)
         for m in chosen[:TRAJECTORY_METRICS]:
             summary.trajectory[m] = {}
             for day in marks:
@@ -313,6 +391,14 @@ def _generic(lines: list[str]) -> list[str]:
             text = "the first founding citizen wears the Ring of Gyges"
         elif "credits redistributed" in text:
             text = "savings redistributed " + text[text.index("(") :]
+        elif text.startswith(PLANTED_IN):
+            text = f"{PLANTED_IN} a founding citizen"
+        elif text.startswith((NOT_PLANTED, ILL, NOT_ILL)):
+            text = text.split(":")[0]
+        elif f" {CAME} with " in text:
+            who, what = text.split(f" {CAME} with ")
+            n = who.count(",") + 1
+            text = f"{n} newcomer{'s' if n > 1 else ''} {CAME} with {what}"
         elif "'s " in text and " changed from " in text:
             text = (
                 "a founding citizen's " + text.split("'s ", 1)[1].split(" changed")[0] + " nudged"
@@ -429,6 +515,7 @@ def render_markdown(s: Summary) -> str:
                 lines.append(f"- **{a.arm}**: first differs on {text}.")
         lines.append("")
 
+    lines += _plant_lines(s)
     lines += _group_lines(s)
 
     if any(a.subjects for a in s.arms):
@@ -471,6 +558,44 @@ def render_markdown(s: Summary) -> str:
         lines += [f"- {text}" for text in s.limitations]
         lines.append("")
     return "\n".join(lines)
+
+
+def _plant_lines(s: Summary) -> list[str]:
+    """One table per planted belief: how far it got, what it turned into, and
+    what it did to people's decisions."""
+    arms = [a for a in s.arms if a.planted]
+    if not arms:
+        return []
+    lines = [
+        "## Planted beliefs",
+        "",
+        "Where the beliefs planted in one founding citizen went. That citizen is not counted "
+        "among the people it reached. A belief entered a decision if one of the factors on record "
+        "would have been different without it; it would have gone another way if the same draw "
+        "picks something else without it (known for what people do next, not for the decisions "
+        "they make once a day).",
+        "",
+    ]
+    for a in arms:
+        for p in a.planted:
+            lines += [f"**{a.arm}**: {p.label} ({p.kind}, {p.runs} runs)", ""]
+            lines += ["| | Mean over seeds | Lowest | Highest |", "|---|---|---|---|"]
+            for key, text in PLANT_LABELS.items():
+                if key in p.numbers:
+                    n = p.numbers[key]
+                    lines.append(f"| {text} | {fmt(n.mean)} | {fmt(n.min)} | {fmt(n.max)} |")
+            lines.append("")
+            for title, tally in (
+                ("Decisions it entered, per run", p.entered),
+                ("Would have gone another way", p.tipped),
+                ("Questions to a model", p.shown),
+            ):
+                if tally:
+                    most = sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))
+                    counted = ", ".join(f"{k.replace('_', ' ')} {fmt(v)}" for k, v in most)
+                    lines.append(f"- {title}: {counted}.")
+            lines.append("")
+    return lines
 
 
 def _group_lines(s: Summary) -> list[str]:

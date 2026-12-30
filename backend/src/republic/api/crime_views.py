@@ -10,7 +10,7 @@ from republic.api.refs import person_ref
 from republic.api.schemas import CrimeOverview, CrimeRecord, GuardView, SuspectView, TheftView
 from republic.crime import justice
 from republic.crime.models import Guard, Theft
-from republic.crime.record import accusations, goods, guard_post
+from republic.crime.record import accusations, goods, guard_post, talked_about
 from republic.simulation.engine import Simulation
 
 RECENT = 12  # thefts shown in the overview
@@ -35,7 +35,7 @@ def theft_view(sim: Simulation, theft: Theft) -> TheftView:
         way=theft.way.value,
         goods=goods(theft),
         worth=theft.worth,
-        thief=person_ref(sim, theft.thief_id),
+        thief=None if theft.invented else person_ref(sim, theft.thief_id),
         victim_id=theft.victim_id,
         victim_name=sim.name_of(theft.victim_id),
         victim_is_citizen=theft.victim_id in sim.citizens,
@@ -54,6 +54,11 @@ def theft_view(sim: Simulation, theft: Theft) -> TheftView:
     )
 
 
+def _in_order(sim: Simulation) -> list[Theft]:
+    """Oldest first, with those that never happened (an experiment's rumours)."""
+    return sorted(talked_about(sim), key=lambda t: t.tick)
+
+
 def _guard_view(sim: Simulation, guard: Guard) -> GuardView:
     return GuardView(
         person=person_ref(sim, guard.citizen_id), since_tick=guard.since_tick, paid=guard.paid
@@ -70,7 +75,7 @@ def crime_overview(sim: Simulation) -> CrimeOverview | None:
         fines_in_force=justice.law_in_force(sim, justice.FINE_LAW) is not None,
         believers_needed=justice.enough(sim),
         guards=[_guard_view(sim, g) for g in state.guards],
-        recent=[theft_view(sim, t) for t in reversed(state.thefts[-RECENT:])],
+        recent=[theft_view(sim, t) for t in reversed(_in_order(sim)[-RECENT:])],
     )
 
 
@@ -87,7 +92,7 @@ def crime_record(sim: Simulation, c: Citizen) -> CrimeRecord | None:
     }
     theirs = [
         t
-        for t in sim.state.crime.thefts
+        for t in _in_order(sim)
         if c.id in (t.thief_id, t.victim_id, t.punished_id) or t.id in blamed_for
     ]
     guard = guard_post(sim, c)

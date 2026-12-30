@@ -19,6 +19,7 @@ MAX_POINTS = 200  # of the savings curve
 # The ledger's reasons in plain words. A reason not listed here is shown as it is.
 CAME_FROM = {
     "initial_endowment": "Savings they arrived with",
+    "brought_to_town": "Money they brought to town",
     "wage": "Wages",
     "wage_arrears": "Wages paid late",
     "owner_draw": "Profit from their business",

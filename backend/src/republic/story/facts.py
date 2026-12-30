@@ -133,7 +133,7 @@ def _people(sim: Simulation, ids: list[str]) -> list[StoryPersonRef]:
 
 
 def _founder_age(sim: Simulation, c: Citizen) -> int | None:
-    if c.generation != 0:
+    if c.generation != 0 or c.arrived_tick is not None:
         return None
     if c.birth_tick is None:
         return c.age

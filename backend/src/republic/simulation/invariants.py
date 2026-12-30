@@ -77,9 +77,22 @@ def check_invariants(sim: Simulation) -> list[str]:
     problems.extend(_plan_problems(sim))
     problems.extend(_reflection_problems(sim))
     problems.extend(_crime_problems(sim))
+    problems.extend(_illness_problems(sim))
     for d in state.deposits:
         if d.amount < -1e-9:
             problems.append(f"deposit {d.resource} is negative")
+    return problems
+
+
+def _illness_problems(sim: Simulation) -> list[str]:
+    stats = sim.state.illness
+    ill = [c for c in sim.state.citizens if c.illness is not None]
+    problems = [f"{c.name} is dead and still ill" for c in ill if not c.alive]
+    if stats.cases != stats.recovered + stats.died + len(ill):
+        problems.append(
+            f"{stats.cases} fell ill, but {stats.recovered} recovered, {stats.died} died "
+            f"and {len(ill)} are ill"
+        )
     return problems
 
 

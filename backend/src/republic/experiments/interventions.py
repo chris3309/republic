@@ -16,12 +16,18 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from republic.agents.citizen import Personality
+from republic.agents.citizen import Citizen, Personality
+from republic.demographics.newcomers import arrive
 from republic.events.models import EventType
 from republic.experiments.spec import (
+    BringIllness,
     Evictions,
     Intervention,
+    Newcomer,
     NudgeTrait,
+    PlantBelief,
+    PlantedFact,
+    PlantedOpinion,
     Redistribute,
     RentCap,
     ReputationImmune,
@@ -31,12 +37,19 @@ from republic.experiments.spec import (
     SplitLanguages,
 )
 from republic.housing.rules import set_evictions, set_rent_cap
+from republic.illness.spread import can_catch, fall_ill
 from republic.minds.assignment import set_mind
+from republic.rumours import planting
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
 
 REDISTRIBUTION = "redistribution"
+PLANTED_IN = "a belief planted in"
+NOT_PLANTED = "a belief could not be planted"
+ILL = "an illness broke out"
+NOT_ILL = "no illness broke out"
+CAME = "came to live in town"
 # Paths that cannot change once a run has its provider.
 FROZEN_PATHS = ("cognition.provider", "cognition.model", "population", "seed", "tick_minutes")
 
@@ -73,6 +86,12 @@ def apply(sim: Simulation, iv: Intervention, founders: list[str]) -> str:
         text = "evictions allowed" if iv.allowed else "evictions forbidden"
     elif isinstance(iv, SetMinds):
         text = _set_minds(sim, iv, founders)
+    elif isinstance(iv, PlantBelief):
+        text = _plant(sim, iv, founders)
+    elif isinstance(iv, BringIllness):
+        text = _bring_illness(sim, iv, founders)
+    elif isinstance(iv, Newcomer):
+        text = _newcomers(sim, iv)
     else:  # pragma: no cover - the union is exhaustive
         raise InterventionError(f"unknown intervention {iv!r}")
     sim.emit(
@@ -198,6 +217,58 @@ def _immune(sim: Simulation, iv: ReputationImmune, founders: list[str]) -> str:
     if iv.everyone:
         return f"all {len(names)} citizens wear the Ring of Gyges"
     return f"{', '.join(names)} wear{'s' if len(names) == 1 else ''} the Ring of Gyges"
+
+
+def _plant(sim: Simulation, iv: PlantBelief, founders: list[str]) -> str:
+    def founder(index: int) -> Citizen:
+        return sim.citizens[founder_id(sim, founders, index)]
+
+    who, belief = founder(iv.citizen), iv.belief
+    try:
+        if isinstance(belief, PlantedFact):
+            plant = planting.plant_fact(
+                sim, who, belief.topic, belief.at, belief.value, belief.factor, iv.confidence
+            )
+        elif isinstance(belief, PlantedOpinion):
+            about = founder(belief.of)
+            plant = planting.plant_opinion(sim, who, about, belief.of, belief.affinity)
+        else:
+            plant = planting.plant_accusation(
+                sim,
+                who,
+                founder(belief.thief),
+                belief.thief,
+                founder(belief.victim) if belief.victim is not None else None,
+                [founder(i) for i in belief.others_there],
+                belief.portions,
+                iv.confidence,
+            )
+    except planting.NotNowError as exc:
+        return f"{NOT_PLANTED}: {exc}"
+    except planting.PlantingError as exc:
+        raise InterventionError(str(exc)) from exc
+    return f"{PLANTED_IN} {who.name}: {plant.text}"
+
+
+def _bring_illness(sim: Simulation, iv: BringIllness, founders: list[str]) -> str:
+    chosen = [sim.citizens[founder_id(sim, founders, i)] for i in iv.citizens]
+    struck = []
+    for c in chosen:
+        if can_catch(sim, c):
+            fall_ill(sim, c, None)
+            struck.append(c.name)
+    if not struck:
+        return f"{NOT_ILL}: nobody named could catch it"
+    return f"{ILL}: {', '.join(struck)} fell ill first"
+
+
+def _newcomers(sim: Simulation, iv: Newcomer) -> str:
+    try:
+        people = [arrive(sim, iv.money, iv.food, iv.age, iv.mind) for _ in range(iv.count)]
+    except ValueError as exc:
+        raise InterventionError(str(exc)) from exc
+    each = " each" if len(people) > 1 else ""
+    return f"{', '.join(c.name for c in people)} {CAME} with {iv.money} credits{each}"
 
 
 def _set_minds(sim: Simulation, iv: SetMinds, founders: list[str]) -> str:

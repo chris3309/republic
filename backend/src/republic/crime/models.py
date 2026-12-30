@@ -11,6 +11,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+NOBODY = ""  # the thief of a theft that never happened
+
 
 class Way(StrEnum):
     SHOP = "shop"  # off the shelves during opening hours
@@ -44,6 +46,11 @@ class Theft(BaseModel):
     fine_paid: int = 0
     fine_transaction_seq: int | None = None
 
+    @property
+    def invented(self) -> bool:
+        """It never happened: an experiment planted the accusation (rumours/)."""
+        return self.thief_id == NOBODY
+
 
 class Guard(BaseModel):
     """Someone the council pays to keep watch."""
@@ -75,5 +82,8 @@ class CrimeStats(BaseModel):
 class CrimeState(BaseModel):
     next_theft: int = 0
     thefts: list[Theft] = []  # oldest first
+    # Thefts that never happened but are talked about (see `Theft.invented`).
+    # They count as no theft anywhere, but people can be fined for them.
+    invented: list[Theft] = []
     guards: list[Guard] = []
     stats: CrimeStats = Field(default_factory=CrimeStats)

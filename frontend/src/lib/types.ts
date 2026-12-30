@@ -333,6 +333,8 @@ export interface Belief {
   learned_tick: number;
   origin_tick: number;
   hops: number;
+  // Set if an experiment planted this belief in someone.
+  planted: string | null;
 }
 
 export interface CandidateScore {
@@ -811,7 +813,8 @@ export interface TheftView {
   /** e.g. "3 portions of food". */
   goods: string;
   worth: number;
-  thief: PersonRef;
+  /** Null: it is only a rumour, there was no theft. */
+  thief: PersonRef | null;
   victim_id: string;
   victim_name: string;
   /** Otherwise it is a shop. */

@@ -72,6 +72,9 @@ const TYPES = [
   "theft_forgiven",
   "guard_hired",
   "guard_left",
+  "fell_ill",
+  "recovered",
+  "newcomer",
   "day_started",
 ];
 

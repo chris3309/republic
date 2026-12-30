@@ -222,4 +222,5 @@ class CitizenObservation:
     # What a model mind planned to do around now (minds/morning.py).
     mind_plan: tuple[DueStep, ...] = ()
     # What they could steal, and a guard's round (None in a town without theft).
+    illness: float = 0.0  # how badly they feel (Illness.severity); 0 when not ill
     crime: CrimeObservation | None = None

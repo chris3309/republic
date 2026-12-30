@@ -431,7 +431,7 @@ class TheftView(BaseModel):
     way: str  # "shop" | "home" | "person"
     goods: str  # "3 portions of food"
     worth: int
-    thief: PersonRef
+    thief: PersonRef | None  # None: it is only a rumour, there was no theft
     victim_id: str
     victim_name: str
     victim_is_citizen: bool  # else a shop

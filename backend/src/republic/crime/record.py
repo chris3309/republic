@@ -22,7 +22,13 @@ FINED_KEY = "fined:"  # + the theft's id; the value is the fine in credits
 
 
 def theft_by_id(sim: Simulation, theft_id: str) -> Theft | None:
-    return next((t for t in sim.state.crime.thefts if t.id == theft_id), None)
+    return next((t for t in talked_about(sim) if t.id == theft_id), None)
+
+
+def talked_about(sim: Simulation) -> list[Theft]:
+    """Every theft on record, and those somebody made up."""
+    crime = sim.state.crime
+    return [*crime.thefts, *crime.invented]
 
 
 def accusations(c: Citizen) -> dict[str, Belief]:

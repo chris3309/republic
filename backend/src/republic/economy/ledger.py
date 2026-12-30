@@ -29,6 +29,7 @@ RAW = "raw_materials"
 RESOURCES: tuple[str, ...] = (FOOD, RAW)
 
 GENESIS = "genesis"
+ENDOWMENT = "initial_endowment"  # the reason for what the town starts with
 NATURE = "nature"  # source of produced resources
 CONSUMED = "consumed"  # sink of consumed resources
 
@@ -122,13 +123,15 @@ class Ledger:
         return tx
 
     # -- money -----------------------------------------------------------
-    def genesis(self, holder_id: str, amount: int) -> Transaction:
+    def genesis(self, holder_id: str, amount: int, reason: str = ENDOWMENT) -> Transaction:
+        """Money that is new to the town: what its founders start with, and
+        what newcomers bring."""
         if amount < 0:
             raise LedgerError("genesis amount must be non-negative")
         holder = self._resolve(holder_id)
         holder.balance += amount
         self.totals.genesis_money += amount
-        return self._record(CURRENCY, amount, GENESIS, holder_id, "initial_endowment", None)
+        return self._record(CURRENCY, amount, GENESIS, holder_id, reason, None)
 
     def can_pay(self, holder_id: str, amount: int) -> bool:
         return self._resolve(holder_id).balance >= amount
@@ -149,14 +152,16 @@ class Ledger:
         return self._record(CURRENCY, amount, from_id, to_id, reason, ref)
 
     # -- resources ---------------------------------------------------------
-    def genesis_resource(self, holder_id: str, resource: str, qty: int) -> Transaction:
+    def genesis_resource(
+        self, holder_id: str, resource: str, qty: int, reason: str = ENDOWMENT
+    ) -> Transaction:
         if qty < 0:
             raise LedgerError("genesis quantity must be non-negative")
         holder = self._resolve(holder_id)
         holder.inventory[resource] = holder.inventory.get(resource, 0) + qty
         g = self.totals.genesis_resources
         g[resource] = g.get(resource, 0) + qty
-        return self._record(resource, qty, GENESIS, holder_id, "initial_endowment", None)
+        return self._record(resource, qty, GENESIS, holder_id, reason, None)
 
     def produce(self, holder_id: str, resource: str, qty: int, reason: str) -> Transaction:
         if qty <= 0:

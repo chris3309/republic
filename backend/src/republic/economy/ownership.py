@@ -20,6 +20,7 @@ from republic.memory.models import KnowledgeSource
 from republic.minds.assignment import uses_model
 from republic.minds.desk import decide_later
 from republic.minds.models import DecidedBy
+from republic.rumours import tracking
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -159,6 +160,13 @@ def owner_price(sim: Simulation, biz: Business) -> None:
         market.adjust_price(sim, biz)
         return
     options = pricing_options(sim, biz, owner)
+    tracking.weighed(
+        sim,
+        owner,
+        "pricing",
+        _by_option(options),
+        lambda: _by_option(pricing_options(sim, biz, owner)),
+    )
     names = list(options)
     utilities = {n: sum(factors.values()) for n, (_, factors) in options.items()}
     best = max(utilities.values())
@@ -177,6 +185,10 @@ def owner_price(sim: Simulation, biz: Business) -> None:
         decide_later(sim, owner, "pricing", choice, {"business": biz.id})
     else:
         set_price(sim, biz, choice)
+
+
+def _by_option(options: dict[str, tuple[int, dict[str, float]]]) -> dict[str, float]:
+    return {f"{n}:{k}": v for n, (_, factors) in options.items() for k, v in factors.items()}
 
 
 def pricing_options(

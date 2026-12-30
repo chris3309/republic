@@ -142,6 +142,16 @@ employer, place or person the insight is about (`agents/insight_choices.py`).
 Without experience of their own with it, half of a general insight counts. It
 never adds or removes an option.
 
+**Illness** (SIMULATION_RULES.md §20) adds one factor, `ill`, for those who have it
+(`agents/illness_choices.py`): `+0.5 × severity` on sleep and rest, `−0.6 × severity`
+on work and `−0.4 × severity` on everything else except eating and buying food. It
+never adds or removes an option.
+
+**Planted beliefs** (SIMULATION_RULES.md §19) have no factor of their own: they are
+beliefs like any other. To say which decisions one had a part in, the factors are
+worked out again without it and compared (`rumours/tracking.py`). This is done only in
+towns where an experiment planted one.
+
 All candidates with a destination pay a travel cost
 `−0.05 × travel ticks × (1.2 − 0.4 × patience)`. A continuing intention
 bypasses scoring until the routine ends or interrupts it.

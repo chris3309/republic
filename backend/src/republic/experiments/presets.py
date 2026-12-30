@@ -14,8 +14,14 @@ from pydantic import JsonValue
 
 from republic.experiments.spec import (
     Arm,
+    BringIllness,
     ExperimentSpec,
+    Newcomer,
     NudgeTrait,
+    PlantBelief,
+    PlantedAccusation,
+    PlantedFact,
+    PlantedOpinion,
     Redistribute,
     ReputationImmune,
     SetConfig,
@@ -526,6 +532,190 @@ def minds() -> ExperimentSpec:
     )
 
 
+def rumours() -> ExperimentSpec:
+    # Founder 5 lives in another house than founder 0, so it is no family matter.
+    return ExperimentSpec(
+        name="rumours",
+        title="Rumours",
+        question="If one person starts to believe something untrue, how far does it get, what "
+        "does it turn into on the way, and what does it do to people?",
+        description="On day 10 the first founding citizen comes to believe something, for no "
+        "reason of their own: that the grocery has run out of food, that a certain neighbour is "
+        "no good, or that this neighbour stole food. What people do with it is up to them. "
+        "People can steal in all four towns, so that an accusation means something.",
+        days=30,
+        subjects=[5],
+        arms=[
+            Arm(name="baseline", description="Nothing is planted.", overrides=dict(THEFT)),
+            Arm(
+                name="empty_shop",
+                description="They believe the grocery has no food left.",
+                overrides=dict(THEFT),
+                interventions=[
+                    PlantBelief(day=10, belief=PlantedFact(topic="food_stock", value=0))
+                ],
+            ),
+            Arm(
+                name="bad_word",
+                description="They cannot stand a certain neighbour.",
+                overrides=dict(THEFT),
+                interventions=[PlantBelief(day=10, belief=PlantedOpinion(of=5))],
+            ),
+            Arm(
+                name="false_accusation",
+                description="They believe this neighbour stole food from the grocery, with two "
+                "others around at the time.",
+                overrides=dict(THEFT),
+                interventions=[
+                    PlantBelief(day=10, belief=PlantedAccusation(thief=5, others_there=[6, 7]))
+                ],
+            ),
+        ],
+        focus=[
+            "planted_heard",
+            "planted_believed",
+            "mean_trust",
+            "friendships",
+            "theft_fines",
+            "wrong_fines",
+            "councils",
+            "gini",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "People pass on facts for two days and word of a theft for five, and they do not ask "
+            "where a story comes from.",
+            "Nobody plants a belief on purpose: citizens do not lie about facts yet.",
+        ],
+    )
+
+
+def epidemic() -> ExperimentSpec:
+    return ExperimentSpec(
+        name="epidemic",
+        title="Epidemic",
+        question="How does an illness that spreads by contact move through a town, and what "
+        "does it do to work, friendship and trade?",
+        description="On day 10 two founding citizens fall ill. Anyone within talking distance "
+        "can catch it. The ill lose health and energy and feel like staying in; most get over it "
+        "in about four days and are then immune. In the third town it is twice as hard on the "
+        "body.",
+        days=40,
+        arms=[
+            Arm(name="baseline", description="Nobody falls ill."),
+            Arm(
+                name="epidemic",
+                description="Two people fall ill on day 10.",
+                interventions=[BringIllness(day=10, citizens=[0, 7])],
+            ),
+            Arm(
+                name="harsh_epidemic",
+                description="The same, with twice the loss of health.",
+                overrides={"illness.health_loss": 0.36},
+                interventions=[BringIllness(day=10, citizens=[0, 7])],
+            ),
+        ],
+        focus=[
+            "illness_cases",
+            "deaths_illness",
+            "population",
+            "avg_health",
+            "unemployment_rate",
+            "median_balance",
+            "friendships",
+            "deaths_starvation",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "Nobody keeps away from the ill, there are no healers, and the council has no law "
+            "against an epidemic.",
+            "How catching it is and how hard it hits are made up, not those of a real illness.",
+        ],
+    )
+
+
+def strangers() -> ExperimentSpec:
+    room: dict[str, JsonValue] = {"housing.vacant_house_share": 0.6}
+    return ExperimentSpec(
+        name="strangers",
+        title="Strangers",
+        question="What happens to a stranger who comes to town, and to the town that takes "
+        "them in?",
+        description="On day 10 somebody arrives who knows no one: one rich person, or eight poor "
+        "ones. They have no home, no work and no friends. All three towns have more houses than "
+        "usual, so there is somewhere to live.",
+        days=40,
+        arms=[
+            Arm(name="baseline", description="Nobody comes.", overrides=dict(room)),
+            Arm(
+                name="rich_stranger",
+                description="One person with 20,000 credits.",
+                overrides=dict(room),
+                interventions=[Newcomer(day=10, money=20_000)],
+            ),
+            Arm(
+                name="poor_strangers",
+                description="Eight people with 100 credits each.",
+                overrides=dict(room),
+                interventions=[Newcomer(day=10, count=8, money=100)],
+            ),
+        ],
+        focus=[
+            "newcomers_alive",
+            "newcomers_working",
+            "newcomers_housed",
+            "newcomers_balance",
+            "unemployment_rate",
+            "food_price",
+            "gini",
+            "friendships",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "People do not treat a stranger any differently for being one.",
+            "Newcomers do not know where the others came from or bring news from there.",
+        ],
+    )
+
+
+def drought() -> ExperimentSpec:
+    path = "economy.farm_food_per_worker_tick"
+    return ExperimentSpec(
+        name="drought",
+        title="Drought",
+        question="What does a town do when the harvest is poor for two weeks?",
+        description="From day 10 to day 24 the farms yield about a third of what they did for "
+        "the same work. Then the rain returns.",
+        days=40,
+        arms=[
+            Arm(name="baseline", description="Good harvests all along."),
+            Arm(
+                name="drought",
+                description="A third of the harvest from day 10 to day 24.",
+                interventions=[
+                    SetConfig(day=10, path=path, factor=0.35, note="the drought begins"),
+                    SetConfig(day=24, path=path, value=0.4, note="the rain returns"),
+                ],
+            ),
+        ],
+        focus=[
+            "food_price",
+            "food_per_capita",
+            "avg_hunger",
+            "deaths_starvation",
+            "population",
+            "unemployment_rate",
+            "promise_keep_rate",
+            "median_balance",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "Only the farms suffer: wild food keeps growing in the woods.",
+            "Nobody sees the drought coming or lays in stores against it.",
+        ],
+    )
+
+
 PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "garden_of_eden": garden_of_eden,
     "tower_of_babel": tower_of_babel,
@@ -538,6 +728,10 @@ PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "great_reset": great_reset,
     "free_will": free_will,
     "minds": minds,
+    "rumours": rumours,
+    "epidemic": epidemic,
+    "strangers": strangers,
+    "drought": drought,
 }
 
 

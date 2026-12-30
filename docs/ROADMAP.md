@@ -186,6 +186,15 @@
 - [x] Crime figures in the metrics, the Government tab, the inspector and experiment reports
 - [ ] Violence, prison or exile; laws against theft enforced by more than one council
 
+## Milestone 15: Planted rumours and shocks
+
+- [x] A fact, an opinion or an accusation planted in one founder by an experiment, spreading by the town's own rules
+- [x] Who heard it, through how many mouths, how it changed, and which decisions it entered, in the experiment report
+- [x] An illness that spreads by contact, with immunity, deaths and people who stay in
+- [x] Newcomers who arrive with money and know nobody
+- [x] Presets "Rumours", "Epidemic", "Strangers" and "Drought"
+- [ ] Citizens who start a rumour on purpose; healers, and laws against an epidemic
+
 ## Next
 
 1. **More goods and needs**: safety, autonomy and self-esteem needs, so that

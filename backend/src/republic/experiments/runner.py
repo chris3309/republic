@@ -34,6 +34,9 @@ from republic.cognition.factory import make_provider
 from republic.events.models import Event, EventType
 from republic.experiments import interventions
 from republic.experiments.spec import Arm, ExperimentSpec, SetConfig, build_config, uses_model
+from republic.housing.registry import is_house
+from republic.rumours.outcome import PlantOutcome, outcome
+from republic.rumours.tracking import holds
 from republic.simulation.engine import Simulation
 from republic.simulation.invariants import check_invariants
 from republic.simulation.rng import RngStreams
@@ -78,6 +81,8 @@ class RunResult(BaseModel):
     subjects: list[SubjectOutcome] = []
     # How each of the spec's groups of founders ended up (analytics/minds.py).
     groups: dict[str, dict[str, float]] = {}
+    # What became of the beliefs the arm planted, in the order they were planted.
+    planted: list[PlantOutcome] = []
 
 
 class ExperimentResult(BaseModel):
@@ -149,6 +154,25 @@ def experiment_metrics(sim: Simulation, start: _Start) -> dict[str, float]:
     }
     for cause, count in sorted(sim.state.demography.deaths_by_cause.items()):
         out["deaths_" + cause.replace(" ", "_")] = float(count)
+    epidemic = sim.state.illness
+    if epidemic.cases:
+        out["ill"] = float(sum(c.illness is not None for c in alive))
+        out["illness_cases"] = float(epidemic.cases)
+    newcomers = [c for c in sim.state.citizens if c.arrived_tick is not None]
+    if newcomers:
+        here = [c for c in newcomers if c.alive]
+        out["newcomers"] = float(len(newcomers))
+        out["newcomers_alive"] = float(len(here))
+        out["newcomers_working"] = float(sum(c.employer_id is not None for c in here))
+        out["newcomers_housed"] = float(sum(is_house(sim, c.home_id) for c in here))
+        out["newcomers_balance"] = round(sum(c.balance for c in here) / max(1, len(here)), 2)
+    if sim.state.planted:
+        # Not counting whoever it was planted in.
+        told = {cid for p in sim.state.planted for cid in p.reached if cid != p.planted_in}
+        out["planted_heard"] = float(len(told))
+        out["planted_believed"] = float(
+            sum(any(holds(c, p) for p in sim.state.planted) for c in alive)
+        )
     return out
 
 
@@ -331,6 +355,7 @@ def run_arm(
             )
             for name, members in spec.groups.items()
         },
+        planted=[outcome(sim, p) for p in sim.state.planted],
     )
     return result.model_dump(mode="json")
 
