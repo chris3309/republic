@@ -21,6 +21,8 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from republic.api.finished_views import STORY
+from republic.api.life_story import life_story
 from republic.api.manager import ManagedSimulation, SimulationManager
 from republic.api.schemas import (
     AgreementList,
@@ -29,6 +31,7 @@ from republic.api.schemas import (
     ControlRequest,
     CreateSimulation,
     FamilyOverview,
+    LifeStory,
     MindsView,
     NewTownDefaults,
     PerformanceReport,
@@ -45,6 +48,10 @@ from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
 from republic.simulation.config import MindsConfig, SimulationConfig, government_preset
+from republic.story.build import Told
+from republic.story.facts import StoryFacts
+from republic.story.models import Summary
+from republic.story.summary import NoBiographyError, write_summary
 
 log = logging.getLogger("republic.api")
 # Which tick an answer is from, for lists that have no room to say so themselves.
@@ -195,6 +202,46 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="citizen not found")
         m.views.looked_at(citizen_id)
         return await finished(m, citizen_id)
+
+    async def tell_story(
+        m: ManagedSimulation, citizen_id: str
+    ) -> tuple[StoryFacts, LifeStory, Told]:
+        """The facts from the last finished tick, and the record up to then. The
+        record is read on a worker thread, so nobody else waits for it."""
+        if citizen_id not in m.sim.citizens:
+            raise HTTPException(status_code=404, detail="citizen not found")
+        key = STORY + citizen_id
+        m.views.looked_at(key)
+        facts = StoryFacts.model_validate_json((await m.view(key)).body)
+        story, told = await asyncio.to_thread(life_story, m.repo, m.sim, facts)
+        return facts, story, told
+
+    @app.get("/api/simulations/{sim_id}/citizens/{citizen_id}/story")
+    async def get_story(sim_id: str, citizen_id: str) -> LifeStory:
+        """A citizen's life so far, put together from what the run recorded."""
+        _, story, _ = await tell_story(managed(sim_id), citizen_id)
+        return story
+
+    @app.post("/api/simulations/{sim_id}/citizens/{citizen_id}/story/summary")
+    async def write_story_summary(sim_id: str, citizen_id: str) -> Summary:
+        """Have a short biography written from the timeline. Answers with the one on
+        file if nothing has been added to the timeline since."""
+        m = managed(sim_id)
+        async with m.biography_lock:
+            facts, _, told = await tell_story(m, citizen_id)
+            try:
+                return await asyncio.to_thread(
+                    write_summary,
+                    m.repo,
+                    m.sim.cognition,
+                    m.sim.cfg.story,
+                    sim_id,
+                    facts,
+                    told.timeline,
+                    lambda: manager.sims.get(sim_id) is m,
+                )
+            except NoBiographyError as exc:
+                raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
     @app.get("/api/simulations/{sim_id}/agreements", response_model=AgreementList)
     async def get_agreements(sim_id: str, open_only: bool = False) -> Response:

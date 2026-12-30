@@ -59,6 +59,8 @@ republic/
       analytics/     aggregate metrics (Gini, unemployment, ...)
       experiments/   arms, seeds and mid-run interventions, the parallel batch
                      runner, comparison reports, presets (docs/EXPERIMENTS.md)
+      story/         one citizen's life told from the record: timeline, people,
+                     money trail, and a biography written on demand
       persistence/   SQLAlchemy models, repository, database setup
       api/           FastAPI app, simulation manager, WebSockets
       cli.py         `republic` command (run, benchmark, serve)
@@ -306,10 +308,13 @@ The engine never touches the database. `persistence/` stores:
 - `events` — append-only event log
 - `event_actors` — one row per citizen or business named in an event, so one
   citizen's history is an indexed query
-- `transactions` — every money and resource movement
+- `transactions` — every money and resource movement, indexed by who paid and
+  who was paid
 - `metrics` — periodic aggregate metrics
 - `cognition_records` — every Tier 3 request/response, tokens and cost, and for
   model minds the kind of decision, who settled it, why, and when it was asked
+- `biographies` — life stories summed up on demand, and what each attempt cost.
+  The simulation never reads them
 
 SQLAlchemy 2.0 typed ORM models; Alembic migrations in `backend/alembic` run
 automatically when the server starts. PostgreSQL is the target (Docker Compose);
@@ -338,6 +343,9 @@ subscribers.
   `api/families.py`).
 - `GET /api/simulations/{id}/minds`: model minds against rule-based ones, and
   the queue (waiting, done, late and fallbacks by kind).
+- `GET /api/simulations/{id}/citizens/{citizen_id}/story`: a citizen's life
+  (see "Life stories" below). `POST .../story/summary` has a short biography
+  written.
 - WebSocket `/ws/simulations/{id}`: an initial full state, then one message per
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.
@@ -369,6 +377,31 @@ ticks take milliseconds, so there a request waits for the tick to end instead,
 and no views are built that nobody asked for. Event, metric and snapshot lists
 only read the database, on a worker thread, and never wait for a tick.
 
+**Life stories.** `story/` puts a citizen's life together from what the run
+recorded, and changes nothing. It has two sources, joined in `story/build.py`:
+
+- *Facts* from the world at the end of a tick: who they are, how they feel about
+  others, what they remember and learned. They are kept like citizen details.
+- The *record* in the database up to that tick: their events and their money.
+  Every tick is saved before its views are built, so the record is never behind.
+
+`story/timeline.py` has one rule per kind of event that belongs in a life story,
+with a weight. A new mechanic joins the story by adding a rule. Turning points
+(weight 0.7 and up) are always told, up to 60 moments in all. What keeps
+happening, such as promises broken to the same person, is told once with how
+often. Of smaller moments there are at most 8 of each kind, and the page says how
+many were left out. The words are those of the event log.
+
+`story/people.py` picks up to 8 people by family ties, the strength of feelings
+(bad ones count as much), promises, and the strongest memory. `story/money.py`
+adds up every credit in and out, by reason. The trail matches the balance:
+`before + in - out = balance`, where `before` is 0 for a complete record.
+
+A branched town has only its own rows, so its stories read the source's history
+up to the branch (`Repository.lineage`). If the source has since been restored to
+an earlier day, those rows are gone. The story then says from which day the
+record begins, and `before` holds what they had by then.
+
 **Timings.** `GET /api/simulations/{id}/performance` reports how long the last
 200 ticks took, and per endpoint how long recent requests took and how much of
 that was waiting for a tick (`api/timings.py`). `republic benchmark-views`
@@ -391,6 +424,10 @@ reported, so movement is smooth even at one tick per second. Panels: top bar
 (time, population, speed, controls), citizen and building inspectors, filtered
 event feed, family trees, and an economy dashboard drawn with small SVG charts from the
 metrics history.
+
+Each citizen has a page of their own at `/town/{id}/citizen/{citizen id}`
+(`components/story/`) with their life story. `/town/{id}?citizen={citizen id}`
+opens the town with someone selected.
 
 Panels read through one cache per simulation (`lib/viewCache.ts`). A tab shows
 the last data it had at once and refreshes behind it, with an "As of 17:45,

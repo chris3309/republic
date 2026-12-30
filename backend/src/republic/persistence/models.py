@@ -128,7 +128,13 @@ class TransactionRow(Base):
     to_id: Mapped[str] = mapped_column(String(64))
     reason: Mapped[str] = mapped_column(String(40))
 
-    __table_args__ = (Index("ix_tx_sim_tick", "simulation_id", "tick"),)
+    __table_args__ = (
+        Index("ix_tx_sim_tick", "simulation_id", "tick"),
+        # One person's money: what they paid, and what they were paid. With `seq`,
+        # because SQLite would otherwise rather use the primary key for `seq < n`.
+        Index("ix_tx_sim_from", "simulation_id", "from_id", "seq"),
+        Index("ix_tx_sim_to", "simulation_id", "to_id", "seq"),
+    )
 
 
 class MetricRow(Base):
@@ -163,3 +169,32 @@ class CognitionRow(Base):
     asked_tick: Mapped[int | None] = mapped_column(Integer, nullable=True)
     called: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     latency_ms: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+class BiographyRow(Base):
+    """One attempt to have a life story summed up (story/summary.py).
+
+    Kept apart from the simulation: the town never reads it, and what it cost is
+    counted here and not in the run's own budget.
+    """
+
+    __tablename__ = "biographies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    simulation_id: Mapped[str] = mapped_column(ForeignKey("simulations.id", ondelete="CASCADE"))
+    citizen_id: Mapped[str] = mapped_column(String(36))
+    tick: Mapped[int] = mapped_column(Integer)  # ticks finished when it was written
+    day: Mapped[int] = mapped_column(Integer)  # 0 is the first, for the limit per day
+    provider: Mapped[str] = mapped_column(String(80))
+    timeline_hash: Mapped[str] = mapped_column(String(40))
+    # None if it failed, or if the town has gone back to before it was written.
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    called: Mapped[bool] = mapped_column(Boolean)  # False for the mock's template
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    cost_micro_usd: Mapped[int] = mapped_column(BigInteger, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (Index("ix_biographies_sim_citizen", "simulation_id", "citizen_id"),)

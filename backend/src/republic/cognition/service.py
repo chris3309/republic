@@ -15,6 +15,7 @@ from functools import partial
 
 from pydantic import BaseModel, Field
 
+from republic.cognition.biography import BiographyRequest
 from republic.cognition.calls import CallGate, Stopwatch, stoppable
 from republic.cognition.mind import MindRequest
 from republic.cognition.performance import RequestMonitor
@@ -288,7 +289,9 @@ class CognitionService:
             ),
         )
 
-    def reserve_for(self, request: CognitionRequest | SpeechRequest | MindRequest) -> int:
+    def reserve_for(
+        self, request: CognitionRequest | SpeechRequest | MindRequest | BiographyRequest
+    ) -> int:
         # Custom providers may report usage without offering an advance quote.
         quote = getattr(self.provider, "cost_reserve", None)
         estimate = int(quote(request)) if quote is not None else 0
@@ -326,6 +329,29 @@ class CognitionService:
     ) -> SpeechRound:
         """Open the one round of model-written lines for this tick's conversations."""
         return SpeechRound(self, seconds, queue_full=queue_full)
+
+    # -- biographies (story/summary.py) ----------------------------------------
+    def write_biography(self, request: BiographyRequest) -> ProviderResult:
+        """One call for someone looking at the town, on the caller's own thread.
+
+        It gets the next free place at the gate, since someone is waiting for it at
+        their screen. The town waits for that one call at most. It changes nothing
+        the simulation reads: no statistics, no record, no charge to the run's
+        budget, and it does not count in how long a call usually takes.
+        """
+        write = getattr(self.provider, "write", None)
+        if write is None:
+            raise LookupError("provider cannot write biographies")
+        place = self.gate.enter(self.config.timeout_seconds, ahead=True)
+        if place is None:
+            raise QueueFullError
+        try:
+            result: ProviderResult = self.monitor.run(
+                self.monitor.start(request), partial(write, request)
+            )
+            return result
+        finally:
+            self.gate.leave(place)
 
     # -- questions to model minds (minds/desk.py) ------------------------------
     def can_answer(self) -> bool:

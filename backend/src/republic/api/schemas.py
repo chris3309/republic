@@ -32,6 +32,15 @@ from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicStats, CivicView, Law
 from republic.memory.models import Belief, Memory
 from republic.minds.models import Mind
+from republic.story.models import (
+    ImportantPerson,
+    Lesson,
+    MoneyTrail,
+    StoryGoal,
+    StoryPersonRef,
+    Summary,
+    Timeline,
+)
 from republic.world.grid import Location, Tile
 
 
@@ -371,6 +380,34 @@ class HousingView(BaseModel):
 
 class InsightView(Insight):
     confidence: float  # 0..1: how sure they are of it
+
+
+class LifeStory(FinishedTickView):
+    """One citizen's life, from the record of the run (story/)."""
+
+    as_of_time: str  # the simulated moment of `as_of_tick`
+    id: str
+    first_name: str
+    last_name: str
+    age: int
+    life_stage: str
+    appearance: Appearance
+    mind: Mind
+    character: str  # one line about what they are like, from when they were created
+    occupation: str
+    home_name: str
+    alive: bool
+    died_day: int | None
+    parents: list[StoryPersonRef]
+    children: list[StoryPersonRef]
+    timeline: Timeline
+    people: list[ImportantPerson]  # who mattered most, first
+    money: MoneyTrail
+    lessons: list[Lesson]
+    goals: list[StoryGoal]
+    # Set if what happened before that day is not on record any more.
+    record_from_day: int | None
+    summary: Summary | None  # a written biography, if someone asked for one
 
 
 class CitizenDetail(FinishedTickView):

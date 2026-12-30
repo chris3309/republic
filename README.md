@@ -313,6 +313,7 @@ explains why. These are emergent results of the current rules, not targets.
   directions, memories, beliefs with provenance, personality, action history.
   For a model mind: today's plan, what it is thinking about, and its latest
   decisions with who settled them and why.
+  "Read their life story" opens a page about them (see below).
   Buildings show their business, its owner, staff, residents and who is
   inside; citizen-founded shops also show the owner's latest price decision
   and what they put in and took out. Citizens who own or tried to start a
@@ -340,8 +341,14 @@ explains why. These are emergent results of the current rules, not targets.
   its count and the proposer's reasons, and charts of support, membership,
   laws and the treasury. The citizen inspector shows each adult's civic view
   and how they voted, with their reasons.
-- **Performance** shows live elapsed time for each decision or conversation
-  request and the most recent 100 completed calls per simulation. The average
+- **Life story**: a page per citizen with a dated timeline of the moments that
+  mattered, the people who mattered most and why, and where their money came from
+  and went. "Turning points" hides the smaller moments. "Write a biography" sums
+  the timeline up in one paragraph: by the model if the town uses one (one call,
+  see [docs/DECISION_ENGINE.md](docs/DECISION_ENGINE.md) for the limits),
+  otherwise by a template. Citizens never see it.
+- **Performance** shows live elapsed time for each decision, conversation or
+  biography request and the most recent 100 completed calls per simulation. The average
   and 95th percentile include failures, timeouts and time spent retrying.
   “Returned” means the provider answered, even if the simulation later rejected
   its output. Mock calls run locally. The panel refreshes once a second while
@@ -352,7 +359,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 406 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 441 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

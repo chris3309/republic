@@ -12,6 +12,11 @@ from __future__ import annotations
 import json
 import random
 
+from republic.cognition.biography import (
+    BiographyRequest,
+    template_biography,
+)
+from republic.cognition.biography import user_message as notes_of
 from republic.cognition.mind import AnswerForm, MindOption, MindRequest, user_message
 from republic.cognition.provider import (
     AllowedAction,
@@ -39,6 +44,15 @@ class MockCognitionProvider:
         return ProviderResult(
             raw_text=raw,
             tokens_in=estimate_tokens(user_message(request)),
+            tokens_out=estimate_tokens(raw),
+        )
+
+    def write(self, request: BiographyRequest) -> ProviderResult:
+        """A biography by template: the weightiest moments, one after the other."""
+        raw = json.dumps({"biography": template_biography(request)}, ensure_ascii=False)
+        return ProviderResult(
+            raw_text=raw,
+            tokens_in=estimate_tokens(notes_of(request)),
             tokens_out=estimate_tokens(raw),
         )
 

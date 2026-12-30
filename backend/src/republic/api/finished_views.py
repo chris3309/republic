@@ -6,7 +6,8 @@ views are built and kept, and a page that asks during the next tick gets those
 at once. Each says which tick it is from (`as_of_tick`).
 
 - Civics, relationships, families, agreements and minds: rebuilt after every tick.
-- Citizens someone looked at in the last minute: rebuilt after every tick.
+- Citizens someone looked at in the last minute, and the facts for the life stories
+  someone read: rebuilt after every tick.
 - Everyone else: as many as fit in a small share of the time the tick took,
   oldest first, so that a first click during a long tick has an answer too. It
   may be a few ticks old.
@@ -34,6 +35,7 @@ from republic.api.views import (
     relationship_graph,
 )
 from republic.simulation.engine import Simulation
+from republic.story.facts import story_facts
 
 RECENT_SECONDS = 60.0
 MAX_RECENT = 32
@@ -50,6 +52,9 @@ SHARED: dict[str, Callable[[Simulation], BaseModel]] = {
     "agreements": agreement_list,
     "agreements:open": lambda sim: agreement_list(sim, open_only=True),
 }
+
+
+STORY = "story:"  # followed by a citizen's id: the facts for their life story
 
 
 @dataclass(frozen=True)
@@ -73,10 +78,11 @@ class FinishedViews:
     def kept(self, key: str) -> FinishedView | None:
         return self._kept.get(key)
 
-    def looked_at(self, citizen_id: str) -> None:
+    def looked_at(self, key: str) -> None:
+        """`key`: a citizen's id, or `STORY` and their id."""
         with self._recent_lock:
-            self._recent[citizen_id] = monotonic()
-            self._recent.move_to_end(citizen_id)
+            self._recent[key] = monotonic()
+            self._recent.move_to_end(key)
             if len(self._recent) > MAX_RECENT:
                 self._recent.popitem(last=False)
 
@@ -85,10 +91,16 @@ class FinishedViews:
         tick = self.sim.clock.tick
         view = self._kept.get(key)
         if view is None or view.tick != tick:
-            make = SHARED.get(key)
-            model = make(self.sim) if make else citizen_detail(self.sim, self.sim.citizens[key])
-            view = self._kept[key] = FinishedView(tick, model.model_dump_json())
+            view = self._kept[key] = FinishedView(tick, self._make(key).model_dump_json())
         return view
+
+    def _make(self, key: str) -> BaseModel:
+        make = SHARED.get(key)
+        if make is not None:
+            return make(self.sim)
+        if key.startswith(STORY):
+            return story_facts(self.sim, self.sim.citizens[key.removeprefix(STORY)])
+        return citizen_detail(self.sim, self.sim.citizens[key])
 
     def refresh(self, tick_seconds: float) -> None:
         """At the end of a tick that took `tick_seconds`: rebuild what pages will ask for."""
@@ -96,9 +108,9 @@ class FinishedViews:
             self.build(key)
         now = monotonic()
         with self._recent_lock:
-            recent = [cid for cid, at in self._recent.items() if now - at < RECENT_SECONDS]
-        for cid in recent:
-            self.build(cid)
+            recent = [key for key, at in self._recent.items() if now - at < RECENT_SECONDS]
+        for key in recent:
+            self.build(key)
         spare = min(MAX_SPARE_SECONDS, max(MIN_SPARE_SECONDS, tick_seconds * SPARE_SHARE))
         stop_at = monotonic() + spare
 
@@ -110,3 +122,4 @@ class FinishedViews:
             if monotonic() >= stop_at:
                 break
             self.build(cid)
+            self.build(STORY + cid)

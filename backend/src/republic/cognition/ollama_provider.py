@@ -13,7 +13,8 @@ import time
 
 import httpx
 
-from republic.cognition import mind, prompt, speech
+from republic.cognition import biography, mind, prompt, speech
+from republic.cognition.biography import BiographyRequest
 from republic.cognition.http import ProviderError, post_json
 from republic.cognition.mind import MindRequest
 from republic.cognition.provider import CognitionRequest, ProviderResult, estimate_tokens
@@ -105,6 +106,14 @@ class OllamaCognitionProvider:
             mind.mind_messages(request),
             mind.mind_schema(request, bounded=True),
             request.seed,
+            request.max_tokens,
+        )
+
+    def write(self, request: BiographyRequest) -> ProviderResult:
+        return self.complete(
+            biography.biography_messages(request),
+            biography.biography_schema(bounded=True),
+            _seed(request.request_hash()),
             request.max_tokens,
         )
 

@@ -59,21 +59,32 @@ class CallGate:
         self._changed = threading.Condition()
         self._inside: dict[int, float] = {}  # place -> since when
         self._next = 0
+        self._ahead = 0  # callers waiting who go before everyone else
         # Called whenever a place becomes free, on the thread that freed it.
         self.on_free: list[Callable[[], None]] = []
 
-    def enter(self, wait: float = 0.0) -> int | None:
-        """A place, or None if there is none within `wait` seconds."""
+    def enter(self, wait: float = 0.0, *, ahead: bool = False) -> int | None:
+        """A place, or None if there is none within `wait` seconds.
+
+        `ahead` gets the next place that becomes free. Without it a waiting caller
+        may never get one: the town's questions take a free place at once.
+        """
         until = time.monotonic() + wait
         with self._changed:
-            while self._taken() >= max(1, self._places()):
-                left = until - time.monotonic()
-                if left <= 0:
-                    return None
-                self._changed.wait(left)
-            self._next += 1
-            self._inside[self._next] = time.monotonic()
-            return self._next
+            self._ahead += ahead  # Python note: True counts as 1
+            try:
+                while self._taken() >= max(1, self._places()) or (self._ahead and not ahead):
+                    left = until - time.monotonic()
+                    if left <= 0:
+                        return None
+                    self._changed.wait(left)
+                self._next += 1
+                self._inside[self._next] = time.monotonic()
+                return self._next
+            finally:
+                if ahead:
+                    self._ahead -= 1
+                    self._changed.notify_all()
 
     def leave(self, place: int) -> None:
         with self._changed:

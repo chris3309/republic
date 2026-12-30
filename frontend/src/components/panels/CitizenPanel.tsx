@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AsOf, Loading } from "@/components/ui/as-of";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import type {
   VentureView,
 } from "@/lib/types";
 import { MindSection } from "@/components/panels/MindSection";
+import { storyPath, townPath } from "@/lib/useTowns";
 import { credits, humanize } from "@/lib/utils";
 import { useCitizen } from "@/lib/viewCache";
 
@@ -643,6 +645,14 @@ export function CitizenPanel({
             </div>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-stone-400">{d.biography}</p>
+          <Link
+            href={storyPath(simId, citizenId)}
+            // So that the browser's Back button returns to this citizen.
+            onClick={() => window.history.replaceState(null, "", townPath(simId, citizenId))}
+            className="mt-1.5 inline-block text-[11px] text-amber-200 underline underline-offset-2 hover:text-amber-100"
+          >
+            Read their life story
+          </Link>
           {d.intention && (
             <p className="mt-1 text-[11px] text-stone-300">
               Intends to <span className="text-amber-100">{humanize(d.intention)}</span>

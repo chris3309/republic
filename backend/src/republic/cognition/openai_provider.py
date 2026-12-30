@@ -21,7 +21,8 @@ import time
 import httpx
 from pydantic import BaseModel
 
-from republic.cognition import mind, prompt, speech
+from republic.cognition import biography, mind, prompt, speech
+from republic.cognition.biography import BiographyRequest
 from republic.cognition.http import ProviderError, post_json
 from republic.cognition.mind import MindRequest
 from republic.cognition.provider import CognitionRequest, ProviderResult, estimate_tokens
@@ -109,13 +110,23 @@ class OpenAICognitionProvider:
             return self.max_output_tokens
         return min(wanted, self.max_output_tokens)
 
-    def cost_reserve(self, request: CognitionRequest | SpeechRequest | MindRequest) -> int:
+    def cost_reserve(
+        self, request: CognitionRequest | SpeechRequest | MindRequest | BiographyRequest
+    ) -> int:
         """Conservative allowance before dispatch, including schema and completion."""
         most = self.max_output_tokens
         if isinstance(request, MindRequest):
             most = self._most_tokens(request.max_tokens)
             body = self.payload(
                 mind.mind_messages(request), mind.mind_schema(request), "citizen_mind", most
+            )
+        elif isinstance(request, BiographyRequest):
+            most = self._most_tokens(request.max_tokens)
+            body = self.payload(
+                biography.biography_messages(request),
+                biography.biography_schema(),
+                "citizen_biography",
+                most,
             )
         elif isinstance(request, SpeechRequest):
             body = self.payload(
@@ -146,6 +157,14 @@ class OpenAICognitionProvider:
             mind.mind_messages(request),
             mind.mind_schema(request),
             "citizen_mind",
+            request.max_tokens,
+        )
+
+    def write(self, request: BiographyRequest) -> ProviderResult:
+        return self.complete(
+            biography.biography_messages(request),
+            biography.biography_schema(),
+            "citizen_biography",
             request.max_tokens,
         )
 

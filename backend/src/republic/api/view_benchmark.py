@@ -160,6 +160,7 @@ def _measure(
     person = sim.state.citizens[0].id
     paths = {
         "citizen": f"/citizens/{person}",
+        "life story": f"/citizens/{person}/story",
         "civics": "/civics",
         "relationships": "/relationships",
         "families": "/families",
