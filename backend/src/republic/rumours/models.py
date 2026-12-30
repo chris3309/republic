@@ -63,7 +63,7 @@ class PlantedBelief(BaseModel):
     tellings: int = 0
     changed: int = 0  # tellings that came out differently from what the teller believed
     last_told_tick: int | None = None
-    fined_id: str | None = None  # who the council fined over a planted accusation
+    fined_id: str | None = None  # who the council punished over a planted accusation
     # Decisions it had a part in, by kind: one of the recorded factors would have
     # been different without it.
     entered: dict[str, int] = {}

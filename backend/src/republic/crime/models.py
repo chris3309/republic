@@ -45,6 +45,10 @@ class Theft(BaseModel):
     fine: int = 0
     fine_paid: int = 0
     fine_transaction_seq: int | None = None
+    jail_days: int = 0
+    to_die: bool = False  # they were sentenced to death for it
+    executed_tick: int | None = None  # None after a sentence: not yet, or called off
+    warned: bool = False  # held to have done it, but no punishment applied
 
     @property
     def invented(self) -> bool:
@@ -59,6 +63,17 @@ class Guard(BaseModel):
     since_tick: int
     paid: int = 0  # credits so far
     unpaid_ticks: int = 0  # since this morning, with an empty treasury
+
+
+class Prisoner(BaseModel):
+    """Someone in jail, or waiting there to be executed."""
+
+    citizen_id: str
+    theft_id: str  # the one they were last sentenced for
+    institution_id: str  # whose law it is, and who feeds them
+    since_tick: int
+    until_tick: int  # when they are let go, or executed
+    to_die: bool = False
 
 
 class CrimeStats(BaseModel):
@@ -76,6 +91,14 @@ class CrimeStats(BaseModel):
     fines_paid: int = 0  # credits
     forgiven: int = 0
     guard_wages: int = 0  # credits
+    convicted: int = 0  # held to have done it and not let off as hungry
+    jailed: int = 0  # sentences, not people
+    wrongly_jailed: int = 0
+    condemned: int = 0  # sentenced to death
+    executed: int = 0
+    wrongly_executed: int = 0
+    warned: int = 0
+    jail_food: int = 0  # credits, from the treasury and from prisoners
     archived: int = 0  # thefts too long ago to be kept on record
 
 
@@ -86,4 +109,5 @@ class CrimeState(BaseModel):
     # They count as no theft anywhere, but people can be fined for them.
     invented: list[Theft] = []
     guards: list[Guard] = []
+    prisoners: list[Prisoner] = []
     stats: CrimeStats = Field(default_factory=CrimeStats)

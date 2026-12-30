@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Activity, Citizen, LifeStage
 from republic.agents.knowledge import MEALS_PER_DAY, food_price_at, known_groceries
 from republic.agents.observation import Beat, CrimeObservation, Mark
-from republic.crime import justice
-from republic.crime.record import believed_law, fines_heard_of, on_duty
+from republic.crime import guards, lawbook
+from republic.crime.record import believed_law, on_duty, punishments_heard_of
 from republic.crime.stealing import within_reach
 from republic.economy.ledger import CURRENCY, FOOD
 from republic.housing.registry import is_house
@@ -27,9 +27,9 @@ MOST_PEOPLE = 2  # people at hand, and homes, they consider: the ones they like 
 KNOWN_WELL = 0.15  # familiarity from which people know where someone lives
 # How likely people expect to be noticed where they cannot look yet.
 SHOP_WATCHED, HOME_WATCHED = 0.6, 0.3
-# How likely people think a thief is to be fined: with a law but no news of
-# anyone being fined, more with every fine they heard of, and with guards about.
-CAUGHT, CAUGHT_PER_FINE, CAUGHT_WITH_GUARDS, MOST_CAUGHT = 0.15, 0.12, 0.15, 0.8
+# How likely people think a thief is to be punished: with a law but no news of
+# anyone being punished, more with every case they heard of, and with guards about.
+CAUGHT, CAUGHT_PER_CASE, CAUGHT_WITH_GUARDS, MOST_CAUGHT = 0.15, 0.12, 0.15, 0.8
 
 
 def crime_observation(sim: Simulation, c: Citizen, food_price: int) -> CrimeObservation | None:
@@ -37,19 +37,22 @@ def crime_observation(sim: Simulation, c: Citizen, food_price: int) -> CrimeObse
         return None
     beat = None
     if on_duty(sim, c):
-        beat = Beat(justice.beat(sim, c), 60 - sim.clock.minute_of_day % 60)
-    fine = believed_law(c, justice.FINE_LAW)
+        beat = Beat(guards.beat(sim, c), 60 - sim.clock.minute_of_day % 60)
+    fine = believed_law(c, lawbook.FINE_LAW)
+    days, death = believed_law(c, lawbook.JAIL_LAW), believed_law(c, lawbook.DEATH_LAW)
     caught = 0.0
-    if fine > 0:
-        caught = CAUGHT + CAUGHT_PER_FINE * fines_heard_of(c)
-        caught += CAUGHT_WITH_GUARDS if believed_law(c, justice.GUARD_LAW) > 0 else 0.0
+    if fine > 0 or days > 0 or death > 0:
+        caught = CAUGHT + CAUGHT_PER_CASE * punishments_heard_of(c)
+        caught += CAUGHT_WITH_GUARDS if believed_law(c, lawbook.GUARD_LAW) > 0 else 0.0
     return CrimeObservation(
         marks=(*_shops(sim, c), *_people(sim, c, food_price), *_homes(sim, c, food_price)),
         fine=fine,
         caught=min(MOST_CAUGHT, caught),
-        spared_from_hunger=believed_law(c, justice.MERCY_LAW) or None,
+        spared_from_hunger=believed_law(c, lawbook.MERCY_LAW) or None,
         baseline=sim.cfg.crime.baseline,
         beat=beat,
+        jail_days=days,
+        death_after=max(1, death - c.convictions) if death > 0 else 0,
     )
 
 

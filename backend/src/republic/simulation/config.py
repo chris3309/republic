@@ -617,6 +617,10 @@ class CrimeConfig(BaseModel):
     sure_enough: float = Field(default=0.4, ge=0.0, le=1.0)
     # Days after a theft during which someone can still be fined for it.
     trial_days: int = Field(default=4, ge=1)
+    # Whether a council may pass laws that send thieves to jail, or to their
+    # death (crime/sentences.py). Off: it can only fine them.
+    jail: bool = False
+    executions: bool = False
     # When guards patrol.
     guard_start_minute: int = Field(default=9 * 60, ge=0, lt=24 * 60)
     guard_end_minute: int = Field(default=19 * 60, gt=0, le=24 * 60)

@@ -125,6 +125,8 @@ RULES: dict[str, Rule] = {
     EventType.THEFT_DISCOVERED: Rule("crime", 0.4, together=_same_people),
     EventType.THEFT_PUNISHED: Rule("crime", 0.85, aside=0.6),
     EventType.THEFT_FORGIVEN: Rule("crime", 0.75),
+    EventType.THEFT_WARNED: Rule("crime", 0.7, aside=0.45),
+    EventType.LEFT_JAIL: Rule("crime", 0.8),
     EventType.GUARD_HIRED: Rule("work", 0.75),
     EventType.GUARD_LEFT: Rule("work", 0.6),
     # Goals and lessons.

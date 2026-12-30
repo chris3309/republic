@@ -262,6 +262,53 @@ def ring_of_gyges_with_theft() -> ExperimentSpec:
     )
 
 
+def crime_and_punishment() -> ExperimentSpec:
+    return ExperimentSpec(
+        name="crime_and_punishment",
+        title="Crime and punishment",
+        question="Do people steal less where thieves can go to jail, or be put to death, and "
+        "what else does it do to a town?",
+        description="People can steal in all three towns. In the first a council can only fine "
+        "them; in the second it can also vote for jail; in the third for the death penalty as "
+        "well. Whether it does is up to its members.",
+        days=40,
+        arms=[
+            Arm(name="baseline", description="Fines only.", overrides=dict(THEFT)),
+            Arm(
+                name="jail",
+                description="A council may also send thieves to jail.",
+                overrides={**THEFT, "crime.jail": True},
+            ),
+            Arm(
+                name="executions",
+                description="A council may also vote for jail and for the death penalty.",
+                overrides={**THEFT, "crime.jail": True, "crime.executions": True},
+            ),
+        ],
+        focus=[
+            "thefts",
+            "theft_worth",
+            "theft_fines",
+            "jail_terms",
+            "wrong_jail_terms",
+            "executions",
+            "wrong_executions",
+            "population",
+            "mean_trust",
+            "council_members",
+            "unemployment_rate",
+            "gini",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "The towns only differ from the day a council passes such a law, which many never do: "
+            "look at the laws of each run and not only at the mean.",
+            "People fear a punishment they know of. There is no revenge, no escape and no police "
+            "investigation, and nobody changes for the better or worse in jail.",
+        ],
+    )
+
+
 def state_of_nature() -> ExperimentSpec:
     return ExperimentSpec(
         name="state_of_nature",
@@ -721,6 +768,7 @@ PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "tower_of_babel": tower_of_babel,
     "ring_of_gyges": ring_of_gyges,
     "ring_of_gyges_with_theft": ring_of_gyges_with_theft,
+    "crime_and_punishment": crime_and_punishment,
     "veil_of_ignorance": veil_of_ignorance,
     "state_of_nature": state_of_nature,
     "automation": automation,

@@ -62,6 +62,8 @@ LAW: Words = {
     "severity": ("thieves deserve no less", "it is hard on people who may be in need"),
     "own_thefts": ("it would be good for you if you are caught", "it could hit you as well"),
     "redress": ("you might get back what you lost", "you would not get back what you lost"),
+    "mercy": ("nobody should die for stealing", "nobody should die for stealing"),
+    "own_people": ("it has hit people you care about", "it has hit people you care about"),
     "own_job": ("you could do with that work", "that work would be gone"),
     "own_hunger": ("you may need it yourself", "you would lose it when you need it"),
     "victims": ("it is fairer to those who were robbed", "it is unfair to those who were robbed"),

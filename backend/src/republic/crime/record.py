@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
-from republic.crime.models import Guard, Theft
+from republic.crime.models import Guard, Prisoner, Theft
 from republic.economy.ledger import FOOD
 from republic.memory.models import Belief
 from republic.memory.store import belief_int
@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
 THEFT_KEY = "theft:"  # + the theft's id; the value is who they think did it
 FINED_KEY = "fined:"  # + the theft's id; the value is the fine in credits
+JAILED_KEY = "jailed:"  # + the theft's id; the value is the days in jail
+EXECUTED_KEY = "executed:"  # + the theft's id; the value is always 1
+PUNISHED_KEYS = (FINED_KEY, JAILED_KEY, EXECUTED_KEY)
 
 
 def theft_by_id(sim: Simulation, theft_id: str) -> Theft | None:
@@ -38,9 +41,31 @@ def accusations(c: Citizen) -> dict[str, Belief]:
     }
 
 
-def fines_heard_of(c: Citizen) -> int:
-    """Thefts they heard someone was fined for."""
-    return sum(key.startswith(FINED_KEY) for key in c.beliefs)
+def punishments_heard_of(c: Citizen) -> int:
+    """Thefts they heard someone was punished for, in whatever way."""
+    # A dict used as an ordered set: someone both fined and jailed counts once.
+    return len({key.partition(":")[2]: None for key in c.beliefs if key.startswith(PUNISHED_KEYS)})
+
+
+def dear_ones_punished(sim: Simulation, c: Citizen, prefix: str) -> float:
+    """0..1.5: how much the people they know to have been jailed (or executed)
+    mean to them. It fades when the theft goes off the record."""
+    total = 0.0
+    for key in c.beliefs:
+        theft = theft_by_id(sim, key.removeprefix(prefix)) if key.startswith(prefix) else None
+        if theft is None or theft.punished_id is None:
+            continue
+        rel = c.relationships.get(theft.punished_id)
+        if theft.punished_id == c.id or (rel is not None and (rel.is_family or rel.is_partner)):
+            total += 1.0
+        elif rel is not None:
+            total += max(0.0, rel.affinity)
+    return min(1.5, total)
+
+
+def sentence_of(sim: Simulation, c: Citizen) -> Prisoner | None:
+    """Their time in jail, if they are serving any."""
+    return next((p for p in sim.state.crime.prisoners if p.citizen_id == c.id), None)
 
 
 def believed_law(c: Citizen, rule_type: str) -> int:
@@ -98,6 +123,11 @@ def describe_belief(sim: Simulation, key: str, value: object) -> str | None:
         theft = theft_by_id(sim, key.removeprefix(FINED_KEY))
         who = sim.name_of(theft.punished_id) if theft and theft.punished_id else "someone"
         return f"that {who} was fined {value} credits for theft"
+    for prefix, what in ((JAILED_KEY, "sent to jail"), (EXECUTED_KEY, "executed")):
+        if key.startswith(prefix):
+            theft = theft_by_id(sim, key.removeprefix(prefix))
+            who = sim.name_of(theft.punished_id) if theft and theft.punished_id else "someone"
+            return f"that {who} was {what} for theft"
     if not key.startswith(THEFT_KEY):
         return None
     theft = theft_by_id(sim, key.removeprefix(THEFT_KEY))

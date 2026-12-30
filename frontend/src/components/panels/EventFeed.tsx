@@ -70,6 +70,8 @@ const TYPES = [
   "theft_discovered",
   "theft_punished",
   "theft_forgiven",
+  "theft_warned",
+  "left_jail",
   "guard_hired",
   "guard_left",
   "fell_ill",

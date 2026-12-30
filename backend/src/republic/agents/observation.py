@@ -171,10 +171,14 @@ class Beat:
 class CrimeObservation:
     marks: tuple[Mark, ...]
     fine: int  # what they believe thieves are fined (0: they know of no fine)
-    caught: float  # 0..1: how likely they think thieves are to be fined
+    caught: float  # 0..1: how likely they think thieves are to be punished
     spared_from_hunger: int | None  # they believe thieves this hungry are let off
     baseline: float
     beat: Beat | None = None  # only for guards on duty
+    jail_days: int = 0  # what they believe thieves get (0: they know of no jail)
+    # They believe that being caught this many more times would cost their life
+    # (1: the next time; 0: they know of no death penalty).
+    death_after: int = 0
 
 
 @dataclass(frozen=True, slots=True)
