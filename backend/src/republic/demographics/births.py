@@ -12,6 +12,7 @@ carries. Children inherit a blend of their parents' traits plus noise.
 from __future__ import annotations
 
 import math
+import re
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import (
@@ -227,7 +228,8 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
     pa, pb = all_parents[0], all_parents[-1]
     home_id = parents[0].home_id
     home = sim.locations[home_id]
-    last = rng.choice([p.last_name.split(" ")[0] for p in all_parents])
+    # Without the number that sets namesakes apart ("Cobb 2").
+    last = rng.choice([re.sub(r" \d+$", "", p.last_name) for p in all_parents])
     first, last = unused_name(sim.state.citizens, last, rng)
     personality = Personality(
         **{

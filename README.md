@@ -38,7 +38,8 @@ docker compose up --build
 
 Then open http://localhost:3000. The start page explains the main settings
 (citizens, seed, government, theft, model minds, speed) and founds the town when you
-press **Found the town**; towns you already have are listed beside it. Set
+press **Found the town**; towns you already have are listed beside it. Tick
+**Choose names and ages** there to name the first citizens yourself. Set
 `CREATE_FIRST_TOWN=true` to have the server create and run a 20-citizen town by
 itself instead. Data lives in PostgreSQL (the image includes pgvector for later).
 
@@ -366,7 +367,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 538 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 565 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

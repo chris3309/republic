@@ -50,6 +50,14 @@ Movement:
 - Identity: UUID, unique name, age (founders 18–74), home, household,
   generated biography and appearance. Founders get a birth date spread through
   their year of age; citizens born during the run are described in §8.
+- Chosen names and ages (optional, `founders` in the config): the start page can
+  set the first name, last name and age (18–100) of any founder, by their place in
+  the list. Whatever is left out stays as the seed draws it. The draws are made
+  either way, so a choice for one person changes nobody else's name, character,
+  home or luck at the start. A drawn name that somebody picked for another person
+  gives way to the next one on the list. Housemates with the same last name are
+  family, picked or drawn. Founders are always adults: a child would have no
+  parents in town.
 - Personality: Big Five plus ambition, risk tolerance, honesty, empathy,
   patience, greed, curiosity, loyalty, aggressiveness and desire for status.
   Each is drawn from a normal distribution (mean 0.5, sd 0.18) clipped to 0..1.

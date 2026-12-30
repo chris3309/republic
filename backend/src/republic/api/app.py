@@ -25,11 +25,14 @@ from republic.api.finished_views import STORY
 from republic.api.life_story import life_story
 from republic.api.manager import ManagedSimulation, SimulationManager
 from republic.api.schemas import (
+    MAX_POPULATION,
+    MIN_POPULATION,
     AgreementList,
     CitizenDetail,
     CivicOverview,
     ControlRequest,
     CreateSimulation,
+    DrawnFounder,
     FamilyOverview,
     LifeStory,
     MindsView,
@@ -48,6 +51,7 @@ from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
 from republic.simulation.config import MindsConfig, SimulationConfig, government_preset
+from republic.simulation.engine import preview_founders
 from republic.story.build import Told
 from republic.story.facts import StoryFacts
 from republic.story.models import Summary
@@ -163,9 +167,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """What the start page suggests for a new town, and the model it would use."""
         return manager.new_town_defaults()
 
+    @app.get("/api/new-town/founders")
+    def drawn_founders(
+        population: Annotated[int, Query(ge=MIN_POPULATION, le=MAX_POPULATION)], seed: int = 42
+    ) -> list[DrawnFounder]:
+        """Who would found a town of this size with this seed, in order."""
+        config = SimulationConfig(seed=seed, population=population)
+        return [
+            DrawnFounder(first_name=c.first_name, last_name=c.last_name, age=c.age, home=home)
+            for c, home in preview_founders(config)
+        ]
+
     @app.post("/api/simulations", status_code=201)
     async def create_simulation(body: CreateSimulation) -> SimulationSummary:
-        config = SimulationConfig(name=body.name, seed=body.seed, population=body.population)
+        config = SimulationConfig(
+            name=body.name, seed=body.seed, population=body.population, founders=body.founders
+        )
         config.institutions = government_preset(body.government)
         config.minds.model_share = body.model_share
         config.minds.wait = body.minds_wait

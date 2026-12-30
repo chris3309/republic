@@ -79,6 +79,7 @@ from republic.simulation.state import Deposit, EventLogState, WorldState
 from republic.world.generation import generate_town
 from republic.world.grid import Location, LocationKind, Tile, TileType
 from republic.world.pathfinding import Pathfinder
+from republic.world.town import Town
 
 CATEGORY: dict[EventType, EventCategory] = {
     EventType.SIMULATION_STARTED: EventCategory.SYSTEM,
@@ -218,6 +219,27 @@ def _provider_for_saved_run(state: WorldState) -> CognitionProvider:
         return UnavailableProvider(name, str(exc))
 
 
+def _first_people(config: SimulationConfig, rngs: RngStreams) -> tuple[Town, list[Citizen]]:
+    """The town as it is built, and the people who move in."""
+    cap = config.world.house_capacity
+    founder_houses = math.ceil(config.population / cap)
+    extra = (
+        math.ceil(founder_houses * config.housing.vacant_house_share)
+        if config.housing.enabled
+        else 0
+    )
+    town = generate_town(config.population, cap, rngs.world, extra_houses=extra)
+    houses = town.by_kind(LocationKind.HOUSE)[:founder_houses]
+    return town, generate_citizens(config.population, houses, cap, rngs.init, config.founders)
+
+
+def preview_founders(config: SimulationConfig) -> list[tuple[Citizen, str]]:
+    """Who would found this town, each with the name of their home. Creates nothing."""
+    town, citizens = _first_people(config, RngStreams(config.seed))
+    homes = {house.id: house.name for house in town.by_kind(LocationKind.HOUSE)}
+    return [(c, homes[c.home_id]) for c in citizens]
+
+
 class Simulation:
     # -- construction ------------------------------------------------------
     def __init__(self, state: WorldState, provider: CognitionProvider | None = None) -> None:
@@ -270,16 +292,7 @@ class Simulation:
         transaction_sink: TransactionSink | None = None,
     ) -> Simulation:
         rngs = RngStreams(config.seed)
-        cap = config.world.house_capacity
-        founder_houses = math.ceil(config.population / cap)
-        extra = (
-            math.ceil(founder_houses * config.housing.vacant_house_share)
-            if config.housing.enabled
-            else 0
-        )
-        town = generate_town(config.population, cap, rngs.world, extra_houses=extra)
-        houses = town.by_kind(LocationKind.HOUSE)[:founder_houses]
-        citizens = generate_citizens(config.population, houses, cap, rngs.init)
+        town, citizens = _first_people(config, rngs)
         assign_birth_ticks(citizens, config.demographics, config.ticks_per_year, rngs.demographics)
         eco = config.economy
         pop = config.population

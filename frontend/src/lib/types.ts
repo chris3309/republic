@@ -31,6 +31,8 @@ export interface NewTownDefaults {
   population: number;
   min_population: number;
   max_population: number;
+  min_founder_age: number;
+  max_founder_age: number;
   speed: number;
   /** Simulated minutes in one tick. */
   tick_minutes: number;
@@ -42,6 +44,21 @@ export interface NewTownDefaults {
   cognition_provider: string;
   /** Why that provider cannot be set up on the server, if it can't. */
   cognition_problem: string | null;
+}
+
+/** What was picked for one founding citizen of a new town; null is "as drawn". */
+export interface ChosenFounder {
+  first_name: string | null;
+  last_name: string | null;
+  age: number | null;
+}
+
+/** Someone a seed would put into a new town, before anything is picked for them. */
+export interface DrawnFounder {
+  first_name: string;
+  last_name: string;
+  age: number;
+  home: string;
 }
 
 /** Starting conditions for government (`government_preset` in the API). */

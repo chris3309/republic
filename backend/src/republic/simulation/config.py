@@ -12,6 +12,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field, model_validator
 
+from republic.agents.founders import ChosenFounder, check_founders
+
 
 class WealthDistribution(StrEnum):
     EQUAL = "equal"
@@ -668,6 +670,8 @@ class SimulationConfig(BaseModel):
     name: str = "Republic"
     seed: int = 42
     population: int = Field(default=20, ge=2, le=2000)
+    # Names and ages picked for the first founding citizens, in order.
+    founders: list[ChosenFounder] = []
     tick_minutes: int = Field(default=15, ge=1, le=240)
     start_time: datetime = datetime(2030, 3, 1, 6, 0)
     needs: NeedsConfig = NeedsConfig()
@@ -693,6 +697,11 @@ class SimulationConfig(BaseModel):
     invariant_check_interval: int = 0
     # In-memory event tail length (older events only live in sinks).
     event_buffer: int = 5000
+
+    @model_validator(mode="after")
+    def _founders_fit(self) -> SimulationConfig:
+        check_founders(self.founders, self.population)
+        return self
 
     @property
     def ticks_per_day(self) -> int:
