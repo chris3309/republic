@@ -19,6 +19,7 @@ from republic.agents.actions import Action, ActionKind, Scored
 from republic.agents.citizen import Activity, Citizen, IntentionKind, LifeStage
 from republic.agents.observe_choices import decision_observation
 from republic.agents.utility import score_candidates
+from republic.cognition.mind import MindRequest
 from republic.cognition.service import ReplayCognitionProvider
 from republic.cognition.speech import MoveKind
 from republic.crime import accusations, stealing, witnesses
@@ -27,6 +28,7 @@ from republic.crime.record import THEFT_KEY
 from republic.economy.business import Business, BusinessKind
 from republic.economy.ledger import CURRENCY, FOOD
 from republic.events.models import EventType
+from republic.housing.registry import is_house
 from republic.memory.models import KnowledgeSource
 from republic.memory.store import belief_value, believe
 from republic.minds.desk import is_waiting
@@ -518,6 +520,37 @@ def test_the_model_decides_whether_they_steal(steals: bool) -> None:
     assert len(provider.asked) == asked
 
 
+@pytest.mark.parametrize("at_home", [True, False])
+def test_robbing_someone_in_person_and_at_home_are_two_options(at_home: bool) -> None:
+    def pick(request: MindRequest) -> str:
+        option = next(
+            o for o in request.options if ("home of" in o.text) == at_home and o.key != "leave_it"
+        )
+        return picking(option.key)(request)
+
+    provider = Scripted(pick)
+    sim, thief, _ = tempted(provider)
+    # Someone from another house, whose home the thief knows.
+    victim = next(
+        o
+        for o in sim.state.citizens
+        if o.is_adult and o.home_id != thief.home_id and is_house(sim, o.home_id)
+    )
+    alone(sim, [thief, victim])
+    give(sim, victim, food=5, money=1000)
+    thief.relationship(victim.id).familiarity = 0.5  # they know where the victim lives
+    think(sim, thief)
+    keys = [o.key for o in provider.asked[0].options]
+    texts = [o.text for o in provider.asked[0].options]
+    assert len(keys) == len(set(keys))
+    assert any("home of" in t for t in texts) and any(
+        victim.name in t and "home" not in t for t in texts
+    )
+    next_tick(sim, 0.05)
+    assert thief.intention is not None and thief.intention.kind == IntentionKind.STEAL
+    assert (thief.intention.location_id == victim.home_id) == at_home
+
+
 def test_only_model_minds_are_asked_about_stealing() -> None:
     config = SimulationConfig(population=16, seed=3)
     config.crime.enabled, config.crime.baseline = True, 0.6
@@ -641,3 +674,12 @@ def test_what_someone_believes_is_not_changed_by_better_known_facts() -> None:
     believe(believer, key, innocent.id, KnowledgeSource.EXPERIENCE, sim.clock.tick, confidence=0.9)
     assert not accusations.learn(sim, believer, theft, theft.thief_id, KnowledgeSource.HEARSAY, 0.3)
     assert belief_value(believer, key) == innocent.id
+
+
+def test_guard_hours_must_be_in_order() -> None:
+    from pydantic import ValidationError
+
+    from republic.simulation.config import CrimeConfig
+
+    with pytest.raises(ValidationError):
+        CrimeConfig(guard_start_minute=19 * 60, guard_end_minute=9 * 60)

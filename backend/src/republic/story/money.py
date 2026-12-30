@@ -30,7 +30,7 @@ CAME_FROM = {
     "deal": "Deals with others",
     "redistribution": "A redistribution of money",
     "theft": "Stolen from others",
-    "theft_fine": "Paid by people who robbed them",
+    "theft_fine": "Fines from people held to have robbed them",
     "guard_wage": "Pay as a town guard",
 }
 WENT_TO = {

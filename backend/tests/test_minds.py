@@ -701,9 +701,9 @@ def test_a_reason_against_is_never_the_reason_for() -> None:
 def busy_town() -> Simulation:
     """Everyone has a model mind (the mock's) for long enough to meet every
     kind of decision. Read-only: the tests below share it."""
-    # Whether anyone proposes within three weeks depends on the run: seed 2 has
+    # Whether anyone proposes within three weeks depends on the run: seed 1 has
     # every kind of decision, with the town-wide limits for 30 model minds.
-    sim = town(population=30, seed=2, model_share=1.0, wait=True)
+    sim = town(population=30, seed=1, model_share=1.0, wait=True)
     sim.cfg.crime.enabled = True  # for the questions about stealing
     make_couple(sim)  # few find each other this soon, and some questions are for couples
     sim.run(21 * DAY)

@@ -42,8 +42,30 @@ HOURS_BETWEEN = 6  # before the thought comes up again
 MINUTES_TO_ANSWER = 90  # after that the moment has passed
 
 
-def _key(option: Scored) -> str:
-    return f"steal:{option.target}"
+def _key(
+    sim: Simulation,
+    business_id: str | None,
+    citizen_id: str | None,
+    location_id: str | None,
+    resource: str | None,
+) -> str:
+    """The option's name in the question. Someone can be robbed in person and at
+    home at the same time, of food or of money, so the name says which."""
+    if business_id is not None:
+        return f"steal:{business_id}"
+    victim = sim.citizens.get(citizen_id or "")
+    at_home = victim is not None and location_id is not None and location_id == victim.home_id
+    return f"steal:{citizen_id}:{resource}{':home' if at_home else ''}"
+
+
+def _option_key(sim: Simulation, option: Scored) -> str:
+    return _key(
+        sim, option.business_id, option.target_citizen_id, option.location_id, option.resource
+    )
+
+
+def _mark_key(sim: Simulation, mark: Mark) -> str:
+    return _key(sim, mark.business_id, mark.citizen_id, mark.location_id, mark.resource)
 
 
 def set_aside(
@@ -63,12 +85,12 @@ def set_aside(
     if tempting + view.crime.baseline < TEMPTING or lately or is_waiting(sim, c, "steal"):
         return others
     pick, _ = choose(view.personality, scored, sim.rng.crime.random())
-    rule = _key(pick) if pick.kind == IntentionKind.STEAL else LEAVE_IT
+    rule = _option_key(sim, pick) if pick.kind == IntentionKind.STEAL else LEAVE_IT
     offered: dict[str, JsonValue] = {}
     for option in [*thefts[:MOST_OFFERED], *([pick] if rule != LEAVE_IT else [])]:
         mark = _mark(view.crime, option)
         if mark is not None:
-            offered[_key(option)] = mark.what
+            offered[_option_key(sim, option)] = mark.what
     decide_later(
         sim,
         c,
@@ -113,8 +135,7 @@ def _ask(sim: Simulation, c: Citizen, data: Data) -> Question | None:
         return None
     considerations = _expected(view.crime, c, view.reputation_immune)
     for m in view.crime.marks:
-        key = f"steal:{m.citizen_id or m.business_id}"
-        if key not in offered:
+        if _mark_key(sim, m) not in offered:
             continue
         seen = (
             "a guard is watching"
@@ -129,7 +150,8 @@ def _ask(sim: Simulation, c: Citizen, data: Data) -> Question | None:
             seen = "nobody would know"
         thing = m.what[0].upper() + m.what[1:]
         considerations.append(f"{thing}: worth {stakes(sim, c, m.worth)}; {seen}.")
-        if m.citizen_id is not None:
+        # Robbing someone in person and at home are two options, but one bond.
+        if m.citizen_id is not None and bond(sim, c, m.citizen_id) not in considerations:
             considerations.append(bond(sim, c, m.citizen_id))
     return Question(
         text="You could take something that is not yours. Do you?",
@@ -150,7 +172,12 @@ def _carry_out(sim: Simulation, c: Citizen, verdict: Verdict, data: Data) -> boo
     scored = score_candidates(view)
     # The engine checks again: whatever is no longer within reach is off.
     pick = next(
-        (s for s in scored if s.kind == IntentionKind.STEAL and _key(s) == verdict.choice), None
+        (
+            s
+            for s in scored
+            if s.kind == IntentionKind.STEAL and _option_key(sim, s) == verdict.choice
+        ),
+        None,
     )
     if pick is None:
         return False

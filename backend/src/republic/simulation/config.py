@@ -621,6 +621,13 @@ class CrimeConfig(BaseModel):
     # Thefts stay on record (and in the API) for this many days.
     history_days: int = Field(default=10, ge=1)
 
+    @model_validator(mode="after")
+    def _guard_hours(self) -> CrimeConfig:
+        # Otherwise guards would never be on duty, yet still be paid for a day.
+        if self.guard_end_minute <= self.guard_start_minute:
+            raise ValueError("guard_end_minute must be after guard_start_minute")
+        return self
+
 
 class StoryConfig(BaseModel):
     """Biographies written on demand for the life story page (story/summary.py).
