@@ -63,6 +63,7 @@ GROUP_LABELS = {
     "children": "Children",
     "friends_each": "Friends each",
     "council_seats": "Council seats",
+    "thefts": "Thefts committed",
     "model_calls": "Model calls",
     "model_fallbacks": "Decisions left to the rules",
 }
@@ -108,6 +109,16 @@ LABELS = {
     "owner_mean_balance": "Owners' mean savings",
     "homeless": "Homeless",
     "home_ownership_rate": "Home ownership",
+    "thefts": "Thefts",
+    "theft_worth": "Worth of what was stolen",
+    "thefts_detected": "Thefts somebody saw",
+    "thefts_noticed": "Thefts the victim noticed",
+    "wrongly_blamed": "Thefts blamed on an innocent",
+    "theft_fines": "Fines for theft",
+    "wrong_fines": "Fines for the wrong person",
+    "theft_fines_paid": "Fines paid (credits)",
+    "theft_forgiven": "Let off as hungry",
+    "guards": "Town guards",
 }
 
 
@@ -260,6 +271,7 @@ def summarize(result: ExperimentResult, metrics: list[str] | None = None) -> Sum
                     "mean_wealth_rank": sum(ranks) / len(ranks) if ranks else None,
                     "mean_promises_kept": sum(s.promises_kept for s in outs) / len(outs),
                     "mean_promises_broken": sum(s.promises_broken for s in outs) / len(outs),
+                    "mean_thefts": sum(s.thefts for s in outs) / len(outs),
                 }
             )
         arms.append(summary)
@@ -423,8 +435,9 @@ def render_markdown(s: Summary) -> str:
         lines += [
             "## Followed citizens",
             "",
-            "| Arm | Citizen | Alive (share) | Savings | Wealth rank | Promises kept | Broken |",
-            "|---|---|---|---|---|---|---|",
+            "| Arm | Citizen | Alive (share) | Savings | Wealth rank | Promises kept | Broken "
+            "| Thefts |",
+            "|---|---|---|---|---|---|---|---|",
         ]
         for a in s.arms:
             for sub in a.subjects:
@@ -434,7 +447,8 @@ def render_markdown(s: Summary) -> str:
                     f"| {fmt(_num(sub['alive_share']))} | {fmt(_num(sub['mean_balance']))} "
                     f"| {fmt(_num(rank)) if rank is not None else 'n/a'} "
                     f"| {fmt(_num(sub['mean_promises_kept']))} "
-                    f"| {fmt(_num(sub['mean_promises_broken']))} |"
+                    f"| {fmt(_num(sub['mean_promises_broken']))} "
+                    f"| {fmt(_num(sub['mean_thefts']))} |"
                 )
         lines += [
             "",

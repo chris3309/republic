@@ -113,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         default_minds=MindsConfig(
             model_share=settings.default_model_share, wait=settings.default_minds_wait
         ),
+        default_theft=settings.default_theft,
         create_first_town=settings.create_first_town,
     )
 
@@ -168,6 +169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         config.institutions = government_preset(body.government)
         config.minds.model_share = body.model_share
         config.minds.wait = body.minds_wait
+        config.crime.enabled = body.theft
         try:
             m = manager.create(config, speed=body.speed, running=body.start)
         except ProviderConfigError as exc:

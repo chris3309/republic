@@ -61,6 +61,7 @@ from republic.cognition.speech import (
     parse_speech,
 )
 from republic.cognition.triggers import sanitize
+from republic.crime import accusations
 from republic.economy.ledger import FOOD
 from republic.events.models import EventType
 from republic.memory.models import Belief, KnowledgeSource, MemoryKind
@@ -277,6 +278,10 @@ def available_moves(
                 ref=o,
                 target=name,
             )
+    if convo is not None and sim.cfg.crime.enabled:
+        for key, what in accusations.to_tell(sim, c, others):
+            if key not in plan.mentioned:
+                add(MoveKind.ACCUSE, f"Tell them {what}", ref=key)
     if convo is not None and sim.cfg.agreements.enabled:
         for key, value in agreements.word_facts(sim, c, plan.present):
             if key in plan.mentioned:
@@ -398,6 +403,9 @@ def _rule_turn(
                 if broke
                 else 0.15 * (0.5 + p.extraversion)
             )
+        elif m.kind == MoveKind.ACCUSE:
+            # News like that is hard to keep to oneself, above all for the victim.
+            w = 1.1 * (0.5 + p.extraversion) * (0.7 + 0.6 * (1.0 - p.agreeableness))
         else:  # LEAVE
             w = max(0.0, 0.2 * turn * (1.3 - p.extraversion))
             if speaker.needs.social < 15:
@@ -479,6 +487,10 @@ def _rule_text(
         if heard:
             return f"I heard {subject} keeps their word."
         return f"{subject} kept their word with me."
+    if move.kind == MoveKind.ACCUSE:
+        what = accusations.in_words(sim, speaker, move.ref or "")
+        first_hand = accusations.saw_it(speaker, move.ref or "")
+        return f"I saw it myself: {what}." if first_hand else f"They say {what}."
     if move.kind == MoveKind.LEAVE:
         return "I'm done here." if word == Tone.HOSTILE else "I should get going."
     # CHAT
@@ -639,7 +651,8 @@ def plan(sim: Simulation, convo: Conversation, speech: SpeechRound | None = None
         )
         if speaker.id not in state.spoken:
             state.spoken.append(speaker.id)
-        if move.kind in (MoveKind.SHARE, MoveKind.OPINION, MoveKind.WORD) and move.ref:
+        said = (MoveKind.SHARE, MoveKind.OPINION, MoveKind.WORD, MoveKind.ACCUSE)
+        if move.kind in said and move.ref:
             state.mentioned.append(move.ref)
         if move.kind == MoveKind.PROPOSE and move.ref:
             offer = convo.offers[move.ref]
@@ -722,6 +735,8 @@ def apply(sim: Simulation, convo: Conversation) -> None:
         elif t.move == MoveKind.WORD and t.ref:
             for listener in t.listeners:
                 agreements.share_word(sim, speaker, sim.citizens[listener], t.ref)
+        elif t.move == MoveKind.ACCUSE and t.ref:
+            accusations.tell(sim, speaker, [sim.citizens[cid] for cid in t.listeners], t.ref)
         elif t.move == MoveKind.ACCEPT and t.ref:
             form_offer(sim, convo, convo.offers[t.ref])
         elif t.move == MoveKind.DECLINE and t.ref:
@@ -869,6 +884,7 @@ def _notable_line(convo: Conversation, me: str) -> Turn | None:
         MoveKind.PROPOSE: 4,
         MoveKind.ASK_FOOD: 4,
         MoveKind.WORD: 3,
+        MoveKind.ACCUSE: 4,
         MoveKind.SHARE: 3,
         MoveKind.OPINION: 3,
         MoveKind.CHAT: 1,

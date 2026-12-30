@@ -144,6 +144,40 @@ class CivicObservation:
 
 
 @dataclass(frozen=True, slots=True)
+class Mark:
+    """Something they could steal, as far as they can tell."""
+
+    location_id: str | None  # None: from someone right here, out in the open
+    business_id: str | None  # a shop, or
+    citizen_id: str | None  # a person: at hand, or whose home it is
+    what: str  # "take food off the shelves of Corner Grocery"
+    resource: str
+    worth: float  # credits they expect it to be worth
+    harm: float  # 0..1: how much it would hurt somebody
+    affinity: float  # how they feel about whoever would lose it
+    watched: float  # 0..1: how likely they think it is to be noticed
+    guarded: bool = False  # a town guard is right here
+
+
+@dataclass(frozen=True, slots=True)
+class Beat:
+    """Where a town guard should be right now."""
+
+    location_id: str
+    until_minutes: int
+
+
+@dataclass(frozen=True, slots=True)
+class CrimeObservation:
+    marks: tuple[Mark, ...]
+    fine: int  # what they believe thieves are fined (0: they know of no fine)
+    caught: float  # 0..1: how likely they think thieves are to be fined
+    spared_from_hunger: int | None  # they believe thieves this hungry are let off
+    baseline: float
+    beat: Beat | None = None  # only for guards on duty
+
+
+@dataclass(frozen=True, slots=True)
 class CitizenObservation:
     id: str
     clock: ClockView
@@ -187,3 +221,5 @@ class CitizenObservation:
     last_trigger_day: Mapping[str, int]
     # What a model mind planned to do around now (minds/morning.py).
     mind_plan: tuple[DueStep, ...] = ()
+    # What they could steal, and a guard's round (None in a town without theft).
+    crime: CrimeObservation | None = None

@@ -574,6 +574,54 @@ class MindsConfig(BaseModel):
         return self.model_share > 0 or bool(self.founders)
 
 
+class CrimeConfig(BaseModel):
+    """Theft, accusations and justice (crime/). Documented in
+    SIMULATION_RULES.md §18. Off by default: with `enabled = False` nobody can
+    steal and runs are identical to the engine without this section."""
+
+    enabled: bool = False
+    # Added to the score of every theft a citizen considers (agents/crime_choices.py).
+    # Above 0 the town is more thieving, below 0 less.
+    baseline: float = 0.0
+    # Most portions of food one theft takes, by where it is taken from.
+    shop_portions: int = Field(default=3, ge=1)
+    home_portions: int = Field(default=3, ge=1)
+    person_portions: int = Field(default=2, ge=1)
+    # Money taken from a person: a share of what they have, and never more than
+    # this many days of food at the shop's price.
+    purse_share: float = Field(default=0.35, gt=0.0, le=1.0)
+    purse_days: float = Field(default=1.5, gt=0.0)
+    # Chance that someone awake notices who did it: at the same place, close by
+    # in the open, and for a guard on duty who could see it.
+    notice_here: float = Field(default=0.5, ge=0.0, le=1.0)
+    notice_near: float = Field(default=0.2, ge=0.0, le=1.0)
+    notice_guard: float = Field(default=0.9, ge=0.0, le=1.0)
+    # Chance that a victim who does not know who it was suspects someone they
+    # saw nearby, and how sure they are of it.
+    suspicion_chance: float = Field(default=0.4, ge=0.0, le=1.0)
+    suspicion_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Chance that a retelling names someone else who was there.
+    misname_chance: float = Field(default=0.1, ge=0.0, le=1.0)
+    # Word of a theft is passed on for this many days, over at most this many hops.
+    word_days: int = Field(default=5, ge=0)
+    word_max_hops: int = Field(default=3, ge=0)
+    # What believing someone is a thief costs them in the believer's eyes.
+    trust_loss: float = Field(default=0.25, ge=0.0, le=1.0)
+    affinity_loss: float = Field(default=0.2, ge=0.0, le=1.0)
+    # An accusation is enough for a fine when this share of the adults, and at
+    # least this many people, believe it with this much confidence.
+    believers_share: float = Field(default=0.15, ge=0.0, le=1.0)
+    least_believers: int = Field(default=3, ge=1)
+    sure_enough: float = Field(default=0.4, ge=0.0, le=1.0)
+    # Days after a theft during which someone can still be fined for it.
+    trial_days: int = Field(default=4, ge=1)
+    # When guards patrol.
+    guard_start_minute: int = Field(default=9 * 60, ge=0, lt=24 * 60)
+    guard_end_minute: int = Field(default=19 * 60, gt=0, le=24 * 60)
+    # Thefts stay on record (and in the API) for this many days.
+    history_days: int = Field(default=10, ge=1)
+
+
 class StoryConfig(BaseModel):
     """Biographies written on demand for the life story page (story/summary.py).
 
@@ -613,6 +661,7 @@ class SimulationConfig(BaseModel):
     planning: PlanningConfig = PlanningConfig()
     reflection: ReflectionConfig = ReflectionConfig()
     minds: MindsConfig = MindsConfig()
+    crime: CrimeConfig = CrimeConfig()
     story: StoryConfig = StoryConfig()
     # How often (in ticks) the engine runs full invariant checks. 0 = never.
     invariant_check_interval: int = 0

@@ -39,6 +39,7 @@ VIEW: Words = {
     "stake": ("The council's laws matter to you.", ""),
     "friends_inside": ("Friends of yours are members.", ""),
     "leader": ("You lead the council.", ""),
+    "insecurity": ("Things get stolen here, and someone should see to it.", ""),
 }
 # What a law would mean to someone: when it speaks for the law, and against it.
 LAW: Words = {
@@ -57,6 +58,13 @@ LAW: Words = {
     "compassion": ("it would help people in need", "you do not think much of handouts"),
     "funding": ("it would save money the town lacks", "nothing pays for it"),
     "tax_payer": ("you would pay less for others", "you would be paying for others"),
+    "safety": ("it would make thieves think twice", "thieves would have it easier"),
+    "severity": ("thieves deserve no less", "it is hard on people who may be in need"),
+    "own_thefts": ("it would be good for you if you are caught", "it could hit you as well"),
+    "redress": ("you might get back what you lost", "you would not get back what you lost"),
+    "own_job": ("you could do with that work", "that work would be gone"),
+    "own_hunger": ("you may need it yourself", "you would lose it when you need it"),
+    "victims": ("it is fairer to those who were robbed", "it is unfair to those who were robbed"),
     "proposer": ("you like the person who proposes it", "you do not like who proposes it"),
 }
 

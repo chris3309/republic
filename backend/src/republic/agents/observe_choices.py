@@ -35,6 +35,8 @@ from republic.agents.observation import (
 )
 from republic.agreements.keeping import appointments, can_hand_over, is_immune, owed
 from republic.agreements.models import CREDITS, TermKind
+from republic.crime.prospects import crime_observation
+from republic.crime.record import guard_post
 from republic.demographics.care import dependants
 from republic.economy.business import SHIFT, BusinessKind
 from republic.economy.ledger import FOOD
@@ -278,7 +280,8 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
     wilds = sim.first_location(LocationKind.WILDS)
     shift = _shift(sim, c)
     shops = _shops(sim, c)
-    jobs = _vacancies(sim, c) if c.is_adult and shift is None else ()
+    guard = guard_post(sim, c) is not None
+    jobs = _vacancies(sim, c) if c.is_adult and shift is None and not guard else ()
     friends = _friends(sim, c)
     price = believed_food_price(sim, c)
     meetings = _appointments(sim, c, price)
@@ -295,6 +298,13 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
         names.setdefault(friend.whereabouts, "their last known location")
     for term in meetings:
         names.setdefault(term.location_id, "the agreed place")
+    crime = crime_observation(sim, c, price)
+    if crime is not None:
+        for mark in crime.marks:
+            if mark.location_id is not None:
+                names.setdefault(mark.location_id, "the place")
+        if crime.beat is not None:
+            names.setdefault(crime.beat.location_id, "the round")
     travel: dict[str, float] = {}
     for loc_id in names:
         if loc_id not in sim.locations:
@@ -353,4 +363,5 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
         and c.cognition_calls_today < cfg.per_agent_daily_budget,
         last_trigger_day=MappingProxyType(dict(c.last_trigger_day)),
         mind_plan=_mind_plan(sim, c),
+        crime=crime,
     )

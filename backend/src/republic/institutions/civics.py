@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import Activity, Citizen, IntentionKind
 from republic.agents.knowledge import money_need
+from republic.crime.laws import CRIME_LAWS
 from republic.events.models import EventType
 from republic.institutions.models import (
     Ballot,
@@ -45,7 +46,14 @@ from republic.institutions.models import (
     Procedure,
     VoteRecord,
 )
-from republic.institutions.rules import REGISTRY, Factors, Outlook, Params, outlook
+from republic.institutions.rules import (
+    REGISTRY,
+    SPENDING_RULES,
+    Factors,
+    Outlook,
+    Params,
+    outlook,
+)
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import belief_int, believe, remember
 from republic.minds.assignment import uses_model
@@ -115,6 +123,7 @@ def daily(sim: Simulation) -> None:
     if sim.clock.tick > 0:
         for inst in sim.state.institutions:
             # Taxes first, then spending, so today's revenue can pay today's aid.
+            # Guards come before aid, which would hand out whatever there is.
             for law in sorted(inst.laws, key=lambda law: (_spending(law), law.id)):
                 REGISTRY[law.rule_type].daily(sim, inst, law)
     _expire_drives(sim)
@@ -140,7 +149,9 @@ def _has_a_say(inst: Institution, c: Citizen) -> bool:
 
 
 def _spending(law: Law) -> int:
-    return 1 if law.rule_type in ("poor_relief", "food_aid") else 0
+    if law.rule_type == "guards":
+        return 1
+    return 2 if law.rule_type in SPENDING_RULES else 0
 
 
 def _expire_drives(sim: Simulation) -> None:
@@ -224,6 +235,9 @@ def view_factors(sim: Simulation, c: Citizen) -> Factors:
             f["member"] = 0.1
         if c.id == inst.leader_id:
             f["leader"] = 0.4
+    if sim.cfg.crime.enabled:
+        # People who are afraid for what is theirs want someone to see to it.
+        f["insecurity"] = 0.4 * outlook(sim, c, inst).worry
     return {k: round(v, 4) for k, v in f.items()}
 
 
@@ -936,9 +950,14 @@ class Option:
         return f"Introduce a {rule.title(self.params).lower()}"
 
 
+def rule_types(sim: Simulation) -> list[str]:
+    """The kinds of law the council can pass. Laws about theft need thefts."""
+    return [*sim.cfg.institutions.rule_types, *(CRIME_LAWS if sim.cfg.crime.enabled else ())]
+
+
 def options_for(sim: Simulation, inst: Institution, view: Outlook) -> list[Option]:
     out: list[Option] = []
-    for rule_type in sim.cfg.institutions.rule_types:
+    for rule_type in rule_types(sim):
         rule = REGISTRY.get(rule_type)
         if rule is None:
             continue

@@ -37,6 +37,7 @@ class MoveKind(StrEnum):
     ACCEPT = "accept"  # accept the deal just proposed to the speaker
     DECLINE = "decline"
     WORD = "word"  # say how someone absent kept or broke their word
+    ACCUSE = "accuse"  # say who stole, as far as they know (crime/)
     LEAVE = "leave"
 
 
@@ -54,7 +55,7 @@ class Move(BaseModel):
     id: str
     kind: MoveKind
     description: str
-    # For share and word: the belief key; for opinion: the person; for
+    # For share, word and accuse: the belief key; for opinion: the person; for
     # offer_food: the receiver; for propose, accept and decline: the offer id.
     ref: str | None = None
     # Participant name the move is aimed at, if it has a fixed target.

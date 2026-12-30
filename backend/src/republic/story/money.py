@@ -29,6 +29,9 @@ CAME_FROM = {
     "poor_relief": "Poor relief",
     "deal": "Deals with others",
     "redistribution": "A redistribution of money",
+    "theft": "Stolen from others",
+    "theft_fine": "Paid by people who robbed them",
+    "guard_wage": "Pay as a town guard",
 }
 WENT_TO = {
     "retail": "Food from shops",
@@ -41,6 +44,8 @@ WENT_TO = {
     "inheritance": "Left to their heirs",
     "deal": "Deals with others",
     "redistribution": "A redistribution of money",
+    "theft": "Stolen from them",
+    "theft_fine": "Fines for theft",
 }
 
 

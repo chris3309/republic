@@ -27,6 +27,7 @@ from republic.agents.citizen import (
     LifeStage,
 )
 from republic.agents.civic_choices import civic_candidates
+from republic.agents.crime_choices import crime_candidates
 from republic.agents.goal_choices import day_plan_factor, goal_factors
 from republic.agents.insight_choices import experience_factor
 from republic.agents.observation import CitizenObservation, Traits
@@ -388,6 +389,10 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
         for sc in civic_candidates(c):
             add(sc)
 
+    # Stealing, and a town guard's round (crime/).
+    for sc in crime_candidates(c):
+        add(sc)
+
     out.sort(key=lambda sc: (-sc.utility, sc.kind.value, sc.target or ""))
     return out
 
@@ -456,6 +461,7 @@ def to_intention(
         quantity=sc.quantity,
         term_id=sc.term_id,
         institution_id=sc.institution_id,
+        resource=sc.resource,
         source=source,
         started_tick=tick,
         expires_tick=tick + max(1, sc.duration_ticks) + travel_allowance,

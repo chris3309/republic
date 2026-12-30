@@ -26,6 +26,7 @@ import type {
   TriedPlan,
   VentureView,
 } from "@/lib/types";
+import { CrimeRecordCard } from "@/components/panels/CrimeCards";
 import { MindSection } from "@/components/panels/MindSection";
 import { storyPath, townPath } from "@/lib/useTowns";
 import { credits, humanize } from "@/lib/utils";
@@ -668,6 +669,7 @@ export function CitizenPanel({
       <Civic civic={d.civic} roles={d.roles} />
 
       <Promises agreements={d.agreements} record={d.promises} />
+      <CrimeRecordCard record={d.crime} onSelect={onSelectCitizen} />
 
       <Card>
         <CardHeader>

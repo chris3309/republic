@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from republic.agents.actions import Scored
+from republic.agents.citizen import IntentionKind
 from republic.agents.observation import CitizenObservation
 from republic.cognition.provider import AllowedAction, CitizenContext, CognitionRequest
 
@@ -66,7 +67,13 @@ def describe(sc: Scored, c: CitizenObservation) -> str:
         "found_institution": "Gather signatures in the town square to found a town council",
         "join_institution": f"Sign up for the town council at {where}",
         "attend_meeting": f"Attend the town council meeting at {where}",
+        "patrol": f"Do your round as a town guard at {where}",
     }
+    if sc.kind == IntentionKind.STEAL and c.crime is not None:
+        for m in c.crime.marks:
+            same = (m.business_id, m.citizen_id) == (sc.business_id, sc.target_citizen_id)
+            if same and m.location_id == sc.location_id:
+                return m.what[0].upper() + m.what[1:]
     return labels.get(sc.kind.value, sc.kind.value)
 
 

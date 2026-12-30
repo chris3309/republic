@@ -196,7 +196,7 @@ function Town({ simId, towns, first }: { simId: string; towns: Towns; first: str
                 simId={simId}
                 summary={state.summary}
                 history={state.history}
-                lastCivicEvent={state.events.find((e) => e.category === "politics")?.seq ?? 0}
+                lastCivicEvent={state.events.find((e) => e.category === "politics" || e.category === "crime")?.seq ?? 0}
                 onSelectCitizen={selectCitizen}
               />
             )}

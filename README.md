@@ -37,7 +37,7 @@ docker compose up --build
 ```
 
 Then open http://localhost:3000. The start page explains the main settings
-(citizens, seed, government, model minds, speed) and founds the town when you
+(citizens, seed, government, theft, model minds, speed) and founds the town when you
 press **Found the town**; towns you already have are listed beside it. Set
 `CREATE_FIRST_TOWN=true` to have the server create and run a 20-citizen town by
 itself instead. Data lives in PostgreSQL (the image includes pgvector for later).
@@ -221,6 +221,7 @@ uv run republic benchmark --no-housing                       # the same without 
 uv run republic benchmark-views                              # how fast tabs open while a slow model runs
 uv run republic run --citizens 40 --days 20 --government philosopher_king
 uv run republic run --days 5 --model-share 0.5               # half the citizens on model minds
+uv run republic run --days 20 --theft                        # people can steal, and be caught
 uv run republic estimate-minds --citizens 20                 # model calls a day, and how long they take
 ```
 
@@ -229,6 +230,12 @@ nobody rules, citizens may found a council), `forbidden` (nobody can),
 `off` (no institutions at all), `philosopher_king` or `ruler` (one citizen
 rules by decree from the start). `POST /api/simulations` takes the same
 values as `"government"`. Rules: [SIMULATION_RULES.md §9](docs/SIMULATION_RULES.md).
+
+`--theft` lets people steal from shops, homes and each other. Witnesses talk,
+the wrong person sometimes gets the blame, and a council can pass fines, pay
+guards and spare the hungry. It is off unless you ask for it: tick **People can
+steal** on the start page, send `"theft": true`, or set `DEFAULT_THEFT=true` to
+have it ticked already. Rules: [SIMULATION_RULES.md §18](docs/SIMULATION_RULES.md).
 
 ## Experiments
 
@@ -359,7 +366,7 @@ explains why. These are emergent results of the current rules, not targets.
 
 ```bash
 cd backend
-uv run pytest      # 441 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
+uv run pytest      # 493 tests, no network; set REPUBLIC_TEST_DATABASE_URL=postgresql+psycopg://...
                    # to run the API tests against PostgreSQL
 uv run mypy        # strict
 uv run ruff check . && uv run ruff format --check .

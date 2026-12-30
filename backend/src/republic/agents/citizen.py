@@ -97,6 +97,8 @@ class IntentionKind(StrEnum):
     WANDER = "wander"
     APPOINTMENT = "appointment"  # go where a promise or deal is to be kept
     FOUND_BUSINESS = "found_business"  # go to a site and set up a business
+    STEAL = "steal"  # take food or money that is not theirs (crime/)
+    PATROL = "patrol"  # a town guard on their round
     # Civic life (institutions/civics.py).
     FOUND_INSTITUTION = "found_institution"
     JOIN_INSTITUTION = "join_institution"
@@ -121,6 +123,7 @@ class Intention(BaseModel):
     term_id: str | None = None
     # A council or founding drive; for FOUND_INSTITUTION, the kind to found.
     institution_id: str | None = None
+    resource: str | None = None  # STEAL only: food or money
     source: IntentionSource
     started_tick: int
     expires_tick: int
@@ -508,6 +511,9 @@ class Citizen(BaseModel):
     relationships: dict[str, Relationship] = {}
     promises_kept: int = 0  # over their whole life, as are the ones below
     promises_broken: int = 0
+    thefts: int = 0  # committed, whoever knows of them
+    times_robbed: int = 0
+    fines_paid: int = 0  # credits, for thefts they were held to have committed
     reputation: float = 0.0  # mean affinity others hold towards them (computed)
     trustworthiness: float = 0.0  # mean trust others hold in them (computed daily)
 

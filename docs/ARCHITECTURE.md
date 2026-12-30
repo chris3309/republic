@@ -50,6 +50,8 @@ republic/
                      household care for children, estates
       agreements/    promises, deals and meetings: terms, offers made in
                      conversation, keeping and breaking, word of mouth
+      crime/         theft: what can be stolen, witnesses and suspicion,
+                     accusations, laws against it, fines and guards
       housing/       property records and leases, rent and evictions, the
                      housing market (listings, renting, buying), sleeping rough
       institutions/  Organization base type (Business is the first kind),
@@ -150,7 +152,7 @@ ID or creation order, and the order is still reproducible from the seed.
 
 `simulation/rng.py` derives independent `random.Random` streams from the master
 seed by hashing `"{seed}:{stream name}"`. Streams: `init`, `decisions`,
-`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`, `goals`, `plans`, `minds`. Separate streams mean that adding
+`resolution`, `social`, `cognition`, `world`, `demographics`, `business`, `housing`, `civics`, `agreements`, `goals`, `plans`, `minds`, `crime`. Separate streams mean that adding
 a random draw in, say, social interaction does not shift every later decision.
 Stream states are saved in snapshots.
 

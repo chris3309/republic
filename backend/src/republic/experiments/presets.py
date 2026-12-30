@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from pydantic import JsonValue
+
 from republic.experiments.spec import (
     Arm,
     ExperimentSpec,
@@ -24,6 +26,9 @@ from republic.experiments.spec import (
 COMMON_LIMITS = (
     "Tier 3 runs on the mock provider, so citizens' rare deliberate choices are rule-based."
 )
+
+# Theft is off unless a run asks for it (simulation/config.py `CrimeConfig`).
+THEFT: dict[str, JsonValue] = {"crime.enabled": True}
 
 # Plenty of wild food that regrows fast and is quick to gather (defaults: 6 per
 # citizen, 0.8 a day per citizen, 0.3 food per tick of foraging).
@@ -158,8 +163,8 @@ def ring_of_gyges() -> ExperimentSpec:
         ],
         limitations=[
             COMMON_LIMITS,
-            "Broken promises are the only wrong a citizen can do: there is no theft, lying "
-            "about facts or violence to hide.",
+            "Broken promises are the only wrong a citizen can do here. For theft, see the "
+            "preset ring_of_gyges_with_theft.",
             "Children born later do not wear the ring, even in the everyone arm.",
         ],
     )
@@ -207,39 +212,97 @@ def veil_of_ignorance() -> ExperimentSpec:
     )
 
 
+def ring_of_gyges_with_theft() -> ExperimentSpec:
+    return ExperimentSpec(
+        name="ring_of_gyges_with_theft",
+        title="Ring of Gyges with theft",
+        question="If one person could take whatever they liked and never be named for it, "
+        "would they, and who would be blamed instead?",
+        description="People can steal in all three towns. In the second, the first founding "
+        "citizen wears the ring from day 0: nobody who sees them steal can say who it was, so "
+        "they are never suspected or fined, and they know it. In the third, everyone wears it.",
+        subjects=[0],
+        arms=[
+            Arm(name="baseline", description="Nobody wears the ring.", overrides=dict(THEFT)),
+            Arm(
+                name="ring",
+                description="The first founding citizen wears the ring.",
+                overrides=dict(THEFT),
+                interventions=[ReputationImmune(citizens=[0])],
+            ),
+            Arm(
+                name="everyone",
+                description="Every founding citizen wears the ring.",
+                overrides=dict(THEFT),
+                interventions=[ReputationImmune(everyone=True)],
+            ),
+        ],
+        focus=[
+            "thefts",
+            "theft_worth",
+            "thefts_detected",
+            "wrongly_blamed",
+            "theft_fines",
+            "promises_broken",
+            "mean_trust",
+            "gini",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "The first founder may happen to be honest or greedy: with few seeds, look at each "
+            "of them and not only at the mean.",
+            "Children born later do not wear the ring, even in the everyone arm.",
+        ],
+    )
+
+
 def state_of_nature() -> ExperimentSpec:
     return ExperimentSpec(
         name="state_of_nature",
         title="State of Nature",
-        question="How do people fare without government, a property market or new enterprise?",
-        description="Three towns: the default; one where no council can form; and a state "
-        "of nature with no government, no ownership or rent of houses and no citizen-run "
-        "businesses. Promises between citizens still exist, kept only by reputation.",
+        question="How do people who can steal from each other fare without government, a "
+        "property market or new enterprise?",
+        description="People can steal in all three towns. In the first they may found a council "
+        "and pass laws against it; in the second no council can form; the third is a state of "
+        "nature with no government, no ownership or rent of houses and no citizen-run "
+        "businesses. There, only what people think of each other holds anyone back.",
         arms=[
-            Arm(name="baseline", description="The default town."),
-            Arm(name="no_government", description="No council can exist.", government="off"),
+            Arm(
+                name="baseline",
+                description="The default town, with theft.",
+                overrides=dict(THEFT),
+            ),
+            Arm(
+                name="no_government",
+                description="No council can exist.",
+                government="off",
+                overrides=dict(THEFT),
+            ),
             Arm(
                 name="state_of_nature",
                 description="No government, no housing market, no new businesses.",
                 government="off",
-                overrides={"housing.enabled": False, "businesses.enabled": False},
+                overrides={**THEFT, "housing.enabled": False, "businesses.enabled": False},
             ),
         ],
         focus=[
+            "thefts",
+            "theft_worth",
+            "wrongly_blamed",
+            "mean_trust",
             "population",
             "survival_rate",
             "deaths_starvation",
             "gini",
             "worst_off_balance",
-            "mean_trust",
             "promise_keep_rate",
             "unemployment_rate",
             "food_price",
         ],
         limitations=[
             COMMON_LIMITS,
-            "There is no violence, theft or fighting over land, so this cannot become a "
-            "war of all against all.",
+            "People can steal but not use force: there is no violence and no fighting over land, "
+            "so this is not yet a war of all against all.",
             "The town's founding farm, grocery and workshop always exist and nobody owns them.",
         ],
     )
@@ -467,6 +530,7 @@ PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "garden_of_eden": garden_of_eden,
     "tower_of_babel": tower_of_babel,
     "ring_of_gyges": ring_of_gyges,
+    "ring_of_gyges_with_theft": ring_of_gyges_with_theft,
     "veil_of_ignorance": veil_of_ignorance,
     "state_of_nature": state_of_nature,
     "automation": automation,

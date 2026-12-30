@@ -118,6 +118,14 @@ RULES: dict[str, Rule] = {
     EventType.PROMISE_BROKEN: Rule("promise", 0.6, together=_same_people),
     EventType.PROMISE_KEPT: Rule("promise", 0.4, together=_same_people),
     EventType.FOOD_SHARED: Rule("kindness", 0.45, together=_same_people),
+    # Theft: what they did, what was done to them, and what came of it.
+    EventType.THEFT: Rule("crime", 0.6, together=_same_people),
+    EventType.THEFT_SEEN: Rule("crime", 0.5, together=_same_people),
+    EventType.THEFT_DISCOVERED: Rule("crime", 0.4, together=_same_people),
+    EventType.THEFT_PUNISHED: Rule("crime", 0.85, aside=0.6),
+    EventType.THEFT_FORGIVEN: Rule("crime", 0.75),
+    EventType.GUARD_HIRED: Rule("work", 0.75),
+    EventType.GUARD_LEFT: Rule("work", 0.6),
     # Goals and lessons.
     EventType.GOAL_ACHIEVED: Rule("goal", 0.4, together=_same_goal),
     EventType.GOAL_ABANDONED: Rule("goal", 0.3, together=_same_goal),
