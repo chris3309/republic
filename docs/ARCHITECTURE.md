@@ -355,6 +355,9 @@ subscribers.
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.
 
+- `GET /api/new-town/founders?population=&seed=`: who that seed would draw, by
+  home, so that the start page can offer them for renaming. Creates nothing. The
+  names and ages picked go into `founders` of `POST /api/simulations`.
 - `GET /api/new-town`: what the start page suggests for a new town (the
   server's DEFAULT_* settings), the population limits, the minutes in a tick,
   and the model a new town would use, with the reason it can't be set up if

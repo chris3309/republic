@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 from republic.agents.citizen import Appearance, Citizen, Personality, Relationship
+from republic.agents.founders import ChosenFounder, Naming
 from republic.simulation.rng import seeded_uuid
 from republic.world.grid import Location
 
@@ -52,6 +53,11 @@ def _describe(p: Personality) -> list[str]:
     return [w[1] for w in words[:3]]
 
 
+def _biography(first: str, last: str, age: int, history: str, p: Personality) -> str:
+    words = _describe(p)
+    return f"{first} {last} is {age}, {history}, and is {words[0]}, {words[1]} and {words[2]}."
+
+
 def unused_name(citizens: list[Citizen], last: str, rng: random.Random) -> tuple[str, str]:
     """A first name to go with `last` that nobody has, or has had, in town."""
     taken = {(c.first_name, c.last_name) for c in citizens}  # membership only
@@ -74,14 +80,12 @@ def random_adult(
     personality = Personality(**{t: _trait(rng) for t in TRAITS})
     age = rng.randint(18, 74) if age is None else age
     cid = seeded_uuid(rng)
-    words = _describe(personality)
     citizen = Citizen(
         id=cid,
         first_name=first,
         last_name=last,
         age=age,
-        biography=f"{first} {last} is {age}, {history}, and is "
-        f"{words[0]}, {words[1]} and {words[2]}.",
+        biography=_biography(first, last, age, history, personality),
         home_id=home.id,
         appearance=Appearance(
             skin=rng.choice(SKIN),
@@ -105,8 +109,14 @@ def random_adult(
 
 
 def generate_citizens(
-    population: int, houses: list[Location], house_capacity: int, rng: random.Random
+    population: int,
+    houses: list[Location],
+    house_capacity: int,
+    rng: random.Random,
+    chosen: list[ChosenFounder] | None = None,
 ) -> list[Citizen]:
+    """`chosen` are names and ages picked for the first of them, in order."""
+    naming = Naming(chosen or [], FIRST_NAMES, LAST_NAMES)
     full_names: list[tuple[str, str]] = []
     used: set[tuple[str, str]] = set()  # membership checks only, never iterated
     citizens: list[Citizen] = []
@@ -136,7 +146,15 @@ def generate_citizens(
                 last = rng.choice(LAST_NAMES)
             used.add((first, last))
             full_names.append((first, last))
-            citizen = random_adult(rng, first, last, house, f"lives at {house.name}")
+            age = naming.choice(len(citizens)).age
+            first, last = naming.name(len(citizens), first, last)
+            history = f"lives at {house.name}"
+            # The age is drawn even if one was picked, so that the draws after it
+            # stay the same.
+            citizen = random_adult(rng, first, last, house, history)
+            if age is not None:
+                citizen.age = age
+                citizen.biography = _biography(first, last, age, history, citizen.personality)
             citizens.append(citizen)
             member_ids.append(citizen.id)
         house.capacity = max(house.capacity, size)

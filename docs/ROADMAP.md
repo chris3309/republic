@@ -165,6 +165,7 @@
 - [x] Minds compared in the Society tab, plan and decisions in the inspector, and the "Minds" experiment
 - [x] A form for new towns, with the share of model minds, and a menu to switch between towns
 - [x] A start page that explains a new town's settings (citizens, seed, government, model minds, speed) before it starts
+- [x] Names and ages of the founders of your choice, on the start page
 - [ ] A run with a real model, and prompts tuned on what it does
 
 ## Milestone 13: Life stories

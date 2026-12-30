@@ -4,8 +4,9 @@ import { Dices } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { SPEEDS } from "@/components/panels/TopBar";
+import { chosenFounders, Founders, type Picks } from "@/components/start/Founders";
 import { Button } from "@/components/ui/button";
-import { API_URL, api } from "@/lib/api";
+import { API_URL, ApiError, api } from "@/lib/api";
 import type { Government, NewTownDefaults, SimulationSummary } from "@/lib/types";
 import { remembered, townPath } from "@/lib/useTowns";
 import { cn } from "@/lib/utils";
@@ -97,7 +98,7 @@ const GOVERNMENTS: { value: Government; label: string; text: string }[] = [
   {
     value: "ruler",
     label: "First founder rules",
-    text: "From the first day the first founding citizen rules alone, by decree, whoever that turns out to be. When they die, the council goes to majority rule.",
+    text: "From the first day the first founding citizen rules alone, by decree. That is the first person in the list under People. When they die, the council goes to majority rule.",
   },
   {
     value: "off",
@@ -149,6 +150,8 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
   // Numbers are kept as text, so that a field can be empty while someone types.
   const [population, setPopulation] = useState(String(defaults.population));
   const [seed, setSeed] = useState("42");
+  const [choosing, setChoosing] = useState(false);
+  const [picks, setPicks] = useState<Picks>({});
   const [government, setGovernment] = useState<Government>("free");
   const [percent, setPercent] = useState(Math.round(defaults.model_share * 100));
   const [waits, setWaits] = useState(defaults.minds_wait);
@@ -180,6 +183,7 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
         model_share: percent / 100,
         minds_wait: percent > 0 && waits,
         theft,
+        founders: choosing ? chosenFounders(picks, people) : [],
         start: startRunning,
       });
       // The new town exists whether or not the others could be paused.
@@ -188,7 +192,8 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
       }
       router.push(townPath(made.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const said = err instanceof ApiError ? err.reason : null;
+      setError(said ?? (err instanceof Error ? err.message : String(err)));
       setBusy(false);
     }
   };
@@ -240,6 +245,35 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
             </div>
           </Setting>
         </div>
+      </Section>
+
+      <Section title="People">
+        <div>
+          <label className="flex items-start gap-2 text-xs font-medium text-stone-200">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-amber-200"
+              checked={choosing}
+              onChange={(e) => setChoosing(e.target.checked)}
+            />
+            Choose names and ages
+          </label>
+          <p className="mt-1 pl-5 text-[11px] leading-relaxed text-stone-400">
+            {choosing
+              ? `These are the people the seed draws, home by home. Type over whatever you like; what you leave empty stays as it is. Founders are adults, from ${defaults.min_founder_age} to ${defaults.max_founder_age}. People who share a home and a last name are family.`
+              : "The seed decides who founds the town. Tick this to see them and to give some or all of them a name and an age."}
+          </p>
+        </div>
+        {choosing && (
+          <Founders
+            seed={seed}
+            people={people}
+            defaults={defaults}
+            firstRules={government === "ruler"}
+            picks={picks}
+            setPicks={setPicks}
+          />
+        )}
       </Section>
 
       <Section title="Government">

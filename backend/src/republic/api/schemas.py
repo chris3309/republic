@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from republic.agents.citizen import (
     ActionRecord,
@@ -23,6 +23,7 @@ from republic.agents.citizen import (
     VentureDecision,
     VenturePlan,
 )
+from republic.agents.founders import OLDEST, YOUNGEST, ChosenFounder, check_founders
 from republic.analytics.minds import MindOverview
 from republic.api.timings import EndpointTimings, TickTimings
 from republic.cognition.performance import ModelPerformance
@@ -89,6 +90,23 @@ class CreateSimulation(BaseModel):
     minds_wait: bool = False
     # Whether people can steal (docs/SIMULATION_RULES.md §18).
     theft: bool = False
+    # Names and ages for the first founding citizens, in order. Optional, as is
+    # each part of one.
+    founders: list[ChosenFounder] = Field(default=[], max_length=MAX_POPULATION)
+
+    @model_validator(mode="after")
+    def _founders_fit(self) -> CreateSimulation:
+        check_founders(self.founders, self.population)
+        return self
+
+
+class DrawnFounder(BaseModel):
+    """Someone a seed would put into a new town, before anything is picked for them."""
+
+    first_name: str
+    last_name: str
+    age: int
+    home: str
 
 
 class NewTownDefaults(BaseModel):
@@ -97,6 +115,8 @@ class NewTownDefaults(BaseModel):
     population: int
     min_population: int = MIN_POPULATION
     max_population: int = MAX_POPULATION
+    min_founder_age: int = YOUNGEST
+    max_founder_age: int = OLDEST
     speed: float
     # Simulated minutes in one tick.
     tick_minutes: int

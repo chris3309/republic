@@ -1,6 +1,8 @@
 import type {
   Government,
   Metrics,
+  ChosenFounder,
+  DrawnFounder,
   NewTownDefaults,
   SimEvent,
   SimulationSummary,
@@ -43,8 +45,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 /** What the server says went wrong, if it says so in words. */
 async function reason(res: Response): Promise<string | null> {
   try {
-    const body = (await res.json()) as { detail?: unknown };
-    return typeof body.detail === "string" ? body.detail : null;
+    const { detail } = (await res.json()) as { detail?: unknown };
+    if (typeof detail === "string") return detail;
+    // Input that did not pass the checks comes back as a list of what is wrong with it.
+    if (!Array.isArray(detail)) return null;
+    const problems = (detail as { msg?: unknown }[]).map((d) => d.msg).filter((m) => typeof m === "string");
+    return problems.map((m) => m.replace(/^Value error, /, "")).join("; ") || null;
   } catch {
     return null;
   }
@@ -62,6 +68,8 @@ export interface NewTown {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
+  /** Names and ages for the first founding citizens, in order. */
+  founders?: ChosenFounder[];
   government?: Government;
   /** Whether it runs as soon as it exists (otherwise it waits, paused). */
   start?: boolean;
@@ -87,6 +95,9 @@ export function eventQuery(filters: EventFilters): string {
 
 export const api = {
   newTownDefaults: () => request<NewTownDefaults>("/api/new-town"),
+  /** Who would found a town of this size with this seed, in order. */
+  drawnFounders: (seed: string, population: number, signal: AbortSignal) =>
+    request<DrawnFounder[]>(`/api/new-town/founders?seed=${seed}&population=${population}`, { signal }),
   simulations: () => request<SimulationSummary[]>("/api/simulations"),
   world: (id: string) => request<WorldView>(`/api/simulations/${id}/world`),
   /** What a panel shows, by its path below the simulation. Use it through `viewCache.ts`. */
