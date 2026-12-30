@@ -40,6 +40,7 @@ from republic.memory.store import remember
 from republic.minds.assignment import uses_model
 from republic.minds.desk import decide_later
 from republic.minds.models import DecidedBy
+from republic.rumours import tracking
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -202,6 +203,10 @@ def open_goals(sim: Simulation, c: Citizen) -> dict[GoalKind, dict[str, float]]:
     return found
 
 
+def _by_goal(found: dict[GoalKind, dict[str, float]]) -> dict[str, float]:
+    return {f"{kind}:{k}": v for kind, factors in found.items() for k, v in factors.items()}
+
+
 def has_room_for(sim: Simulation, c: Citizen, kind: GoalKind) -> bool:
     cfg = sim.cfg.goals
     long_term = sum(1 for g in c.goals if g.kind in LONG_TERM)
@@ -213,7 +218,9 @@ def has_room_for(sim: Simulation, c: Citizen, kind: GoalKind) -> bool:
 def _take_on_new(sim: Simulation, c: Citizen) -> None:
     cfg = sim.cfg.goals
     wanted: list[tuple[float, GoalKind, dict[str, float]]] = []
-    for kind, factors in open_goals(sim, c).items():
+    found = open_goals(sim, c)
+    tracking.weighed(sim, c, "goal", _by_goal(found), lambda: _by_goal(open_goals(sim, c)))
+    for kind, factors in found.items():
         total = sum(factors.values())
         chance = 1.0 / (1.0 + math.exp(-total / cfg.adoption_temperature))
         if sim.rng.goals.random() < chance:

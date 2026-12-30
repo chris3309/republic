@@ -19,6 +19,7 @@ from republic.crime.record import FINED_KEY, THEFT_KEY, describe_belief, goods, 
 from republic.events.models import EventType
 from republic.memory.models import Belief, KnowledgeSource, MemoryKind
 from republic.memory.store import belief_value, believe, remember
+from republic.rumours import tracking
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -43,14 +44,20 @@ def _weight(sim: Simulation, c: Citizen, theft: Theft) -> float:
     return 1.0 + 0.4 * max(0.0, rel.affinity) if rel is not None else 1.0
 
 
-def _shift(sim: Simulation, c: Citizen, theft: Theft, who: str, amount: float) -> None:
+def _shift(
+    sim: Simulation, c: Citizen, theft: Theft, who: str, amount: float, planted: str | None
+) -> None:
     """Move how `c` sees someone; `amount` is negative for a loss."""
     cfg = sim.cfg.crime
     temper = 0.6 + 0.4 * (1.0 - c.personality.agreeableness)
     scale = amount * _weight(sim, c, theft) * temper
     rel = c.relationship(who)
-    rel.trust = _clamp(rel.trust + cfg.trust_loss * scale, 0.0, 1.0)
-    rel.affinity = _clamp(rel.affinity + cfg.affinity_loss * scale, -1.0, 1.0)
+    trust, affinity = rel.trust, rel.affinity
+    rel.trust = _clamp(trust + cfg.trust_loss * scale, 0.0, 1.0)
+    rel.affinity = _clamp(affinity + cfg.affinity_loss * scale, -1.0, 1.0)
+    if planted is not None:
+        plant = tracking.by_id(sim, planted)
+        tracking.shifted(sim, plant, c, who, rel.affinity - affinity, rel.trust - trust)
 
 
 def learn(
@@ -63,10 +70,13 @@ def learn(
     *,
     told_by: str | None = None,
     hops: int = 0,
+    planted: str | None = None,
 ) -> bool:
     """`c` comes to believe that `accused_id` did it. Returns whether that is new."""
     if c.id in (accused_id, theft.thief_id) or is_immune(sim, accused_id):
         return False  # they know better, or there is nobody to name
+    if theft.invented and c.id == theft.victim_id and told_by is not None:
+        return False  # they are missing nothing
     key = THEFT_KEY + theft.id
     before = c.beliefs.get(key)
     if before is not None and before.source == KnowledgeSource.OBSERVATION:
@@ -82,11 +92,12 @@ def learn(
         source_citizen_id=told_by,
         origin_tick=theft.tick,
         hops=hops,
+        planted=planted,
     ):
         return False
     if was is not None:
-        _shift(sim, c, theft, was[0], SET_RIGHT * was[1])
-    _shift(sim, c, theft, accused_id, -confidence)
+        _shift(sim, c, theft, was[0], SET_RIGHT * was[1], planted)
+    _shift(sim, c, theft, accused_id, -confidence, planted)
     if accused_id not in theft.blamed:
         if accused_id != theft.thief_id and not wrongly_blamed(theft):
             sim.state.crime.stats.wrongly_blamed += 1
@@ -188,7 +199,8 @@ def tell(sim: Simulation, speaker: Citizen, listeners: list[Citizen], key: str) 
             )
         rel = c.relationships.get(speaker.id)
         trust = rel.trust if rel is not None else 0.5
-        if not learn(
+        before = c.beliefs.get(key)
+        convinced = learn(
             sim,
             c,
             theft,
@@ -197,7 +209,11 @@ def tell(sim: Simulation, speaker: Citizen, listeners: list[Citizen], key: str) 
             fact.confidence * PER_HOP * (0.5 + 0.5 * trust),
             told_by=speaker.id,
             hops=fact.hops + 1,
-        ):
+            planted=fact.planted,
+        )
+        if fact.planted is not None:
+            tracking.told(sim, fact.planted, speaker, c, named, fact.value, before)
+        if not convinced:
             continue
         victim = "me" if c.id == theft.victim_id else sim.name_of(theft.victim_id)
         event = sim.emit(

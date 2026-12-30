@@ -68,3 +68,6 @@ class Belief(BaseModel):
     # Where the information originally came from, for provenance chains.
     origin_tick: int
     hops: int = 0
+    # Set if an experiment planted this belief in someone (rumours/): its id
+    # there. Travels with every retelling. Nothing in the town ever reads it.
+    planted: str | None = None

@@ -22,7 +22,7 @@ from republic.agents.citizen import (
     Personality,
     Relationship,
 )
-from republic.agents.generation import FIRST_NAMES, SHIRT, TRAITS
+from republic.agents.generation import SHIRT, TRAITS, unused_name
 from republic.agents.knowledge import money_need
 from republic.demographics.care import dependants, home_crowding
 from republic.events.models import EventType
@@ -31,6 +31,7 @@ from republic.memory.store import remember
 from republic.minds.assignment import inherit_mind, uses_model
 from republic.minds.desk import decide_later, is_waiting
 from republic.minds.models import DecidedBy
+from republic.rumours import tracking
 from republic.simulation.rng import seeded_uuid
 from republic.simulation.state import Pregnancy
 
@@ -93,6 +94,7 @@ def decide(sim: Simulation, c: Citizen, partner: Citizen) -> bool:
     utility = sum(factors.values())
     prob = 1.0 / (1.0 + math.exp(-utility / PLAN_TEMPERATURE))
     wants = sim.rng.demographics.random() < prob
+    tracking.weighed(sim, c, "child", factors, lambda: plan_factors(sim, c, partner))
     c.family_plan = FamilyPlan(
         day=sim.clock.day,
         wants_child=wants,
@@ -218,20 +220,6 @@ def blend_trait(sim: Simulation, a: float, b: float) -> float:
     return round(min(1.0, max(0.0, value)), 3)
 
 
-def _child_name(sim: Simulation, last: str) -> tuple[str, str]:
-    rng = sim.rng.demographics
-    taken = {(c.first_name, c.last_name) for c in sim.state.citizens}  # membership only
-    for _ in range(200):
-        first = rng.choice(FIRST_NAMES)
-        if (first, last) not in taken:
-            return first, last
-    first = rng.choice(FIRST_NAMES)
-    n = 2
-    while (first, f"{last} {n}") in taken:
-        n += 1
-    return first, f"{last} {n}"
-
-
 def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citizen:
     rng = sim.rng.demographics
     tick = sim.clock.tick
@@ -240,7 +228,7 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
     home_id = parents[0].home_id
     home = sim.locations[home_id]
     last = rng.choice([p.last_name.split(" ")[0] for p in all_parents])
-    first, last = _child_name(sim, last)
+    first, last = unused_name(sim.state.citizens, last, rng)
     personality = Personality(
         **{
             t: blend_trait(sim, getattr(pa.personality, t), getattr(pb.personality, t))

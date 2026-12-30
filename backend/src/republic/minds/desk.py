@@ -43,6 +43,7 @@ from republic.minds.calls import Arrival, CallBoard
 from republic.minds.models import DecidedBy
 from republic.minds.registry import Data, DecisionKind, Priority, Question, Verdict
 from republic.minds.state import CachedAnswer, KindStats, MindsState, Waiting
+from republic.rumours import tracking
 from republic.simulation.config import KindBudget, MindsConfig
 from republic.simulation.rng import derive_seed
 
@@ -307,9 +308,19 @@ def _ask(
         desk.ready[w.no] = _Ready(Arrival(None, reason, called=False), tick)
         return w
     w.sent = True
+    tracking.asked(sim, c, spec.name, lambda: _wording(sim, spec, case))
     _count_call(sim, w, 1)
     desk.send(w, tick)
     return w
+
+
+def _wording(sim: Simulation, spec: DecisionKind, case: Case) -> list[str]:
+    """Everything the question tells the model about them and their situation."""
+    c = case.citizen
+    q = spec.ask(sim, c, case.data)
+    if q is None:
+        return []
+    return [*words.about(sim, c), *q.facts, *q.considerations, *(o.text for o in q.options)]
 
 
 def _count_call(sim: Simulation, w: Waiting, n: int) -> None:

@@ -87,7 +87,9 @@ the negative side.
 ### Accounting
 
 - Currency is integer credits. Money is created only once, at genesis, and is
-  never destroyed. Every later movement is a recorded transfer.
+  never destroyed. Every later movement is a recorded transfer. The one
+  exception is what a newcomer brings to town in an experiment (§21), which is
+  added to genesis under its own reason.
 - Resources: `food`, `raw_materials`. They are created by production
   (`farming`, `harvesting`, `foraging`) and destroyed by consumption
   (`meal`, `farm_input`, `spoilage`). Every movement is recorded.
@@ -1381,6 +1383,14 @@ notice their effects.
 - `rent_cap`, `evictions`: the runtime housing rules (§10).
 - `minds`: founding citizens (or everyone alive) get a model mind, or go back
   to the rules (§17). Questions they still had open are settled as usual.
+- `plant_belief`: one founding citizen comes to believe something (§19).
+- `illness`: founding citizens fall ill with something catching (§20).
+- `newcomer`: new adults come to live in town (§21).
+
+A drought is a `set` on the farms' output (`economy.farm_food_per_worker_tick`).
+
+What an experiment names may be gone by that day: the citizen died, or the shop
+closed. Then nothing happens, and the event says so. The run goes on.
 
 ## 17. Model minds
 
@@ -1550,3 +1560,103 @@ as employed). Thefts stay on record, and in people's minds, for `history_days` =
 The invariants check that thefts add up with what citizens stole, fines with what
 they paid, that every fine paid has its transaction, and that guards are living
 adults with one post each.
+
+## 19. Planted beliefs
+
+Only an experiment plants a belief (§16). It is the one thing in town nobody has
+to have seen or made up: from then on it is an ordinary belief, and every rule in
+§5, §6 and §18 applies to it. The code is in `rumours/`.
+
+### What can be planted
+
+- **A fact** about food at the founding grocery (its price or its stock), a founding
+  business (open positions, or the wage), or the wild food in the woods. It is a
+  number, or the truth times a factor, and need not be true.
+- **An opinion** of another founding citizen: how much they like that person is set
+  to `affinity`, and they know them by sight (familiarity at least 0.3). An opinion
+  is passed on if it is stronger than 0.35 either way, as always.
+- **An accusation** that a founding citizen stole food from the grocery or from
+  somebody, though nobody did. Needs theft to be possible (`crime.enabled`). The
+  story can name others who were there; in a retelling one of them can end up as
+  the thief (§18). There is no theft behind it: nothing changes hands, and no theft
+  is counted. The council cannot know that, and may fine someone for it by the rules
+  of §18. That fine is real, and counts as one for the wrong person. So
+  does the blame: it adds one to `wrongly_blamed`. The crime cards show it as a
+  rumour, without a thief.
+
+They believe it as hearsay from nobody in particular, with `confidence` = 0.95. It
+replaces what they believed before. A look at the shop, today's notice board (over
+anything held with less than 0.9) or newer word puts a planted fact right like any
+other. Nobody can be accused in their own head, and nobody who wears the Ring of Gyges
+can be accused at all (§18).
+
+### Following it
+
+The belief carries a tag through every retelling. The record (`state.planted`) notes
+who was told by whom, whether they took it on, after how many mouths, in what
+version, and how much it changed the way they see someone. An opinion counts as the
+planted one only if the speaker would not have said it without the plant.
+
+**Which decisions it entered.** Whenever someone who holds it (or sees a person
+differently because of it) decides, the decision is worked out a second time as if
+they had never heard it. If one of the recorded factors differs, the belief
+*entered* the decision. For Tier 2 choices only the six options on record count, and
+the same random draw is used for both: if it picks something else, the belief
+*tipped* the decision. Questions, descriptions and lines for a model whose text it
+changed are counted as *shown*; what the model made of them is not known. Covered:
+Tier 2 choices, wanting a child, moving house, starting a business, pricing, views
+of the council, votes and goals.
+
+Following a belief draws no random number and changes nothing: the same town with and
+without it has the same history. It only sees direct effects. If a belief costs
+someone a friend and they later miss that friend, that is not counted.
+
+### Metrics
+
+In experiments that plant one: `planted_heard` (people told, without the one it was
+planted in) and `planted_believed` (those who hold one now, with that one).
+
+## 20. Illness
+
+Nobody falls ill by themselves. An experiment brings the illness to town (§16);
+without it nothing here happens and nothing is drawn. Every number is in
+`IllnessConfig`; the code is in `illness/`.
+
+- **Catching it.** Once per tick, after everyone has moved: someone healthy catches
+  it with a chance of `chance` = 0.002 per 15 minutes for each ill person within
+  talking distance (same place, or up to 2 tiles in the open). Being asleep in the
+  same house counts. Who they caught it from is recorded, but nobody in town knows.
+- **How long.** `days` = 4 days on average, between 3 and 5. Afterwards they cannot
+  catch it for `immune_days` = 60 days.
+- **How bad.** Each case has a severity between 0.5 and 1.5. It costs
+  `health_loss` = 0.18 × severity health per 15 minutes, half of that
+  (`rest_factor`) while resting or asleep, and `energy_loss` = 0.3 × severity energy
+  while awake. The body does not heal meanwhile. Health at 0 is death, as always; a
+  death while ill has the cause `illness`, unless they were starving.
+- **What they do.** The ill feel like staying in: factor `ill` in their choices
+  (DECISION_ENGINE.md §3). A model mind is told that it is ill, that rest helps
+  and that others can catch it. The healthy do not keep away from the ill.
+
+Events: `fell_ill`, `recovered`. Metrics in experiments with it: `illness_cases`,
+`ill` (now), `deaths_illness`. The invariants check that everyone who fell ill has
+recovered, died or is still ill.
+
+## 21. Newcomers
+
+Only an experiment sends one (§16). A new adult, aged 18 to 50 unless given, stands
+in the town square at 06:00 with a name nobody else has and a personality drawn like
+a founder's, on the `newcomers` stream, so nobody else's luck changes.
+
+- They bring money and food. Both enter through the ledger with the reason
+  `brought_to_town` and add to its genesis totals. It is the only money that enters
+  a town after the start.
+- They know nobody and nothing but the price at the founding grocery. They look for
+  work, food and friends like anyone else.
+- With a housing market (§10) they sleep rough until they rent or buy a home. In the
+  default town every house is lived in, so that can take long: spare houses are set
+  with `housing.vacant_house_share`. Without a market they move into the house with
+  the most room.
+- People do not treat them differently for being new.
+
+Event: `newcomer`. Metrics in experiments with them: `newcomers`, `newcomers_alive`,
+`newcomers_working`, `newcomers_housed`, `newcomers_balance`.

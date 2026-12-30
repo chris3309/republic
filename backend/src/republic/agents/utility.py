@@ -29,12 +29,14 @@ from republic.agents.citizen import (
 from republic.agents.civic_choices import civic_candidates
 from republic.agents.crime_choices import crime_candidates
 from republic.agents.goal_choices import day_plan_factor, goal_factors
+from republic.agents.illness_choices import illness_factor
 from republic.agents.insight_choices import experience_factor
 from republic.agents.observation import CitizenObservation, Traits
 
 NIGHT_START = 22 * 60
 NIGHT_END = 6 * 60
 TRAVEL_COST_PER_TICK = 0.05
+OPTIONS_RECORDED = 6  # the best options kept in the record of a decision
 
 
 def _sum(factors: dict[str, float]) -> float:
@@ -92,6 +94,7 @@ def score_candidates(c: CitizenObservation) -> list[Scored]:
         sc.factors.update(goal_factors(c, sc))
         sc.factors.update(day_plan_factor(c, sc))
         sc.factors.update(experience_factor(c, sc))
+        sc.factors.update(illness_factor(c, sc))
         sc.utility = _sum(sc.factors)
         out.append(sc)
 
@@ -435,7 +438,7 @@ def decision_record(
             probability=round(pr, 4),
             factors={k: round(v, 4) for k, v in sc.factors.items()},
         )
-        for sc, pr in list(zip(scored, probs, strict=True))[:6]
+        for sc, pr in list(zip(scored, probs, strict=True))[:OPTIONS_RECORDED]
     ]
     top = sorted(chosen.factors.items(), key=lambda kv: (-abs(kv[1]), kv[0]))[:3]
     return DecisionRecord(

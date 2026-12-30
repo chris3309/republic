@@ -28,6 +28,7 @@ decides by decree. See docs/SIMULATION_RULES.md §9 for every number.
 from __future__ import annotations
 
 import math
+from functools import partial
 from typing import TYPE_CHECKING
 
 from republic.agents.actions import Action, ActionKind
@@ -59,6 +60,7 @@ from republic.memory.store import belief_int, believe, remember
 from republic.minds.assignment import uses_model
 from republic.minds.desk import decide_later
 from republic.minds.models import DecidedBy
+from republic.rumours import tracking
 from republic.simulation.config import RulerMode
 from republic.simulation.rng import weighted_choice
 from republic.simulation.state import Notice
@@ -246,6 +248,7 @@ def _civic_view(sim: Simulation, c: Citizen) -> None:
     factors = view_factors(sim, c)
     prob = round(_sigmoid(sum(factors.values()) / cfg.view_temperature), 4)
     supports = sim.rng.civics.random() < prob
+    tracking.weighed(sim, c, "council_view", factors, lambda: view_factors(sim, c))
     previous = c.civic
     c.civic = CivicView(
         day=sim.clock.day,
@@ -1080,6 +1083,8 @@ def _agenda_item(sim: Simulation, inst: Institution, present: list[Citizen]) -> 
             _cast(voter, sim.clock.tick, title, "yes", own, own_factors)
             continue
         s, factors = vote_factors(sim, inst, voter, option, proposer)
+        again = partial(_reasons, sim, inst, voter, option, proposer)
+        tracking.weighed(sim, voter, "vote", factors, again)
         s += rng.gauss(0.0, cfg.vote_noise)
         vote = "yes" if s > cfg.abstain_band else "no" if s < -cfg.abstain_band else "abstain"
         if uses_model(sim, voter):
@@ -1109,6 +1114,12 @@ def vote_factors(
         factors["proposer"] = 0.2 * rel.affinity
         s += factors["proposer"]
     return s, factors
+
+
+def _reasons(
+    sim: Simulation, inst: Institution, voter: Citizen, option: Option, proposer: Citizen
+) -> Factors:
+    return vote_factors(sim, inst, voter, option, proposer)[1]
 
 
 def open_ballot(sim: Simulation, council_id: str, no: int) -> tuple[Institution, Ballot] | None:

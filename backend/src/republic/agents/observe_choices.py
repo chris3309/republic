@@ -364,4 +364,5 @@ def decision_observation(sim: Simulation, c: Citizen) -> CitizenObservation:
         last_trigger_day=MappingProxyType(dict(c.last_trigger_day)),
         mind_plan=_mind_plan(sim, c),
         crime=crime,
+        illness=c.illness.severity if c.illness is not None else 0.0,
     )

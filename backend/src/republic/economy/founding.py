@@ -23,6 +23,7 @@ from republic.memory.store import belief_int, believe, remember
 from republic.minds.assignment import uses_model
 from republic.minds.desk import decide_later
 from republic.minds.models import DecidedBy
+from republic.rumours import tracking
 from republic.world.grid import Location, LocationKind
 
 if TYPE_CHECKING:
@@ -201,6 +202,7 @@ def _decide_venture(sim: Simulation, c: Citizen, sites: list[Location]) -> None:
     factors = venture_factors(sim, c, kind, need)
     prob = _sigmoid(sum(factors.values()) / sim.cfg.businesses.venture_temperature)
     wants = sim.rng.business.random() < prob
+    tracking.weighed(sim, c, "venture", factors, lambda: venture_factors(sim, c, kind, need))
     c.venture_decision = VentureDecision(
         day=sim.clock.day,
         wants_venture=wants,

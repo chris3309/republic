@@ -78,6 +78,7 @@ def _same_business(e: RecordedEvent) -> str:
 
 
 RULES: dict[str, Rule] = {
+    EventType.NEWCOMER: Rule("beginning", 1.0),
     # Family and friends.
     EventType.BIRTH: Rule("family", 0.95),
     EventType.CAME_OF_AGE: Rule("family", 0.8, aside=0.5),
@@ -133,6 +134,8 @@ RULES: dict[str, Rule] = {
     # Bad times.
     EventType.STARVING: Rule("hardship", 0.75, together=_all),
     EventType.COLLAPSED: Rule("hardship", 0.6, together=_all),
+    EventType.FELL_ILL: Rule("hardship", 0.7),
+    EventType.RECOVERED: Rule("hardship", 0.4),
     EventType.DIED: Rule("death", 1.0),
     # Only told for people who came to matter (see `timeline`).
     EventType.INTRODUCED: Rule("friendship", 0.5),

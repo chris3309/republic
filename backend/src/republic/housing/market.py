@@ -11,6 +11,7 @@ DECISION_ENGINE.md §3 (housing decisions).
 from __future__ import annotations
 
 import math
+from functools import partial
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen, GoalKind
@@ -38,6 +39,7 @@ from republic.memory.store import believe, remember
 from republic.minds.assignment import uses_model
 from republic.minds.desk import decide_later
 from republic.minds.models import DecidedBy
+from republic.rumours import tracking
 from republic.simulation.rng import weighted_choice
 from republic.simulation.state import Notice
 from republic.world.grid import LocationKind
@@ -348,6 +350,8 @@ def daily_housing_decisions(sim: Simulation) -> None:
             plan.move_factors = {k: round(v, 4) for k, v in factors.items()}
             plan.move_probability = round(prob, 4)
             plan.wants_move = rng.random() < prob
+            # Python note: partial(f, x) is f with x filled in already, to be called later.
+            tracking.weighed(sim, c, "home", factors, partial(move_factors, sim, c, unit))
         if factors is not None and uses_model(sim, c):
             plan.options = _options(sim, c, unit)
             best = max(plan.options, key=lambda o: plan.options[o], default=LOOK)

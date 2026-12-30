@@ -29,6 +29,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, JsonValue, model_validator
 
+from republic.rumours.planting import Place, Topic
 from republic.simulation.config import GOVERNMENTS, SimulationConfig, government_preset
 
 
@@ -120,6 +121,74 @@ class SetMinds(_Intervention):
     mind: Literal["rules", "model"] = "model"
 
 
+class PlantedFact(BaseModel):
+    """Something about a shop, a job or the woods, true or not: say what it is
+    (`value`), or how it compares with the truth (`factor`: 2 is twice as much)."""
+
+    type: Literal["fact"] = "fact"
+    topic: Topic
+    at: Place = "farm"  # for `hiring` and `wage`; food is sold at the grocery
+    value: int | None = Field(default=None, ge=0)
+    factor: float | None = Field(default=None, ge=0.0)
+
+    @model_validator(mode="after")
+    def _one_of_them(self) -> PlantedFact:
+        if (self.value is None) == (self.factor is None):
+            raise ValueError("a planted fact needs either a value or a factor")
+        return self
+
+
+class PlantedOpinion(BaseModel):
+    """What to think of another founding citizen (-1 loathing .. 1 love)."""
+
+    type: Literal["opinion"] = "opinion"
+    of: int = Field(ge=0)
+    affinity: float = Field(default=-0.8, ge=-1.0, le=1.0)
+
+
+class PlantedAccusation(BaseModel):
+    """That a founding citizen stole food, though nobody did. Needs
+    `crime.enabled`. In a retelling, someone from `others_there` can end up as
+    the thief (`crime.misname_chance`)."""
+
+    type: Literal["accusation"] = "accusation"
+    thief: int = Field(ge=0)
+    victim: int | None = Field(default=None, ge=0)  # None: the town's grocery
+    others_there: list[int] = []
+    portions: int = Field(default=2, ge=1, le=20)
+
+
+class PlantBelief(_Intervention):
+    """Make one founding citizen believe something. The report follows who hears
+    it, how it changes on the way and which decisions it has a part in."""
+
+    kind: Literal["plant_belief"] = "plant_belief"
+    citizen: int = Field(default=0, ge=0)  # who starts it
+    belief: Annotated[PlantedFact | PlantedOpinion | PlantedAccusation, Field(discriminator="type")]
+    # How sure of it they are. Below 0.9, today's notice board is believed over it.
+    confidence: float = Field(default=0.95, gt=0.0, le=1.0)
+
+
+class BringIllness(_Intervention):
+    """These founding citizens come down with an illness, which then spreads by
+    contact. How catching and how bad it is: `illness.*` in the config."""
+
+    kind: Literal["illness"] = "illness"
+    citizens: list[int] = Field(default=[0], min_length=1)
+
+
+class Newcomer(_Intervention):
+    """New adults come to live in town, with money and food of their own but
+    no home, work or friends."""
+
+    kind: Literal["newcomer"] = "newcomer"
+    count: int = Field(default=1, ge=1, le=50)
+    money: int = Field(default=1500, ge=0)  # each
+    food: int = Field(default=4, ge=0)  # each
+    age: int | None = Field(default=None, ge=0, le=100)  # None: drawn, 18 to 50
+    mind: Literal["rules", "model"] = "rules"
+
+
 Intervention = Annotated[
     SetConfig
     | SetDeposit
@@ -129,7 +198,10 @@ Intervention = Annotated[
     | ReputationImmune
     | RentCap
     | Evictions
-    | SetMinds,
+    | SetMinds
+    | PlantBelief
+    | BringIllness
+    | Newcomer,
     Field(discriminator="kind"),
 ]
 

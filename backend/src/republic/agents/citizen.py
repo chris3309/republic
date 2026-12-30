@@ -7,6 +7,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, field_validator
 
 from republic.housing.models import HousingPlan
+from republic.illness.models import Illness
 from republic.institutions.models import CivicView
 from republic.memory.models import Belief, Memory
 from republic.minds.models import DecidedBy, Mind
@@ -444,6 +445,7 @@ class Citizen(BaseModel):
     birth_tick: int | None = None  # negative for citizens born before the run
     life_stage: LifeStage = LifeStage.ADULT
     generation: int = 0
+    arrived_tick: int | None = None  # came from elsewhere during the run (newcomers.py)
     parent_ids: list[str] = []
     children_ids: list[str] = []
     partner_id: str | None = None
@@ -477,6 +479,8 @@ class Citizen(BaseModel):
     position: Tile
     location_id: str | None = None
     activity: Activity = Activity.IDLE
+    illness: Illness | None = None  # what they have right now (illness/)
+    immune_until: int | None = None  # the tick; set when they get over an illness
     intention: Intention | None = None
     travel: TravelState | None = None
 

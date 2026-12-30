@@ -118,6 +118,10 @@ class EventType(StrEnum):
     THEFT_FORGIVEN = "theft_forgiven"
     GUARD_HIRED = "guard_hired"
     GUARD_LEFT = "guard_left"
+    # What only an experiment brings to town (illness/, demographics/newcomers.py).
+    FELL_ILL = "fell_ill"
+    RECOVERED = "recovered"
+    NEWCOMER = "newcomer"
     # A change made by an experiment mid-run (experiments/interventions.py).
     INTERVENTION = "intervention"
 

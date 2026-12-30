@@ -33,6 +33,8 @@ def update_needs(c: Citizen, cfg: SimulationConfig, sleeping_rough: bool = False
         n.energy = clamp(n.energy + s(nc.energy_gain_resting))
     else:
         loss = nc.energy_loss_awake + (nc.energy_loss_working_extra if working else 0.0)
+        if c.illness is not None:
+            loss += cfg.illness.energy_loss * c.illness.severity
         n.energy = clamp(n.energy - s(loss))
 
     if not asleep and c.activity != Activity.TALKING:
@@ -53,6 +55,9 @@ def update_needs(c: Citizen, cfg: SimulationConfig, sleeping_rough: bool = False
         damage += s(nc.exhaustion_health_loss)
     if asleep and sleeping_rough:
         damage += s(cfg.housing.rough_sleep_health_loss)
+    if c.illness is not None:
+        ease = cfg.illness.rest_factor if asleep or resting else 1.0
+        damage += s(cfg.illness.health_loss) * c.illness.severity * ease
     if damage > 0:
         n.health = clamp(n.health - damage)
     elif n.hunger < 50 and n.energy > 25:

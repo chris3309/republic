@@ -59,6 +59,7 @@ from republic.housing.daily import daily_housing
 from republic.housing.market import describe_listing, setup_housing
 from republic.housing.models import Property
 from republic.housing.registry import housing_on, on_death, sleeps_rough
+from republic.illness import spread as illness
 from republic.institutions import civics
 from republic.institutions.models import CivicStats, Institution
 from republic.memory.models import KnowledgeSource, MemoryKind
@@ -69,6 +70,7 @@ from republic.minds import desk as minds
 from republic.minds.assignment import assign_founders, in_use, uses_model
 from republic.minds.desk import MindDesk
 from republic.minds.kinds import KINDS
+from republic.rumours import tracking
 from republic.simulation.clock import SimClock
 from republic.simulation.config import SimulationConfig, WealthDistribution
 from republic.simulation.invariants import check_invariants
@@ -105,6 +107,9 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.WOKE_UP: EventCategory.NEEDS,
     EventType.COLLAPSED: EventCategory.NEEDS,
     EventType.DIED: EventCategory.LIFE,
+    EventType.FELL_ILL: EventCategory.LIFE,
+    EventType.RECOVERED: EventCategory.LIFE,
+    EventType.NEWCOMER: EventCategory.LIFE,
     EventType.INTRODUCED: EventCategory.SOCIAL,
     EventType.CONVERSATION: EventCategory.SOCIAL,
     EventType.UTTERANCE: EventCategory.SOCIAL,
@@ -633,8 +638,10 @@ class Simulation:
         return list(found.values())
 
     def can_talk(self, a: Citizen, b: Citizen) -> bool:
-        if a.language != b.language:
-            return False
+        return a.language == b.language and self.within_reach(a, b)
+
+    def within_reach(self, a: Citizen, b: Citizen) -> bool:
+        """In the same place, or close enough out in the open to talk."""
         if a.location_id is not None and a.location_id == b.location_id:
             return True
         if self._inside(a) or self._inside(b):
@@ -650,8 +657,9 @@ class Simulation:
             self._identity_changes.append(citizen_id)
 
     def add_citizen(self, c: Citizen) -> None:
-        """Add a newborn. Their balance and inventory start empty, so no money
-        or food is created."""
+        """Add a newborn or a newcomer. Their balance and inventory start empty,
+        so no money or food is created here; what a newcomer brings goes
+        through the ledger."""
         if c.balance != 0 or any(q != 0 for q in c.inventory.values()):
             raise ValueError("new citizens must start with nothing")
         self.state.citizens.append(c)
@@ -700,6 +708,7 @@ class Simulation:
 
         # 3. Observations.
         self.look_around()
+        illness.run_course(self)
         for c in self.alive:
             observe(self, c)
 
@@ -837,7 +846,8 @@ class Simulation:
         elif n.hunger < 60:
             c.starving_reported = False
         if n.health <= 0:
-            self.die(c, "starvation" if n.hunger >= 85 else "exhaustion")
+            tired_out = "illness" if c.illness is not None else "exhaustion"
+            self.die(c, "starvation" if n.hunger >= 85 else tired_out)
 
     def die(self, c: Citizen, cause: str) -> None:
         c.alive = False
@@ -851,6 +861,7 @@ class Simulation:
         c.venture = None
         civics.on_death(self, c)
         justice.dismiss(self, c, "died")
+        illness.on_death(self, c)
         self.emit(
             EventType.DIED,
             f"{c.name} died of {cause}.",
@@ -950,9 +961,11 @@ class Simulation:
     ) -> None:
         if not scored:
             return
+        rolled: float | None = None
         if pick is None or by_rules:
             roll = 0.0 if by_rules else self.rng.decisions.random()
             drawn, probs = choose(view.personality, scored, roll)
+            rolled = roll if pick is None else None
             pick = pick or drawn
             source = IntentionSource.UTILITY
             tier = 2
@@ -960,6 +973,7 @@ class Simulation:
             probs = [1.0 if option is pick else 0.0 for option in scored]
             source = IntentionSource.COGNITION
             tier = 3
+        tracking.chose(self, c, view.personality, scored, pick, rolled)
         c.recent_decisions.append(
             decision_record(self.clock.tick, pick, scored, probs, tier, trigger, rationale)
         )
@@ -1002,9 +1016,9 @@ class Simulation:
                 continue
             if trigger is not None and scored and not only_minds:
                 if self.cognition.has_global_budget(pending=len(pending)):
-                    request, by_id = build_request(
-                        view, citizen_context(self, c, tags=[trigger]), trigger, scored
-                    )
+                    context = citizen_context(self, c, tags=[trigger])
+                    tracking.in_context(self, c, trigger, context)
+                    request, by_id = build_request(view, context, trigger, scored)
                     pending.append((c, trigger, request, by_id))
                     scored_for[c.id] = view, scored
                     continue

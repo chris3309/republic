@@ -68,6 +68,7 @@ from republic.memory.models import Belief, KnowledgeSource, MemoryKind
 from republic.memory.store import believe, remember
 from republic.minds import words
 from republic.minds.assignment import in_use, uses_model
+from republic.rumours import tracking
 from republic.simulation.rng import derive_seed
 
 if TYPE_CHECKING:
@@ -696,6 +697,7 @@ def apply(sim: Simulation, convo: Conversation) -> None:
             call.request, call.result, call.valid, call.error, call.timeout_cost
         )
         who = sim.citizens[call.request.citizen_id]
+        tracking.spoke(sim, who, call.request)
         who.model_calls += not isinstance(call.result, NotAskedError)  # True counts as 1
         who.model_fallbacks += not call.valid
     names = {p: sim.name_of(p) for p in convo.participants}
@@ -905,6 +907,7 @@ def share_fact(sim: Simulation, speaker: Citizen, listener: Citizen, key: str) -
     rng = sim.rng.social
     tick = sim.clock.tick
     trust = listener.relationship(speaker.id).trust
+    before = listener.beliefs.get(key)
     value = fact.value
     distorted = False
     if isinstance(value, int) and not isinstance(value, bool) and value > 2:
@@ -922,7 +925,10 @@ def share_fact(sim: Simulation, speaker: Citizen, listener: Citizen, key: str) -
         source_citizen_id=speaker.id,
         origin_tick=fact.origin_tick,
         hops=fact.hops + 1,
+        planted=fact.planted,
     )
+    if fact.planted is not None:
+        tracking.told(sim, fact.planted, speaker, listener, value, fact.value, before)
     if changed:
         sim.emit(
             EventType.GOSSIP,
@@ -948,7 +954,11 @@ def share_opinion(sim: Simulation, speaker: Citizen, listener: Citizen, about_id
     trust = listener.relationship(speaker.id).trust
     listener_rel = listener.relationship(about_id)
     shift = 0.1 * about.affinity * trust
-    listener_rel.affinity = max(-1.0, min(1.0, listener_rel.affinity + shift))
+    was = listener_rel.affinity
+    listener_rel.affinity = max(-1.0, min(1.0, was + shift))
+    plant = tracking.opinion_behind(sim, speaker, about_id)
+    if plant is not None:
+        tracking.opinion_told(sim, plant, speaker, listener, listener_rel.affinity - was)
     third = sim.name_of(about_id)
     view = "well" if about.affinity > 0 else "badly"
     ev = sim.emit(

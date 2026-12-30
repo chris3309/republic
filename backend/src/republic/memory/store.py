@@ -137,6 +137,7 @@ def believe(
     source_citizen_id: str | None = None,
     origin_tick: int | None = None,
     hops: int = 0,
+    planted: str | None = None,
 ) -> bool:
     """Set a belief. Returns True if the believed value changed.
 
@@ -165,6 +166,7 @@ def believe(
         learned_tick=tick,
         origin_tick=origin,
         hops=hops,
+        planted=planted,
     )
     return changed
 

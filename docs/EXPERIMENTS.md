@@ -15,7 +15,7 @@ says. An arm can ask for a real model only through an explicit
 
 ```bash
 cd backend
-uv run republic experiment list                      # the ten presets
+uv run republic experiment list                      # the fifteen presets
 uv run republic experiment run ring_of_gyges         # 5 seeds, 40 citizens, 60 days
 uv run republic experiment run automation --seeds 10 --days 90 --workers 4
 uv run republic experiment run tower_of_babel --arms babel --seeds 3   # baseline + babel only
@@ -72,6 +72,9 @@ The report has:
 - **Groups of founders**: for experiments with `groups` (Minds), how each group
   of founding citizens fared in each arm, against the same people in the
   baseline.
+- **Planted beliefs**: for experiments that plant one (Rumours), how many people
+  it reached and through how many mouths, how it changed on the way, and which
+  decisions it entered. Rules: [SIMULATION_RULES.md §19](SIMULATION_RULES.md).
 - **Ranking**: for experiments with `rank_by` (Veil of Ignorance).
 - **What this experiment cannot capture yet**: the preset's limits.
 
@@ -96,6 +99,11 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
 | `free_will` | baseline, replay, nudge | *replay* changes nothing (it must match the baseline exactly); *nudge* makes one citizen 0.001 more outgoing. |
 | `minds` | all_rules, half_model | Every second founder has a model mind (DECISION_ENGINE.md §7). Compares the two halves with each other and with the same people in the other arm. 30 citizens, 30 days, 3 seeds. |
 
+| `rumours` | baseline, empty_shop, bad_word, false_accusation | On day 10 one citizen comes to believe that the grocery is empty, that a neighbour is no good, or that this neighbour stole. People can steal in all four towns. 30 days. |
+| `epidemic` | baseline, epidemic, harsh_epidemic | Two people fall ill on day 10, and it spreads by contact; in the third town it is twice as hard on the body. 40 days. |
+| `strangers` | baseline, rich_stranger, poor_strangers | One person with 20,000 credits, or eight with 100 each, arrive on day 10. All three towns have spare houses. 40 days. |
+| `drought` | baseline, drought | Farms yield about a third from day 10 to day 24. 40 days. |
+
 `uv run republic experiment show NAME` prints any preset as JSON.
 
 ### What the presets cannot do yet
@@ -118,6 +126,12 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
   out of four and picks at random otherwise, so differences between the halves
   say nothing about a real model. The two halves share one town and affect each
   other. The baseline never uses a model, also when the other arm has a real one.
+- **Rumours**: nobody plants a belief on purpose, since citizens do not lie about
+  facts. "Decisions it entered" sees direct effects only, not what follows from them.
+- **Epidemic**: nobody keeps away from the ill, there are no healers, and no law
+  against an epidemic. The numbers are made up, not those of a real illness.
+- **Strangers**: nobody treats a newcomer differently for being one.
+- **Drought**: only the farms suffer, and nobody lays in stores.
 - All of them run on the mock provider by default.
 
 ## Writing your own
@@ -164,7 +178,31 @@ An arm can have:
 | `reputation_immune` | `citizens` (founder indices) or `everyone` | The Ring of Gyges. |
 | `rent_cap` | `per_day` (null removes it) | Cap rents. |
 | `evictions` | `allowed` | Allow or forbid evictions. |
+| `plant_belief` | `citizen` (founder index), `belief`, `confidence` | Make someone believe something, and follow it. See below. |
+| `illness` | `citizens` (founder indices) | They fall ill, and others can catch it. How catching and how bad: `illness.*` in `overrides`. |
+| `newcomer` | `count`, `money`, `food` (each), `age`, `mind` | New adults come to live in town. |
 | `minds` | `citizens` (founder indices) or `everyone`, `mind` (`model`, `rules`) | Give citizens a model mind, or give them back the rules. To differ from the start, set `minds.founders` in `overrides`. |
+
+A planted `belief` is one of:
+
+```json
+{"type": "fact", "topic": "food_price", "factor": 2}
+{"type": "fact", "topic": "hiring", "at": "workshop", "value": 5}
+{"type": "opinion", "of": 5, "affinity": -0.8}
+{"type": "accusation", "thief": 5, "victim": null, "others_there": [6, 7], "portions": 2}
+```
+
+A fact's `topic` is `food_price`, `food_stock` (both at the grocery), `hiring`, `wage`
+(`at` the `farm`, `grocery` or `workshop`) or `wild_food`, with either a `value` or a
+`factor` of the truth. People are founder indices; an accusation without a `victim` is
+about the grocery, and needs `{"crime.enabled": true}` in `overrides`.
+
+A drought is a `set` on the harvest, and another to end it:
+
+```json
+{"kind": "set", "day": 10, "path": "economy.farm_food_per_worker_tick", "factor": 0.35}
+{"kind": "set", "day": 24, "path": "economy.farm_food_per_worker_tick", "value": 0.4}
+```
 
 Experiment-level options: `focus` (metrics shown first), `subjects` (founder
 indices to follow), `groups` (named lists of founder indices to compare),

@@ -112,6 +112,12 @@ def about(sim: Simulation, c: Citizen) -> list[str]:
         f"You have {count(c.balance, 'credit')} ({enough} of food) and {portions} of food.",
         " ".join([f"You are {feeling(c)}.", *family]),
     ]
+    if c.illness is not None:
+        days = (sim.clock.tick - c.illness.since_tick) / sim.clock.ticks_per_day
+        since = "since today" if days < 1 else f"for {count(round(days), 'day')}"
+        lines.append(
+            f"You have been ill {since}. Rest makes it milder, and people near you can catch it."
+        )
     learned = clearest(c.insights, sim.cfg.reflection, most=2)
     if learned:
         lines.append("Life has taught you: " + " ".join(learned))
@@ -121,13 +127,15 @@ def about(sim: Simulation, c: Citizen) -> list[str]:
 def feeling(c: Citizen) -> str:
     n = c.needs
     parts = []
+    if c.illness is not None:
+        parts.append("ill")
     if n.hunger >= 80:
         parts.append("starving")
     elif n.hunger >= 55:
         parts.append("hungry")
     if n.energy < 35:
         parts.append("tired")
-    if n.health < 50:
+    if n.health < 50 and c.illness is None:
         parts.append("unwell")
     if n.social >= 65:
         parts.append("lonely")
