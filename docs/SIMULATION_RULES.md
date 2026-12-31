@@ -522,6 +522,8 @@ engine only offers citizens civic actions and enforces what they decide.
   to one with the system switched off (tested).
 - `ruler` = `philosopher_king` or `citizen` installs a council at the start
   that decides by decree (experiments, see below).
+- `founding_laws` lists laws every council has from the day it is founded, without
+  a vote (experiments). Members can change or repeal them like any other law.
 - Presets: `--government free|forbidden|off|philosopher_king|ruler` on the
   CLI, `"government"` in `POST /api/simulations`.
 
