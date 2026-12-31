@@ -338,6 +338,19 @@ knowing before reading results:
   short-funded businesses cut wages: over long runs the retail food price
   sinks to a few credits. Founding businesses are exempt from bankruptcy and
   can sit with no staff and no cash once rivals take their customers.
+- Shops run out of cash before farms run out of food. Pay used to rise on any
+  good day while a business was rich, so the founding grocery spent its
+  savings on wages, could no longer buy stock, and people starved beside full
+  farms and with money in hand. Wages now follow recent profit (§4). Over
+  sixteen 40-citizen towns and 60 days (`punishment_from_the_start`, fine
+  only, seeds 1–16), against the old rule: 20 starved in 1 town instead of 41
+  in 6, the grocery ended nearly out of cash (under 200 credits) in 6 towns
+  instead of 14, and 16.4 citizens had jobs instead of 12.1. Pay is lower:
+  5.8 a tick on average at day 20 instead of 10.4, and in towns without a
+  minimum wage it can sink to 1. All 6 groceries that still ran out were in
+  towns whose council had set a minimum wage, which stops pay from following
+  losses. The figures elsewhere in this section were measured before this
+  change.
 - With the housing market on (§10), the 360-day run of 40 citizens (seed 7)
   follows the same starvation-driven decline (20 starved, 7 alive at the end,
   against 19 and 11 without it). Along the way 23 households were evicted,
