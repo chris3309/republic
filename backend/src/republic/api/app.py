@@ -60,7 +60,7 @@ from republic.api.timings import EndpointLog, TimeRequests
 from republic.cognition.factory import ProviderConfigError
 from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
-from republic.simulation.config import MindsConfig, SimulationConfig, government_preset
+from republic.simulation.config import CrimeConfig, MindsConfig, SimulationConfig, government_preset
 from republic.simulation.engine import preview_founders
 from republic.story.build import Told
 from republic.story.facts import StoryFacts
@@ -127,7 +127,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         default_minds=MindsConfig(
             model_share=settings.default_model_share, wait=settings.default_minds_wait
         ),
-        default_theft=settings.default_theft,
+        default_crime=CrimeConfig(
+            enabled=settings.default_theft,
+            jail=settings.default_jail,
+            executions=settings.default_executions,
+        ),
         create_first_town=settings.create_first_town,
     )
     desk = ExperimentDesk(Path(settings.experiments_dir))
@@ -199,6 +203,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         config.minds.model_share = body.model_share
         config.minds.wait = body.minds_wait
         config.crime.enabled = body.theft
+        config.crime.jail = body.jail
+        config.crime.executions = body.executions
         try:
             m = manager.create(config, speed=body.speed, running=body.start)
         except ProviderConfigError as exc:

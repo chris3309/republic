@@ -51,6 +51,7 @@ class LocationKind(StrEnum):
     WILDS = "wilds"
     LOT = "lot"  # empty building land where a citizen can found a business
     VACANT = "vacant"  # premises left empty by a closed business
+    JAIL = "jail"  # only in towns whose council may jail or execute thieves (crime/)
 
 
 class Location(BaseModel):

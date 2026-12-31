@@ -262,6 +262,109 @@ def ring_of_gyges_with_theft() -> ExperimentSpec:
     )
 
 
+def crime_and_punishment() -> ExperimentSpec:
+    return ExperimentSpec(
+        name="crime_and_punishment",
+        title="Crime and punishment",
+        question="Do people steal less where thieves can go to jail, or be put to death, and "
+        "what else does it do to a town?",
+        description="People can steal in all three towns. In the first a council can only fine "
+        "them; in the second it can also vote for jail; in the third for the death penalty as "
+        "well. Whether it does is up to its members.",
+        days=40,
+        arms=[
+            Arm(name="baseline", description="Fines only.", overrides=dict(THEFT)),
+            Arm(
+                name="jail",
+                description="A council may also send thieves to jail.",
+                overrides={**THEFT, "crime.jail": True},
+            ),
+            Arm(
+                name="executions",
+                description="A council may also vote for jail and for the death penalty.",
+                overrides={**THEFT, "crime.jail": True, "crime.executions": True},
+            ),
+        ],
+        focus=[
+            "thefts",
+            "theft_worth",
+            "theft_fines",
+            "jail_terms",
+            "wrong_jail_terms",
+            "executions",
+            "wrong_executions",
+            "population",
+            "mean_trust",
+            "council_members",
+            "unemployment_rate",
+            "gini",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "The towns only differ from the day a council passes such a law, which many never do: "
+            "look at the laws of each run and not only at the mean.",
+            "People fear a punishment they know of. There is no revenge, no escape and no police "
+            "investigation, and nobody changes for the better or worse in jail.",
+        ],
+    )
+
+
+def punishment_from_the_start() -> ExperimentSpec:
+    fine: JsonValue = {"rule_type": "theft_fine", "params": {"amount": 200, "to_victim": 1}}
+    jail: JsonValue = {"rule_type": "theft_jail", "params": {"days": 5}}
+    death: JsonValue = {"rule_type": "theft_death", "params": {"after": 1}}
+    # Every council may pass the same laws; only what it starts with differs.
+    allowed: dict[str, JsonValue] = {**THEFT, "crime.jail": True, "crime.executions": True}
+    laws = "institutions.founding_laws"
+    return ExperimentSpec(
+        name="punishment_from_the_start",
+        title="Punishment from the start",
+        question="What do jail and the death penalty do to theft when they are law from the day "
+        "a council is founded, and does the council keep them?",
+        description="In `crime_and_punishment` most thefts happen before a council has passed any "
+        "harsh law. Here every council starts with a fine for theft; in the second town also with "
+        "jail, in the third with the death penalty. Councils may change or repeal these laws.",
+        days=40,
+        arms=[
+            Arm(
+                name="baseline",
+                description="Councils start with a fine for theft.",
+                overrides={**allowed, laws: [fine]},
+            ),
+            Arm(
+                name="jail",
+                description="Councils start with a fine and 5 days in jail.",
+                overrides={**allowed, laws: [fine, jail]},
+            ),
+            Arm(
+                name="executions",
+                description="Councils start with a fine and death for a first theft.",
+                overrides={**allowed, laws: [fine, death]},
+            ),
+        ],
+        focus=[
+            "thefts",
+            "theft_worth",
+            "theft_fines",
+            "jail_terms",
+            "wrong_jail_terms",
+            "executions",
+            "wrong_executions",
+            "population",
+            "mean_trust",
+            "council_members",
+            "unemployment_rate",
+            "gini",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "The towns are the same until a council is founded, and thefts before that day go "
+            "unpunished. After a few days a council can repeal the laws it started with: look at "
+            "the laws of each run and not only at the mean.",
+        ],
+    )
+
+
 def state_of_nature() -> ExperimentSpec:
     return ExperimentSpec(
         name="state_of_nature",
@@ -721,6 +824,8 @@ PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "tower_of_babel": tower_of_babel,
     "ring_of_gyges": ring_of_gyges,
     "ring_of_gyges_with_theft": ring_of_gyges_with_theft,
+    "crime_and_punishment": crime_and_punishment,
+    "punishment_from_the_start": punishment_from_the_start,
     "veil_of_ignorance": veil_of_ignorance,
     "state_of_nature": state_of_nature,
     "automation": automation,

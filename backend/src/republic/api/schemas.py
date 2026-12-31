@@ -93,6 +93,9 @@ class CreateSimulation(BaseModel):
     minds_wait: bool = False
     # Whether people can steal (docs/SIMULATION_RULES.md §18).
     theft: bool = False
+    # Whether a council may pass laws that send thieves to jail, or to their death.
+    jail: bool = False
+    executions: bool = False
     # Names and ages for the first founding citizens, in order. Optional, as is
     # each part of one.
     founders: list[ChosenFounder] = Field(default=[], max_length=MAX_POPULATION)
@@ -126,6 +129,8 @@ class NewTownDefaults(BaseModel):
     model_share: float
     minds_wait: bool
     theft: bool
+    jail: bool
+    executions: bool
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
     # "ollama:llama3.2:3b", and why it could not be set up, if it can't.
     cognition_provider: str
@@ -445,6 +450,19 @@ class SuspectView(BaseModel):
     guilty: bool  # what the engine knows and the believers may not
 
 
+TheftOutcome = Literal[
+    "unpunished",
+    "no_law",
+    "forgiven",
+    "warned",
+    "fined",
+    "jailed",
+    "condemned",  # sentenced to death, and still waiting
+    "reprieved",  # sentenced to death, but it was never carried out
+    "executed",
+]
+
+
 class TheftView(BaseModel):
     """A theft as the engine recorded it, and what became of it."""
 
@@ -462,18 +480,28 @@ class TheftView(BaseModel):
     guard: PersonRef | None  # who saw it on duty
     noticed: bool  # whether the victim knows
     suspects: list[SuspectView]  # most believed first
-    # "no_law": there was no law against theft when it happened.
-    outcome: Literal["unpunished", "no_law", "fined", "forgiven"]
+    # "no_law": there was no law against theft when it happened. For someone
+    # who was both fined and jailed (or worse), the harshest counts.
+    outcome: TheftOutcome
     punished: PersonRef | None  # not always the thief
     believers_then: int  # when it was settled
     fine: int
     fine_paid: int
+    jail_days: int
 
 
 class GuardView(BaseModel):
     person: PersonRef
     since_tick: int
     paid: int
+
+
+class PrisonerView(BaseModel):
+    person: PersonRef
+    since: str  # simulated times
+    until: str  # when they are let go, or executed
+    to_die: bool
+    guilty: bool | None  # of what they were last sentenced for; None: long ago
 
 
 class CrimeRecord(BaseModel):
@@ -485,7 +513,10 @@ class CrimeRecord(BaseModel):
     fines_paid: int
     thought_a_thief_by: int  # people who believe they stole something lately
     never_named: bool  # wears the Ring of Gyges
+    convictions: int  # thefts they were found guilty of, rightly or not
+    jail_terms: int
     guard: GuardView | None
+    prisoner: PrisonerView | None
     recent: list[TheftView]  # as thief, victim or accused, latest first
 
 
@@ -493,9 +524,11 @@ class CrimeOverview(BaseModel):
     """Theft and justice in the whole town."""
 
     stats: CrimeStats
-    fines_in_force: bool
-    believers_needed: int  # how many must name the same person for a fine
+    # The punishments that are law, as people put it: "thieves are fined 200 credits".
+    punishments: list[str]
+    believers_needed: int  # how many must name the same person for a punishment
     guards: list[GuardView]
+    prisoners: list[PrisonerView]
     recent: list[TheftView]  # latest first
 
 

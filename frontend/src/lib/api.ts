@@ -71,6 +71,9 @@ export interface NewTown {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
+  /** Whether a council may send thieves to jail, or to their death. */
+  jail: boolean;
+  executions: boolean;
   /** Names and ages for the first founding citizens, in order. */
   founders?: ChosenFounder[];
   government?: Government;

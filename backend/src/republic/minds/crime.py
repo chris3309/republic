@@ -20,6 +20,7 @@ from republic.agents.crime_choices import TEMPTATIONS
 from republic.agents.observation import CitizenObservation, CrimeObservation, Mark
 from republic.agents.observe_choices import decision_observation
 from republic.agents.utility import choose, score_candidates
+from republic.crime.record import sentence_of
 from republic.minds.desk import decide_later, is_waiting
 from republic.minds.registry import (
     Data,
@@ -30,7 +31,7 @@ from republic.minds.registry import (
     Verdict,
     register,
 )
-from republic.minds.words import bond, stakes
+from republic.minds.words import bond, count, listed, stakes
 
 if TYPE_CHECKING:
     from republic.simulation.engine import Simulation
@@ -118,12 +119,27 @@ def _expected(crime: CrimeObservation, c: Citizen, immune: bool) -> list[str]:
     """What they believe would come of it."""
     if immune:
         return ["Whatever you do, nobody ever finds out it was you."]
-    if crime.fine <= 0:
+    # A punishment they know of, and how it goes on for one they can name.
+    known = []
+    if crime.fine > 0:
+        known.append(("are fined", f" {crime.fine} credits"))
+    if crime.jail_days > 0:
+        known.append(("go to jail", f" for {count(crime.jail_days, 'day')}"))
+    if crime.death_after == 1:
+        known.append(("are put to death", ""))
+    elif crime.death_after > 1:
+        known.append(("are put to death", " if they are caught often enough"))
+    if not known:
         return ["You know of no punishment for theft here, but people talk."]
     if crime.spared_from_hunger is not None and c.needs.hunger >= crime.spared_from_hunger:
-        return ["Thieves are fined here, but people as hungry as you are let off."]
+        what = listed([verb for verb, _ in known])
+        return [f"Thieves {what} here, but people as hungry as you are let off."]
     odds = "seldom" if crime.caught < 0.25 else "sometimes" if crime.caught < 0.5 else "often"
-    return [f"As far as you know, thieves are fined {crime.fine} credits, and are {odds} caught."]
+    what = listed([verb + more for verb, more in known])
+    out = [f"As far as you know, thieves {what}, and are {odds} caught."]
+    if crime.death_after == 1:
+        out.append("If you are caught this time, it costs you your life.")
+    return out
 
 
 def _ask(sim: Simulation, c: Citizen, data: Data) -> Question | None:
@@ -166,7 +182,7 @@ def _ask(sim: Simulation, c: Citizen, data: Data) -> Question | None:
 def _carry_out(sim: Simulation, c: Citizen, verdict: Verdict, data: Data) -> bool:
     if verdict.choice == LEAVE_IT:
         return True
-    if c.activity == Activity.SLEEPING or c.collapsed:
+    if c.activity == Activity.SLEEPING or c.collapsed or sentence_of(sim, c) is not None:
         return False
     view = decision_observation(sim, c)
     scored = score_candidates(view)

@@ -278,6 +278,31 @@ function drawSmallPremises(g: Graphics, loc: Location, kind: "grocery" | "worksh
   g.rect(dx, wallY + 5, 6, wallH - 5).fill(kind === "vacant" ? 0x3e352b : 0x5a3d28);
 }
 
+/** The town jail: grey stone, a flat roof and bars before the windows. */
+function drawJail(g: Graphics, loc: Location) {
+  const X = loc.x * TILE;
+  const Y = loc.y * TILE;
+  const W = loc.width * TILE;
+  const H = loc.height * TILE;
+  const doorBottom = loc.entrance[1] === loc.y + loc.height - 1;
+  g.rect(X + 2, Y + 4, W - 4, H - 4).fill({ color: 0x000000, alpha: 0.25 });
+  const wallH = 20;
+  const wallY = doorBottom ? Y + H - wallH - 2 : Y + 2;
+  const roofY = doorBottom ? Y + 1 : Y + wallH + 2;
+  g.rect(X + 1, roofY, W - 2, H - wallH - 3).fill(0x55585c);
+  g.rect(X + 4, roofY + 3, W - 8, H - wallH - 9).fill(0x484b4f);
+  g.rect(X + 2, wallY, W - 4, wallH).fill(0x8a8b8a);
+  // Courses of stone.
+  for (let i = 1; i < wallH / 5; i++) {
+    g.rect(X + 2, wallY + i * 5, W - 4, 1).fill({ color: 0x000000, alpha: 0.15 });
+  }
+  for (const x of [X + 5, X + W - 14]) {
+    g.rect(x, wallY + 5, 9, 7).fill(0x23272b);
+    for (let i = 1; i < 9; i += 3) g.rect(x + i, wallY + 5, 1, 7).fill(0xb9bdc0);
+  }
+  g.rect(loc.entrance[0] * TILE + 5, wallY + 6, 6, wallH - 6).fill(0x34383c);
+}
+
 export function drawMap(g: Graphics, world: MapData) {
   const { rows } = world;
   for (let y = 0; y < world.height; y++) {
@@ -290,6 +315,7 @@ export function drawMap(g: Graphics, world: MapData) {
     if (loc.kind === "house") drawHouse(g, loc);
     else if (loc.kind === "lot") drawLot(g, loc);
     else if (loc.kind === "vacant") drawSmallPremises(g, loc, "vacant");
+    else if (loc.kind === "jail") drawJail(g, loc);
     else if (loc.kind === "grocery" || loc.kind === "workshop" || loc.kind === "farm") {
       // Citizen-built premises sit on a house-sized plot.
       if (loc.width <= 3) drawSmallPremises(g, loc, loc.kind);

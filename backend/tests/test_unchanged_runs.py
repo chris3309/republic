@@ -24,9 +24,10 @@ from republic.simulation.config import SimulationConfig
 from republic.simulation.engine import Simulation
 
 
-def fingerprint(population: int, seed: int, days: int, cognition: bool) -> str:
+def fingerprint(population: int, seed: int, days: int, cognition: bool, theft: bool = False) -> str:
     config = SimulationConfig(population=population, seed=seed)
     config.cognition.enabled = cognition
+    config.crime.enabled = theft
     digest = hashlib.sha256()
 
     def add_event(e: Event) -> None:
@@ -53,3 +54,8 @@ def test_ordinary_runs_match_main(
     population: int, seed: int, cognition: bool, expected: str
 ) -> None:
     assert fingerprint(population, seed, days=5, cognition=cognition) == expected
+
+
+def test_towns_with_theft_match_main_unless_they_allow_jail_or_executions() -> None:
+    # Recorded from `main` at 622071f, before there were jails.
+    assert fingerprint(20, 42, days=5, cognition=True, theft=True) == "3d09378a96a3b3a6"

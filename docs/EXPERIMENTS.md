@@ -112,6 +112,8 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
 | `tower_of_babel` | baseline, babel | On day 20 households are dealt into four languages; people with different languages cannot talk. |
 | `ring_of_gyges` | baseline, ring, everyone | The first founding citizen (or everyone) breaks promises with no effect on their reputation. Follows that citizen. |
 | `ring_of_gyges_with_theft` | baseline, ring, everyone | The same in a town where people can steal (SIMULATION_RULES.md §18): whoever wears the ring is never seen, suspected or fined. |
+| `crime_and_punishment` | baseline, jail, executions | People can steal in all three towns. A council can only fine them; or also vote for jail; or for the death penalty as well (SIMULATION_RULES.md §18). 40 days. |
+| `punishment_from_the_start` | baseline, jail, executions | The same question, but every council starts with a fine for theft, and in the other two towns also with 5 days in jail, or with death for a first theft (`institutions.founding_laws`). It can repeal them. 40 days. |
 | `veil_of_ignorance` | baseline, equal_start, no_government, philosopher_king | Four towns ranked by how the poorest at the start fared, then the worst-off person. |
 | `state_of_nature` | baseline, no_government, state_of_nature | People can steal in all three towns. No council; then also no housing market and no citizen-run businesses. |
 | `automation` | baseline, automation | Farm and workshop workers produce four times as much from day 20. |
@@ -135,6 +137,9 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
 - **State of Nature**: people can steal, but there is no violence and no fighting
   over land, and the founding farm, grocery and workshop always exist with no
   owner, so it cannot become a war of all against all.
+- **Crime and punishment**: the towns only differ from the day a council passes
+  such a law, and many never do, so look at the laws of each run. There is no
+  revenge and no escape, and nobody changes for better or worse in jail.
 - **Ring of Gyges**: broken promises are the only wrong a citizen can do; the
   version with theft adds stealing. Children born later do not wear the ring.
 - **Tower of Babel**: languages cannot be learned and nobody translates; a

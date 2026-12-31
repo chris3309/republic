@@ -186,7 +186,9 @@
 - [x] Laws a council can pass: fines, town guards and leniency for the hungry
 - [x] The Ring of Gyges hides thieves; presets "State of Nature" (with theft) and "Ring of Gyges with theft"
 - [x] Crime figures in the metrics, the Government tab, the inspector and experiment reports
-- [ ] Violence, prison or exile; laws against theft enforced by more than one council
+- [x] Jail and the death penalty, as laws a council can vote for in towns that allow them; preset "Crime and punishment"
+- [x] Laws a council starts with (`institutions.founding_laws`); preset "Punishment from the start"
+- [ ] Violence, exile; laws against theft enforced by more than one council
 
 ## Milestone 15: Planted rumours and shocks
 
