@@ -68,6 +68,8 @@ export interface NewTown {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
+  /** Whether people pass on what they learned, and children learn from their parents. */
+  advice?: boolean;
   /** Names and ages for the first founding citizens, in order. */
   founders?: ChosenFounder[];
   government?: Government;

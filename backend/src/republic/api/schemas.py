@@ -90,6 +90,8 @@ class CreateSimulation(BaseModel):
     minds_wait: bool = False
     # Whether people can steal (docs/SIMULATION_RULES.md §18).
     theft: bool = False
+    # Whether people pass on what they learned (docs/SIMULATION_RULES.md §22).
+    advice: bool = False
     # Names and ages for the first founding citizens, in order. Optional, as is
     # each part of one.
     founders: list[ChosenFounder] = Field(default=[], max_length=MAX_POPULATION)
@@ -123,6 +125,7 @@ class NewTownDefaults(BaseModel):
     model_share: float
     minds_wait: bool
     theft: bool
+    advice: bool
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
     # "ollama:llama3.2:3b", and why it could not be set up, if it can't.
     cognition_provider: str
@@ -404,6 +407,8 @@ class HousingView(BaseModel):
 
 class InsightView(Insight):
     confidence: float  # 0..1: how sure they are of it
+    # Names of the people who told them (agents/advice.py), latest last.
+    told_by: list[str] = []
 
 
 class LifeStory(FinishedTickView):

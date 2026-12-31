@@ -505,6 +505,41 @@ class ReflectionConfig(BaseModel):
     history_kept: int = Field(default=5, ge=1)
 
 
+class AdviceConfig(BaseModel):
+    """Values that spread: passing on what experience taught them
+    (agents/advice.py). Documented in SIMULATION_RULES.md §22. Off by default:
+    with `enabled = False` nobody gives advice, children learn only from their
+    own experience, and runs are identical to the engine without this section.
+    It also needs `reflection.enabled`."""
+
+    enabled: bool = False
+    # Weight of the advice move for the rule-based speaker, before personality
+    # (an average speaker's facts weigh about 0.6 together).
+    weight: float = Field(default=0.3, ge=0.0, le=5.0)
+    # Pieces of advice a speaker can choose from in one line.
+    moves: int = Field(default=2, ge=1, le=5)
+    # Only insights they are at least this sure of are worth passing on.
+    min_confidence: float = Field(default=0.4, ge=0.0, lt=1.0)
+    # Evidence a listener takes on = share x trust in the speaker x the
+    # speaker's evidence. One experience of their own is 1.
+    share: float = Field(default=0.3, ge=0.0, le=1.0)
+    # The same for a child learning from a parent they live with.
+    upbringing: float = Field(default=0.3, ge=0.0, le=1.0)
+    # Insights a child takes on from each parent per day, the clearest first.
+    from_parents_per_day: int = Field(default=2, ge=0, le=10)
+    # Most evidence an insight can draw from what others said. Below the most
+    # that experience can give (reflection.most_evidence), so hearsay never
+    # counts for as much as what they went through themselves.
+    most_heard: float = Field(default=2.0, gt=0.0, le=8.0)
+    # Days before the same person's word on the same thing counts again.
+    retell_days: int = Field(default=3, ge=1)
+    # New kinds of insight that come with this section: whether people keep
+    # their word (from promises to them), and whether the council looks after
+    # them (from what it paid them and took from them).
+    word: bool = True
+    council: bool = True
+
+
 class KindBudget(BaseModel):
     """Model calls a day for one kind of decision."""
 
@@ -689,6 +724,7 @@ class SimulationConfig(BaseModel):
     goals: GoalsConfig = GoalsConfig()
     planning: PlanningConfig = PlanningConfig()
     reflection: ReflectionConfig = ReflectionConfig()
+    advice: AdviceConfig = AdviceConfig()
     minds: MindsConfig = MindsConfig()
     crime: CrimeConfig = CrimeConfig()
     illness: IllnessConfig = IllnessConfig()

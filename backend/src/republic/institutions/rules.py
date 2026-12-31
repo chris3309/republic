@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from republic.agents import advice
 from republic.agents.citizen import Citizen
 from republic.agents.knowledge import (
     expected_daily_food_cost,
@@ -257,6 +258,7 @@ def _pay(sim: Simulation, payer_id: str, inst: Institution, due: int, reason: st
     if amount <= 0:
         return 0
     sim.ledger.transfer(payer_id, inst.id, amount, reason, ref=law.id)
+    advice.council_dealt(sim, payer_id, -amount)
     law.collected += amount
     sim.civic_stats.taxes_collected += amount
     sim.civic_stats.taxes_today += amount
@@ -560,6 +562,7 @@ class PoorRelief(RuleType):
             if give <= 0:
                 break
             sim.ledger.transfer(inst.id, c.id, give, "poor_relief", ref=law.id)
+            advice.council_dealt(sim, c.id, give)
             law.paid_out += give
             total += give
             paid_to += 1
@@ -644,6 +647,7 @@ class FoodAid(RuleType):
             if inst.inventory.get(FOOD, 0) <= 0:
                 break
             sim.ledger.move_resource(inst.id, c.id, FOOD, 1, "food_aid", ref=law.id)
+            advice.fed_by_council(sim, c)
             given += 1
         sim.civic_stats.food_aid_units += given
         if hungry:

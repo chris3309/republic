@@ -40,6 +40,8 @@ export interface NewTownDefaults {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
+  /** Whether people pass on what they learned. */
+  advice: boolean;
   /** The provider and model a new town would use, e.g. "mock" or "ollama:llama3.2:3b". */
   cognition_provider: string;
   /** Why that provider cannot be set up on the server, if it can't. */
@@ -588,6 +590,14 @@ export interface Insight {
   confidence: number;
   /** Worded by a model mind instead of the engine. Untrusted text. */
   own_words: boolean;
+  /** Of `evidence`, how much rests on what others told them. */
+  heard: number;
+  /** Who told them (citizen ids), with the tick they last did; earliest first. */
+  advisers: Record<string, number>;
+  /** 0 when it rests on any experience of their own; else how many people it passed through. */
+  hops: number;
+  /** Names of the people who told them, latest last. */
+  told_by: string[];
 }
 
 /** One time a citizen thought things over. */

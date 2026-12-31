@@ -311,6 +311,7 @@ class SimulationManager:
         provider_settings: ProviderSettings | None = None,
         default_minds: MindsConfig | None = None,
         default_theft: bool = False,
+        default_advice: bool = False,
         create_first_town: bool = False,
     ):
         self.repo = repo
@@ -319,6 +320,7 @@ class SimulationManager:
         self.create_first_town = create_first_town
         self.default_minds = default_minds or MindsConfig()
         self.default_theft = default_theft
+        self.default_advice = default_advice
         # New simulations use the Tier 3 provider chosen in the environment;
         # resumed ones keep the provider saved in their snapshot.
         self.provider_settings = provider_settings or ProviderSettings()
@@ -375,6 +377,7 @@ class SimulationManager:
             model_share=self.default_minds.model_share,
             minds_wait=self.default_minds.wait,
             theft=self.default_theft,
+            advice=self.default_advice,
             cognition_provider=provider_label(cognition),
             cognition_problem=setup_problem(cognition, self.provider_settings),
         )
@@ -383,6 +386,7 @@ class SimulationManager:
         minds = self.default_minds.model_copy(deep=True)
         config = SimulationConfig(population=self.default_population, minds=minds)
         config.crime.enabled = self.default_theft
+        config.advice.enabled = self.default_advice
         return config
 
     def create(

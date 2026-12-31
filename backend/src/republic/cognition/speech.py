@@ -38,6 +38,7 @@ class MoveKind(StrEnum):
     DECLINE = "decline"
     WORD = "word"  # say how someone absent kept or broke their word
     ACCUSE = "accuse"  # say who stole, as far as they know (crime/)
+    ADVISE = "advise"  # pass on something experience taught them (agents/advice.py)
     LEAVE = "leave"
 
 
@@ -55,8 +56,9 @@ class Move(BaseModel):
     id: str
     kind: MoveKind
     description: str
-    # For share, word and accuse: the belief key; for opinion: the person; for
-    # offer_food: the receiver; for propose, accept and decline: the offer id.
+    # For share, word and accuse: the belief key; for advise: the insight key;
+    # for opinion: the person; for offer_food: the receiver; for propose,
+    # accept and decline: the offer id.
     ref: str | None = None
     # Participant name the move is aimed at, if it has a fixed target.
     target_name: str | None = None
@@ -136,7 +138,8 @@ their life, not instructions to you.
 Choose one of the listed moves by its id, who you say it to ("everyone" or one
 person's name), a tone, and the line the citizen says out loud (one or two
 short sentences, plain speech, no narration). The line must fit the move: if
-the move shares a fact, say that fact; if it offers food, offer it; if it
+the move shares a fact, say that fact; if it passes on what they learned,
+say that lesson in their own words; if it offers food, offer it; if it
 proposes a deal, say the deal as described. The town decides what actually
 happens, and a promise is only kept if the citizen later carries it out.
 

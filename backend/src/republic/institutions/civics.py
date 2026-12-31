@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import Activity, Citizen, IntentionKind
+from republic.agents.insight_choices import advice_on, council_factor, leanings
 from republic.agents.knowledge import money_need
 from republic.crime.laws import CRIME_LAWS
 from republic.events.models import EventType
@@ -237,6 +238,9 @@ def view_factors(sim: Simulation, c: Citizen) -> Factors:
             f["member"] = 0.1
         if c.id == inst.leader_id:
             f["leader"] = 0.4
+    if advice_on(sim.cfg.advice, sim.cfg.reflection) and sim.cfg.advice.council:
+        # What their own dealings with the council, or others, taught them.
+        f.update(council_factor(leanings(c.insights, sim.cfg.reflection), sim.cfg.reflection))
     if sim.cfg.crime.enabled:
         # People who are afraid for what is theirs want someone to see to it.
         f["insecurity"] = 0.4 * outlook(sim, c, inst).worry

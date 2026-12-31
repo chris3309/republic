@@ -223,6 +223,7 @@ uv run republic benchmark-views                              # how fast tabs ope
 uv run republic run --citizens 40 --days 20 --government philosopher_king
 uv run republic run --days 5 --model-share 0.5               # half the citizens on model minds
 uv run republic run --days 20 --theft                        # people can steal, and be caught
+uv run republic run --days 20 --advice                       # people pass on what they learned
 uv run republic estimate-minds --citizens 20                 # model calls a day, and how long they take
 ```
 
@@ -238,14 +239,22 @@ guards and spare the hungry. It is off unless you ask for it: tick **People can
 steal** on the start page, send `"theft": true`, or set `DEFAULT_THEFT=true` to
 have it ticked already. Rules: [SIMULATION_RULES.md §18](docs/SIMULATION_RULES.md).
 
+`--advice` lets people pass on what experience taught them: in conversation
+they tell each other which shop has food, where asking for work gets nowhere,
+who keeps their word and whether the council looks after people like them.
+Listeners take it on as far as they trust the speaker, and children learn from
+their parents. Off unless you ask for it: tick **People pass on what they
+learned** on the start page, send `"advice": true`, or set
+`DEFAULT_ADVICE=true`. Rules: [SIMULATION_RULES.md §22](docs/SIMULATION_RULES.md).
+
 ## Experiments
 
 `republic experiment` runs one town several ways (a baseline and variants)
 on several seeds, in parallel, and writes a comparison report with CSV and
-JSON data. There are fifteen presets, among them Garden of Eden, Tower of
+JSON data. There are sixteen presets, among them Garden of Eden, Tower of
 Babel, Ring of Gyges, Veil of Ignorance, State of Nature, Automation,
-Philosopher King, Great Reset, Free Will, Minds, Rumours, Epidemic, Strangers and
-Drought. Batch runs always use the free mock provider.
+Philosopher King, Great Reset, Free Will, Minds, Rumours, Epidemic, Strangers,
+Drought and Word of mouth. Batch runs always use the free mock provider.
 
 ```bash
 cd backend

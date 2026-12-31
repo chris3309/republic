@@ -50,6 +50,7 @@ const TYPES = [
   "plan_made",
   "plan_ended",
   "reflected",
+  "advice_taken",
   "lease_signed",
   "rent_missed",
   "evicted",

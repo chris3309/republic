@@ -286,8 +286,14 @@ def _reflection_problems(sim: Simulation) -> list[str]:
                 problems.append(f"{c.name}'s insight about {k} rests on nothing real")
             if not i.formed_tick <= i.revised_tick <= sim.clock.tick:
                 problems.append(f"{c.name}'s insight about {k} comes from the future")
-            if i.general and sum(o.topic == k and not o.general for o in c.insights.values()) < 2:
+            alike = sum(o.topic == k and not o.general for o in c.insights.values())
+            if i.general and alike < 2 and i.heard < i.evidence:
+                # With fewer than two to rest on, only what they were told is left.
                 problems.append(f"{c.name} generalises about {k} from too little")
+            if i.heard > i.evidence + 1e-6 or i.heard > sim.cfg.advice.most_heard + 1e-6:
+                problems.append(f"{c.name} rests more of {k} on hearsay than it holds")
+            if i.times == 0 and (i.heard <= 0 or not i.advisers):
+                problems.append(f"{c.name}'s insight about {k} comes from nowhere")
         too_old = sim.clock.tick - (cfg.keep_days + 1) * sim.clock.ticks_per_day
         if c.alive and any(e.tick < too_old for e in c.experiences):
             problems.append(f"{c.name} still has something old on their mind")

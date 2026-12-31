@@ -176,6 +176,13 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "insights_formed": float(state.reflection_stats.formed),
         "minds_changed": float(state.reflection_stats.changed),
         "reflections": float(state.reflection_stats.reflections),
+        # Values that spread (agents/advice.py): running totals, and insights
+        # held that rest at least in part on what others told them.
+        "advice_given": float(state.advice_stats.given),
+        "advice_taken": float(state.advice_stats.taken),
+        "advice_taught": float(state.advice_stats.taught),
+        "minds_changed_by_advice": float(state.advice_stats.changed),
+        "insights_heard": float(sum(1 for c in alive for i in c.insights.values() if i.heard > 0)),
         # Civic life (institutions/).
         "councils": float(len(state.institutions)),
         "council_members": float(sum(len(i.member_ids) for i in state.institutions)),
