@@ -4,8 +4,10 @@ The desk runs one experiment at a time, as a separate process
 (`experiments/job.py`), and follows it from a thread. Finished experiments are
 read from the results directories, which are the same ones, with the same files,
 that `republic experiment run` writes: what ran on the command line shows up on
-the page too, and results survive a restart of the server. An experiment that
-was stopped or failed leaves no results; it is remembered until the next one.
+the page too, and results survive a restart of the server. An experiment that is
+stopped keeps the seeds on which every arm had finished, as a finished one with
+fewer seeds. Without any, or if it failed, there are no results, and it is
+remembered until the next one.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from republic.api.schemas import (
     ExperimentView,
     StartExperiment,
 )
-from republic.experiments.job import FinishedRun, JobLine, unfinished_dir
+from republic.experiments.job import FinishedRun, JobLine, runs_dir, save_finished, unfinished_dir
 from republic.experiments.presets import PRESETS
 from republic.experiments.report import Summary, label, render_markdown
 from republic.experiments.spec import ExperimentSpec
@@ -144,7 +146,13 @@ class _Job:
             self.error = line.error or self.error
         code = self.process.wait()
         stdout.close()
-        shutil.rmtree(unfinished_dir(self.out), ignore_errors=True)
+        if self.stopping and not self.out.exists():
+            try:
+                save_finished(self.spec, self.runs, self.out)
+            except (OSError, ValueError):
+                log.exception("could not keep what %s had finished", self.out.name)
+        for left in (unfinished_dir(self.out), runs_dir(self.out)):
+            shutil.rmtree(left, ignore_errors=True)
         self.ended = time.monotonic()
         # The state goes last: once it is not "running", the rest is settled.
         if self.out.exists():

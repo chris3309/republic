@@ -135,7 +135,7 @@ function Progress({ view }: { view: ExperimentView }) {
           {e.elapsed_seconds !== null && ` · ${duration(e.elapsed_seconds)}`}
         </p>
         {e.state === "stopped" && (
-          <p className="text-xs text-stone-400">It was stopped before the end, so there is no comparison.</p>
+          <p className="text-xs text-stone-400">It was stopped before any seed had finished in every version, so there is no comparison.</p>
         )}
         {(e.error ?? failed) && (
           <p role="alert" className="text-xs text-rose-300">

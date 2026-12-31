@@ -22,6 +22,7 @@ export function ComparisonView({
   const name = (metric: string) => labels[metric] ?? humanize(metric);
   const colour = (i: number) => COLOURS[i] ?? "#8a8378";
   const violations = c.arms.reduce((n, a) => n + a.invariant_violations, 0);
+  const stoppedEarly = c.limitations.find((l) => l.startsWith("It was stopped early"));
   const charted = c.metrics.filter((m) => c.arms.every((a) => a.trajectory[m]));
 
   return (
@@ -29,6 +30,11 @@ export function ComparisonView({
       {violations > 0 && (
         <p role="alert" className="text-xs text-rose-300">
           The engine&apos;s own checks failed {violations} times in these runs, so don&apos;t rely on the numbers.
+        </p>
+      )}
+      {stoppedEarly && (
+        <p role="status" className="text-xs text-amber-200">
+          {stoppedEarly}
         </p>
       )}
       <Card>

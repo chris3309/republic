@@ -439,7 +439,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/experiments/{experiment_id}/stop")
     def stop_experiment(experiment_id: str) -> ExperimentSummary:
-        """End a running experiment. What it had done so far is not kept."""
+        """End a running experiment. Seeds finished in every arm are kept."""
         try:
             return desk.stop(experiment_id)
         except KeyError:

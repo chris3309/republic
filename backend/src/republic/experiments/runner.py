@@ -88,6 +88,9 @@ class RunResult(BaseModel):
 class ExperimentResult(BaseModel):
     spec: ExperimentSpec
     runs: list[RunResult]
+    # Seeds that were asked for and left out, because it was stopped before every
+    # arm had run on them (`spec.seeds` has only the others).
+    unfinished_seeds: list[int] = []
     runtime_seconds: float
     workers: int
 

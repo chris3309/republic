@@ -144,7 +144,7 @@ export const api = {
   experiment: (id: string) => request<ExperimentView>(`/api/experiments/${encodeURIComponent(id)}`),
   startExperiment: (body: NewExperiment) =>
     request<ExperimentSummary>("/api/experiments", { method: "POST", body: JSON.stringify(body) }),
-  /** End a running experiment. What it had done so far is not kept. */
+  /** End a running experiment. Seeds finished in every version are kept. */
   stopExperiment: (id: string) =>
     request<ExperimentSummary>(`/api/experiments/${encodeURIComponent(id)}/stop`, { method: "POST" }),
 };

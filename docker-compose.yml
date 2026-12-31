@@ -21,6 +21,8 @@ services:
 
   backend:
     build: ./backend
+    # Clears away the processes of a stopped experiment.
+    init: true
     # If the database is still starting, the backend retries for a while;
     # should it still exit, Docker starts it again.
     restart: on-failure

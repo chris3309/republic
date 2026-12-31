@@ -132,6 +132,29 @@ def test_one_at_a_time_and_stop(client: TestClient, results: Path) -> None:
     assert [e["id"] for e in client.get("/api/experiments").json()] == [after["id"]]
 
 
+def test_stopping_keeps_the_seeds_that_were_finished(
+    client: TestClient, results: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(desk_module, "web_workers", lambda: 1)
+    # Seeds run one after the other, both arms of each: three runs are one seed
+    # and a half.
+    seeds = list(range(20))
+    started = start(client, {**TINY, "seeds": seeds, "days": 5})
+    path = f"/api/experiments/{started['id']}"
+    deadline = time.monotonic() + 60
+    while client.get(path).json()["experiment"]["runs_done"] < 3:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    stopped = client.post(f"{path}/stop").json()
+    assert stopped["state"] == "finished"
+    kept = stopped["seeds"]
+    assert 1 <= len(kept) < 20 and kept == seeds[: len(kept)]
+    view = client.get(path).json()
+    assert view["comparison"]["arms"][1]["seeds"] == kept
+    assert f"stopped early: {len(kept)} of 20 seeds" in view["report"]
+    assert [p.name for p in results.iterdir()] == [started["id"]]  # nothing left over
+
+
 def test_shutdown_ends_a_running_experiment(tmp_path: Path) -> None:
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'test.db'}",

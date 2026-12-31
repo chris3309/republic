@@ -27,7 +27,8 @@ comparison: the same numbers as `report.md`, which is there in full too.
   server was started; `./runs` with Docker Compose), in the files described
   below. Experiments run on the command line into the same directory are listed too.
 - An experiment that is stopped, or still running when the server shuts down,
-  leaves no results.
+  keeps the seeds on which every version had finished; the report says which are
+  missing. If there are none, it leaves no results.
 - Only the presets can be started from the page, always on the mock provider. For
   specs of your own, saved towns and real models use the command line.
 
