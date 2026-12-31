@@ -519,6 +519,9 @@ class Citizen(BaseModel):
     times_robbed: int = 0
     fines_paid: int = 0  # credits, for thefts they were held to have committed
     convictions: int = 0  # thefts they were held to have committed, rightly or not
+    # When the thefts were committed that they were found guilty of. Whether old
+    # ones count towards the death penalty is up to the council (crime/lawbook.py).
+    convicted_of_ticks: list[int] = []
     jail_terms: int = 0
     reputation: float = 0.0  # mean affinity others hold towards them (computed)
     trustworthiness: float = 0.0  # mean trust others hold in them (computed daily)

@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,8 @@ from republic.cognition.service import ReplayCognitionProvider
 from republic.crime import accusations, jail, justice, lawbook
 from republic.crime.models import Prisoner, Theft
 from republic.crime.record import EXECUTED_KEY, JAILED_KEY, THEFT_KEY, sentence_of
+from republic.demographics import births
+from republic.economy.ledger import FOOD
 from republic.events.models import EventType
 from republic.experiments.presets import preset
 from republic.institutions import civics
@@ -447,7 +450,9 @@ def test_people_fear_jail_and_death_more_than_a_fine() -> None:
     first, third = fear(theft_death=1), fear(theft_death=3)
     assert fear(theft_jail=5) < first and 0 < third < first
     c.convictions = 2  # the next one is their third
-    assert fear(theft_death=3) == first
+    # Unless the council says otherwise, only thefts since it became law count.
+    assert fear(theft_death=3) == third
+    assert fear(theft_death=3, old_convictions=1) == first
 
 
 def test_word_of_a_punishment_travels_with_the_story() -> None:
@@ -631,3 +636,137 @@ def test_lawbook_knows_what_applied_when() -> None:
     assert found is not None and list(found[1]) == ["theft_jail"]
     sim.cfg.crime.jail = False  # what the town no longer allows does not count
     assert lawbook.laws_against(sim, theft) is None
+
+
+# -- after the first review ------------------------------
+
+
+@pytest.mark.parametrize("laws", [{"theft_jail": {"days": 5}}, {"theft_death": {"after": 1}}])
+def test_a_starving_thief_is_fed_on_the_way_to_jail(laws: dict[str, dict[str, int]]) -> None:
+    sim = harsh(notice_here=0.0)
+    inst = council(sim)
+    give_money(sim, inst, 1000)
+    for rule_type, params in laws.items():
+        pass_law(sim, inst, rule_type, **params)
+    theft, _ = robbery(sim)
+    thief = sim.citizens[theft.thief_id]
+    give(sim, thief, food=0, money=0)
+    thief.needs.hunger = 90.0
+    convince(sim, theft, thief.id, 5)
+    assert justice.consider(sim, theft)
+    place = jail.building(sim)
+    assert place is not None and thief.location_id != place.id
+    sim.step()
+    assert sentence_of(sim, thief) is not None and inst.balance < 1000
+    assert said(sim, EventType.LEFT_JAIL) == []
+    assert thief.needs.hunger < 70  # they ate it at once
+    assert check_invariants(sim) == []
+
+
+def test_the_councils_own_food_goes_first() -> None:
+    sim = harsh()
+    _, thief, inst = caught(sim, theft_jail={"days": 2})
+    farm = max(sim.state.businesses, key=lambda b: b.inventory.get(FOOD, 0))
+    sim.ledger.move_resource(farm.id, inst.id, FOOD, 1, "deal")
+    give(sim, thief, food=0)
+    thief.needs.hunger = 60.0
+    treasury = inst.balance
+    sim.step()
+    assert inst.inventory.get(FOOD, 0) == 0 and inst.balance == treasury
+    assert sentence_of(sim, thief) is not None
+    assert check_invariants(sim) == []
+
+
+def retry(sim: Simulation, theft: Theft, new_id: str, tick: int | None = None) -> Theft:
+    """The same thief is found guilty of another theft."""
+    again = theft.model_copy(
+        update={
+            "id": new_id,
+            "tick": theft.tick if tick is None else tick,
+            "punished_id": None,
+            "punished_tick": None,
+            "fine": 0,
+            "fine_paid": 0,
+            "fine_transaction_seq": None,
+            "jail_days": 0,
+            "warned": False,
+        }
+    )
+    sim.state.crime.thefts.append(again)
+    convince(sim, again, theft.thief_id, 5)
+    assert justice.consider(sim, again)
+    return again
+
+
+@pytest.mark.parametrize("jail_stays", [True, False])
+def test_a_repealed_death_penalty_leaves_the_jail_term(jail_stays: bool) -> None:
+    sim = harsh()
+    theft, thief, inst = caught(sim, theft_jail={"days": 5}, theft_death={"after": 3})
+    held = sentence_of(sim, thief)
+    assert held is not None
+    retry(sim, theft, "theft-2x")
+    term = held.until_tick
+    assert retry(sim, theft, "theft-3x").to_die and held.until_tick < term
+    gone = ("theft_death",) if jail_stays else ("theft_death", "theft_jail")
+    inst.laws = [law for law in inst.laws if law.rule_type not in gone]
+    sim.step()
+    assert (sentence_of(sim, thief) is not None) == jail_stays
+    if jail_stays:
+        assert not held.to_die and (held.until_tick, held.theft_id) == (term, "theft-2x")
+        assert len(said(sim, EventType.EXECUTION_CALLED_OFF)) == 1
+        until(sim, term + 1)
+        assert sentence_of(sim, thief) is None and thief.alive
+
+
+def test_nobody_has_a_child_with_someone_in_jail(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(births, "fertile", lambda sim, c: True)
+    sim = harsh()
+    _, thief, _ = caught(sim, theft_jail={"days": 2})
+    partner = next(c for c in adults(sim, 12) if c.id != thief.id and not c.children_ids)
+    thief.children_ids = []
+    assert not births.could_have_a_child(sim, thief, partner)
+    assert not births.could_have_a_child(sim, partner, thief)
+    jail.release(sim, thief, "they had served their time")
+    assert births.could_have_a_child(sim, thief, partner)
+
+
+@pytest.mark.parametrize("old_ones", [True, False])
+def test_the_council_decides_whether_old_convictions_count(old_ones: bool) -> None:
+    sim = harsh()
+    theft, thief, inst = caught(sim, theft_fine={"amount": 10, "to_victim": 0})
+    retry(sim, theft, "theft-2x")
+    sim.run(1)
+    pass_law(sim, inst, "theft_death", after=3)
+    if old_ones:
+        pass_law(sim, inst, "old_convictions", count=1)
+    for c in (thief, *(sim.citizens[i] for i in inst.member_ids)):
+        for law in inst.laws:
+            value = law.params[REGISTRY[law.rule_type].main_param]
+            believe(
+                c,
+                f"law:{inst.id}:{law.rule_type}",
+                value,
+                KnowledgeSource.OBSERVATION,
+                sim.clock.tick,
+            )
+    crime = decision_observation(sim, thief).crime
+    assert crime is not None and crime.death_after == (1 if old_ones else 3)
+    assert retry(sim, theft, "theft-3x", sim.clock.tick).to_die == old_ones
+    assert thief.convictions == 3
+    if not old_ones:
+        # A new version of the law is no fresh start; two more make three.
+        sim.run(1)
+        pass_law(sim, inst, "theft_death", after=2)
+        assert retry(sim, theft, "theft-4x", sim.clock.tick).to_die
+
+
+def test_old_convictions_are_only_on_the_table_with_a_third_theft() -> None:
+    assert "old_convictions" in civics.rule_types(harsh())
+    assert "old_convictions" not in civics.rule_types(harsh(executions=False))
+    sim = harsh()
+    member = sim.citizens[council(sim).member_ids[0]]
+    view = outlook(sim, member)
+    rule = REGISTRY["old_convictions"]
+    assert rule.options(view) == []
+    assert rule.options(replace(view, believed_laws={"theft_death": 1})) == []
+    assert rule.options(replace(view, believed_laws={"theft_death": 3})) == [{"count": 1}]

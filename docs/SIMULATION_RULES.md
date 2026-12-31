@@ -1511,7 +1511,7 @@ with confidence and provenance like any other. What the engine knows
 ### Laws
 
 A council in such a town can also propose, vote on and repeal the first three laws
-below (§9), and the last two where the town allows them (see *Jail and
+below (§9), and the last three where the town allows them (see *Jail and
 executions*). Support grows with `worry` = `0.4 × thefts they lost by + 0.2 × thefts they
 heard of`, at most 1. Members with thefts of their own on their conscience are
 less keen. Worry also makes people want a council in the first place (a factor
@@ -1524,6 +1524,7 @@ less keen. Worry also makes people want a council in the first place (a factor
 | Leniency for the hungry | hunger of at least 60 or 80; only once theft is punished | those that hungry when it happened are let off everything |
 | Jail for theft | 2 or 5 days | see *Jail and executions* |
 | Death penalty for theft | for the first or the third theft | see *Jail and executions* |
+| Counting of old convictions | only once the death penalty asks for a third theft | see *Jail and executions* |
 
 **Punishment.** The council does not know who did it. It punishes someone only
 when a punishment for theft was in force at the time of the theft (new laws do not reach
@@ -1575,14 +1576,21 @@ the theft it takes (1 or 3).
 | own people | `−0.6 × d` | `−1.2 × d` |
 | funding | half of what a day of meals weighs for any other law | |
 
+Whether old convictions count is a law of its own, on the table once the death
+penalty asks for a third theft: safety `0.5 × worry`, order
+`0.1 × conscientiousness − 0.15`, severity `0.3 × aggressiveness − 0.4 × empathy`
+and own thefts `−0.4 × thefts`.
+
 `d` (at most 1.5) is what the people they know to have been jailed, or executed,
 mean to them: 1 for themselves, family or a partner, otherwise their affinity. It
 counts for as long as the theft is on record.
 
 **The sentence.** Fines and jail go together. Death takes the place of jail, from
 the first or the third time someone is found guilty (`convictions`, which also
-counts wrongful ones). Someone who already is in jail stays that much longer. A few
-people are never jailed or executed:
+counts wrongful ones). Only thefts committed since the death penalty became law
+count (replacing it by another version is no break), unless the council has also
+passed the law that old convictions count. Someone who already is in jail stays
+that much longer. A few people are never jailed or executed:
 
 - children;
 - whoever rules by decree;
@@ -1599,15 +1607,19 @@ It costs nothing and belongs to nobody.
 **Inside.** Prisoners walk there and stay. They can eat, sleep, rest and talk to
 whoever else is in there, and nothing else: the engine rejects any other action
 with "in jail". They miss work, appointments and meetings, with all that follows
-from it, and a guard loses the post. They eat what they had on them; from a
-hunger of 50 the council buys them a meal at a time from the cheapest seller
-(ledger reason `jail_food`), or they pay for it themselves when the treasury is
-empty. Someone who is starving with nothing to eat is let go. So is everyone
-as soon as the law is repealed.
+from it, and a guard loses the post. Couples have no children while one of them is
+in jail. They eat what they had on them; from a hunger of 50, and from the moment
+they are sentenced, the council feeds them a meal at a time (ledger reason
+`jail_food`): from its own store of food, or else bought from the cheapest seller
+with money from the treasury. They only pay for it themselves when it has neither.
+Someone who is starving, and whom nobody can feed, is let go. So is everyone as
+soon as the law is repealed.
 
 **Executions** are carried out at noon on the day after the sentence, by the
 engine, as a death with the cause `execution`. Until then they are held in jail,
-and a repeal saves them. Their estate passes on like any other. If it was somebody
+and a repeal saves them. Someone who was already in jail when they were sentenced to
+death then serves the rest of that time, as long as jail is still the law
+(`execution_called_off`). Their estate passes on like any other. If it was somebody
 else, or there had been no theft at all, the event log says so; nobody in town
 knows.
 

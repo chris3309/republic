@@ -356,6 +356,8 @@ def _jail_problems(sim: Simulation) -> list[str]:
     citizens = sim.state.citizens
     if stats.convicted != sum(c.convictions for c in citizens):
         problems.append("convictions do not add up")
+    if any(len(c.convicted_of_ticks) != c.convictions for c in citizens):
+        problems.append("someone's convictions do not match the thefts they were for")
     if stats.jailed != sum(c.jail_terms for c in citizens):
         problems.append("jail terms do not add up")
     executions = sim.state.demography.deaths_by_cause.get("execution", 0)

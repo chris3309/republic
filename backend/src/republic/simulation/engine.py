@@ -181,6 +181,7 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.THEFT_FORGIVEN: EventCategory.CRIME,
     EventType.THEFT_WARNED: EventCategory.CRIME,
     EventType.LEFT_JAIL: EventCategory.CRIME,
+    EventType.EXECUTION_CALLED_OFF: EventCategory.CRIME,
     EventType.GUARD_HIRED: EventCategory.CRIME,
     EventType.GUARD_LEFT: EventCategory.CRIME,
 }

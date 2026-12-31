@@ -7,9 +7,10 @@ there with them, and nothing else. They miss their shifts, their appointments
 and the council's meetings, with all that follows from it.
 
 They eat what they had on them. When that is gone the council whose law it is
-buys them a meal whenever they get hungry, from its treasury; if that is empty
-they pay for it themselves. Nobody is starved in jail: someone who is starving
-with nothing to eat is let go.
+feeds them whenever they get hungry, from the moment they are sentenced: out of
+its own store of food, or else with a meal bought from its treasury. Only if it
+has neither do they pay for it themselves. Nobody is starved in jail: someone who
+is starving, and whom nobody can feed, is let go.
 """
 
 from __future__ import annotations
@@ -108,6 +109,8 @@ def lock_up(
             until_tick=tick,
         )
         sim.state.crime.prisoners.append(held)
+    if to_die and held.until_tick > tick:  # in jail already
+        held.jail_until_tick, held.jail_theft_id = held.until_tick, held.theft_id
     held.theft_id, held.institution_id, held.to_die = theft.id, inst_id, to_die
     if to_die:
         held.until_tick = execution_tick(sim)
@@ -170,15 +173,18 @@ def _id(jail: Location | None) -> str:
 
 
 def _feed(sim: Simulation, held: Prisoner, c: Citizen) -> None:
-    """Buy a hungry prisoner a meal, from whoever sells food cheapest."""
-    jail = building(sim)
-    if c.food > 0 or c.needs.hunger < HUNGRY or c.location_id != _id(jail):
+    """Give a hungry prisoner a meal, also on their way to jail: from the council's
+    store, or bought from whoever sells food cheapest."""
+    if c.food > 0 or c.needs.hunger < HUNGRY:
+        return
+    inst = next((i for i in sim.state.institutions if i.id == held.institution_id), None)
+    if inst is not None and inst.inventory.get(FOOD, 0) > 0:
+        sim.ledger.move_resource(inst.id, c.id, FOOD, 1, FOOD_REASON, ref=held.theft_id)
         return
     sellers = [b for b in sim.open_businesses if b.product == FOOD and b.inventory.get(FOOD, 0) > 0]
     if not sellers:
         return
     seller = min(sellers, key=lambda b: (b.price, b.id))
-    inst = next((i for i in sim.state.institutions if i.id == held.institution_id), None)
     if inst is not None and inst.to_spend >= seller.price:
         _buy_meal(sim, inst.id, seller)
         sim.ledger.move_resource(inst.id, c.id, FOOD, 1, FOOD_REASON, ref=held.theft_id)
@@ -206,7 +212,10 @@ def run(sim: Simulation) -> None:
         c = sim.citizens[held.citizen_id]
         kind = lawbook.DEATH_LAW if held.to_die else lawbook.JAIL_LAW
         if lawbook.law_in_force(sim, kind) is None or not lawbook.allowed(sim, kind):
-            release(sim, c, "the law was repealed")
+            if _has_jail_left(sim, held):
+                _back_to_jail(sim, held, c)
+            else:
+                release(sim, c, "the law was repealed")
         elif sim.clock.tick >= held.until_tick:
             if held.to_die:
                 _execute(sim, held, c)
@@ -217,6 +226,45 @@ def run(sim: Simulation) -> None:
             starving = c.needs.hunger >= sim.cfg.needs.starving_threshold
             if starving and c.food == 0:
                 release(sim, c, "there was nothing to feed them")
+
+
+def _has_jail_left(sim: Simulation, held: Prisoner) -> bool:
+    """Whether someone who is not to die after all still has a jail term to serve."""
+    if not held.to_die or held.jail_until_tick is None:
+        return False
+    in_force = lawbook.law_in_force(sim, lawbook.JAIL_LAW) is not None
+    left = held.jail_until_tick > sim.clock.tick
+    return left and in_force and lawbook.allowed(sim, lawbook.JAIL_LAW)
+
+
+def _back_to_jail(sim: Simulation, held: Prisoner, c: Citizen) -> None:
+    """The death penalty is gone, but not the jail term they were serving."""
+    condemned_for = held.theft_id
+    assert held.jail_until_tick is not None
+    held.to_die, held.until_tick = False, held.jail_until_tick
+    held.theft_id = held.jail_theft_id or held.theft_id
+    held.jail_until_tick = held.jail_theft_id = None
+    event = sim.emit(
+        EventType.EXECUTION_CALLED_OFF,
+        f"{c.name} was spared, as the law was repealed, but stays in jail for an earlier sentence.",
+        [c.id],
+        c.location_id,
+        data={"theft_id": condemned_for, "until_tick": held.until_tick},
+        importance=0.9,
+    )
+    c.emotion.valence = min(1.0, c.emotion.valence + 0.5)
+    remember(
+        c,
+        sim.clock.tick,
+        MemoryKind.LIFE_EVENT,
+        "I was to be executed and was spared, but I still have to serve my time in jail.",
+        0.95,
+        0.6,
+        KnowledgeSource.EXPERIENCE,
+        event_seq=event.seq,
+        tags=["jail"],
+        capacity=sim.cfg.memory.capacity,
+    )
 
 
 def leave(sim: Simulation, c: Citizen) -> None:

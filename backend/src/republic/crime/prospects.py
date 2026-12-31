@@ -40,6 +40,7 @@ def crime_observation(sim: Simulation, c: Citizen, food_price: int) -> CrimeObse
         beat = Beat(guards.beat(sim, c), 60 - sim.clock.minute_of_day % 60)
     fine = believed_law(c, lawbook.FINE_LAW)
     days, death = believed_law(c, lawbook.JAIL_LAW), believed_law(c, lawbook.DEATH_LAW)
+    counted = lawbook.convictions_that_count(sim, c, believed_law(c, lawbook.RECORD_LAW) > 0)
     caught = 0.0
     if fine > 0 or days > 0 or death > 0:
         caught = CAUGHT + CAUGHT_PER_CASE * punishments_heard_of(c)
@@ -52,7 +53,7 @@ def crime_observation(sim: Simulation, c: Citizen, food_price: int) -> CrimeObse
         baseline=sim.cfg.crime.baseline,
         beat=beat,
         jail_days=days,
-        death_after=max(1, death - c.convictions) if death > 0 else 0,
+        death_after=max(1, death - counted) if death > 0 else 0,
     )
 
 

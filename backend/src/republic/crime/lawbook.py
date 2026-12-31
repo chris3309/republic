@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from republic.agents.citizen import Citizen
 from republic.crime.models import Theft
 from republic.institutions.models import Institution, Law
 
@@ -19,6 +20,7 @@ JAIL_LAW = "theft_jail"
 DEATH_LAW = "theft_death"
 GUARD_LAW = "guards"
 MERCY_LAW = "leniency"
+RECORD_LAW = "old_convictions"
 PUNISHMENTS = (FINE_LAW, JAIL_LAW, DEATH_LAW)
 
 
@@ -37,7 +39,8 @@ def law_in_force(sim: Simulation, rule_type: str) -> tuple[Institution, Law] | N
 def allowed(sim: Simulation, rule_type: str) -> bool:
     """Whether this kind of punishment exists in this town at all (config)."""
     cfg = sim.cfg.crime
-    return cfg.enabled and {JAIL_LAW: cfg.jail, DEATH_LAW: cfg.executions}.get(rule_type, True)
+    needs = {JAIL_LAW: cfg.jail, DEATH_LAW: cfg.executions, RECORD_LAW: cfg.executions}
+    return cfg.enabled and needs.get(rule_type, True)
 
 
 def was_illegal(inst: Institution, theft: Theft) -> bool:
@@ -68,3 +71,26 @@ def laws_against(sim: Simulation, theft: Theft) -> tuple[Institution, dict[str, 
         if found:
             return inst, found
     return None
+
+
+def since(inst: Institution, rule_type: str) -> int | None:
+    """Since when there has been a law of this kind without a break. Replacing
+    one by another version of it is no break."""
+    law = inst.law_of(rule_type)
+    if law is None:
+        return None
+    start = law.enacted_tick
+    for old in reversed(inst.repealed):
+        if old.rule_type == rule_type and old.repealed_tick == start:
+            start = old.enacted_tick
+    return start
+
+
+def convictions_that_count(sim: Simulation, c: Citizen, old_ones: bool) -> int:
+    """How many of their convictions count towards the death penalty: all of
+    them if `old_ones` do, otherwise those for thefts since it became law."""
+    if old_ones:
+        return c.convictions
+    found = law_in_force(sim, DEATH_LAW)
+    start = since(found[0], DEATH_LAW) if found is not None else None
+    return sum(start is not None and tick >= start for tick in c.convicted_of_ticks)

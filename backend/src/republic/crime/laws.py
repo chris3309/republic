@@ -1,5 +1,6 @@
 """Laws against theft that a council can pass (see institutions/rules.py for
-how laws work): fines, jail, death, town guards, and leniency for the hungry.
+how laws work): fines, jail, death, town guards, leniency for the hungry,
+and whether old convictions count towards the death penalty.
 
 They are only on the table in towns where people can steal
 (`crime.enabled`), and jail and the death penalty only where the town allows
@@ -38,6 +39,7 @@ CRIME_LAWS = (
     lawbook.MERCY_LAW,
     lawbook.JAIL_LAW,
     lawbook.DEATH_LAW,
+    lawbook.RECORD_LAW,
 )
 
 
@@ -147,6 +149,35 @@ class DeathPenalty(RuleType):
         }
 
 
+class OldConvictions(RuleType):
+    """Thefts from before the death penalty count towards it."""
+
+    name = "old_convictions"
+    label = "Counting of old convictions"
+    main_param = "count"
+
+    def title(self, params: Params) -> str:
+        return "Convictions from before the death penalty count towards it"
+
+    def belief_text(self, value: int) -> str:
+        if value <= 0:
+            return "old convictions no longer count towards the death penalty"
+        return "old convictions count towards the death penalty"
+
+    def options(self, view: Outlook) -> list[Params]:
+        # Only where it takes more than one theft is there anything to count.
+        return [{"count": 1}] if view.believed_laws.get(lawbook.DEATH_LAW, 0) > 1 else []
+
+    def appraise(self, view: Outlook, params: Params) -> Factors:
+        p = view.personality
+        return {
+            "safety": 0.5 * view.worry,
+            "order": 0.1 * p.conscientiousness - 0.15,
+            "severity": 0.3 * p.aggressiveness - 0.4 * p.empathy,
+            "own_thefts": -0.4 * min(3, view.own_thefts),
+        }
+
+
 class Guards(RuleType):
     """The council pays people out of work to keep watch over the town."""
 
@@ -223,5 +254,5 @@ class Leniency(RuleType):
         }
 
 
-for _rule in (TheftFine(), Jail(), DeathPenalty(), Guards(), Leniency()):
+for _rule in (TheftFine(), Jail(), DeathPenalty(), OldConvictions(), Guards(), Leniency()):
     register_rule(_rule)

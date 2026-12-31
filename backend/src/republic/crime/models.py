@@ -74,6 +74,10 @@ class Prisoner(BaseModel):
     since_tick: int
     until_tick: int  # when they are let go, or executed
     to_die: bool = False
+    # What was left of a jail term when they were sentenced to death. They go on
+    # serving it if the death penalty is repealed in time.
+    jail_until_tick: int | None = None
+    jail_theft_id: str | None = None
 
 
 class CrimeStats(BaseModel):

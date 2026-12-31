@@ -9,7 +9,8 @@ everything.
   pay it all pay what they have.
 - **Jail**: for the days the law says (crime/jail.py). Nobody is jailed who is
   the only one looking after a child.
-- **Death**: once they were found guilty as often as the law asks for. They are
+- **Death**: once they were found guilty as often as the law asks for. Thefts from
+  before the death penalty only count if the council has a law that says so. They are
   held until noon of the next day, so the council can still repeal the law.
   It takes the place of jail.
 
@@ -28,6 +29,8 @@ from republic.crime.lawbook import (
     FINE_LAW,
     JAIL_LAW,
     MERCY_LAW,
+    RECORD_LAW,
+    convictions_that_count,
     law_in_force,
     ordinal,
 )
@@ -95,6 +98,7 @@ def pass_sentence(
         return
     innocent = accused != theft.thief_id
     c.convictions += 1
+    c.convicted_of_ticks.append(theft.tick)
     stats.convicted += 1
     days, to_die, instead = _prison(sim, inst, laws, c)
     if FINE_LAW not in laws and not days and not to_die:
@@ -186,8 +190,11 @@ def _prison(
         return 0, False, "they rule the town"
     if jail.building(sim) is None and jail.put_up(sim) is None:
         return 0, False, "there is nowhere to hold them"
-    if death is not None and c.convictions >= death.params["after"]:
-        return 0, True, ""
+    if death is not None:
+        old_ones = law_in_force(sim, RECORD_LAW) is not None
+        # The theft they are sentenced for always counts.
+        if max(1, convictions_that_count(sim, c, old_ones)) >= death.params["after"]:
+            return 0, True, ""
     if term is None:
         assert death is not None
         return 0, False, f"only the {ordinal(death.params['after'])} theft is punished by death"
