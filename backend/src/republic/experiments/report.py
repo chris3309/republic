@@ -383,8 +383,19 @@ def summarize(result: ExperimentResult, metrics: list[str] | None = None) -> Sum
         arms=arms,
         ranking=ranking,
         rank_by=rank_by,
-        limitations=list(spec.limitations),
+        limitations=[*spec.limitations, *_stopped_early(result)],
     )
+
+
+def _stopped_early(result: ExperimentResult) -> list[str]:
+    left = result.unfinished_seeds
+    if not left:
+        return []
+    done, asked = len(result.spec.seeds), len(result.spec.seeds) + len(left)
+    return [
+        f"It was stopped early: {done} of {asked} seeds were finished. "
+        f"Left out: {', '.join(map(str, left))}."
+    ]
 
 
 def _generic(lines: list[str]) -> list[str]:

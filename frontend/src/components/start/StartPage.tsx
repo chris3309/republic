@@ -1,6 +1,7 @@
 "use client";
 
 import { Dices } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { SPEEDS } from "@/components/panels/TopBar";
@@ -62,6 +63,13 @@ export function StartPage() {
           <p className="mt-2 text-sm leading-relaxed text-stone-400">
             Choose how the town starts, then found it and watch. Only the speed can be changed once the town exists.
           </p>
+          <p className="mt-2 text-sm leading-relaxed text-stone-400">
+            Or run the same town several ways and compare:{" "}
+            <Link href="/experiments" className="text-amber-200 underline underline-offset-2 hover:text-amber-100">
+              experiments
+            </Link>
+            .
+          </p>
         </header>
 
         {!defaults ? (
@@ -107,10 +115,10 @@ const GOVERNMENTS: { value: Government; label: string; text: string }[] = [
   },
 ];
 
-const INPUT =
+export const INPUT =
   "mt-1 w-full rounded-md border border-stone-700 bg-stone-950 px-2 py-1.5 text-sm text-stone-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/60";
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-lg border border-stone-800 bg-stone-900/60 p-4">
       <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-stone-400 uppercase">{title}</h2>
@@ -120,7 +128,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A setting: its name, the control, and in plain words what it does. */
-function Setting({ label, help, children }: { label: ReactNode; help: ReactNode; children: ReactNode }) {
+export function Setting({ label, help, children }: { label: ReactNode; help: ReactNode; children: ReactNode }) {
   return (
     <div>
       <label className="block text-xs font-medium text-stone-200">

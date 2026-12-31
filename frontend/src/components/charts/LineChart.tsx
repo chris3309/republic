@@ -12,12 +12,15 @@ export function LineChart({
   height = 90,
   format = (v: number) => v.toFixed(0),
   min,
+  dots = false,
 }: {
   series: Series[];
   xs: number[];
   height?: number;
   format?: (v: number) => string;
   min?: number;
+  /** Mark every point, with its value on hover. For series of a few points. */
+  dots?: boolean;
 }) {
   const width = 320;
   const pad = { l: 34, r: 6, t: 6, b: 14 };
@@ -64,6 +67,17 @@ export function LineChart({
             points={s.values.map((v, i) => `${sx(xs[i] ?? 0)},${sy(v)}`).join(" ")}
           />
         ))}
+        {dots &&
+          series.map((s) =>
+            s.values.map((v, i) => (
+              <g key={`${s.label}:${i}`}>
+                <circle cx={sx(xs[i] ?? 0)} cy={sy(v)} r={2} fill={s.colour} />
+                <circle cx={sx(xs[i] ?? 0)} cy={sy(v)} r={7} fill="transparent">
+                  <title>{`${s.label}, day ${xs[i]}: ${format(v)}`}</title>
+                </circle>
+              </g>
+            )),
+          )}
       </svg>
       <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
         {series.map((s) => (

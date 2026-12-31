@@ -356,6 +356,11 @@ subscribers.
   tick with citizen positions, paths (for smooth interpolation), activities,
   new events and metrics.
 
+- `GET /api/experiments/presets`, `GET` and `POST /api/experiments`,
+  `GET /api/experiments/{id}` and `POST .../stop`: experiments from the web page
+  (`api/experiments.py`). Each runs as a process of its own
+  (`experiments/job.py`), one at a time, and finished ones are read from the
+  results directories the command line writes too.
 - `GET /api/new-town/founders?population=&seed=`: who that seed would draw, by
   home, so that the start page can offer them for renaming. Creates nothing. The
   names and ages picked go into `founders` of `POST /api/simulations`.

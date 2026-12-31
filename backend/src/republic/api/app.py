@@ -21,6 +21,12 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from republic.api.experiments import (
+    ExperimentDesk,
+    ExperimentRunningError,
+    preset_views,
+    spec_for,
+)
 from republic.api.finished_views import STORY
 from republic.api.life_story import life_story
 from republic.api.manager import ManagedSimulation, SimulationManager
@@ -33,6 +39,9 @@ from republic.api.schemas import (
     ControlRequest,
     CreateSimulation,
     DrawnFounder,
+    ExperimentPreset,
+    ExperimentSummary,
+    ExperimentView,
     FamilyOverview,
     LifeStory,
     MindsView,
@@ -43,6 +52,7 @@ from republic.api.schemas import (
     SimulationSummary,
     SnapshotInfo,
     SnapshotRequest,
+    StartExperiment,
     WorldView,
 )
 from republic.api.settings import Settings
@@ -124,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
         create_first_town=settings.create_first_town,
     )
+    desk = ExperimentDesk(Path(settings.experiments_dir))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -133,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             create_schema(engine)
         await manager.start()
         yield
+        await asyncio.to_thread(desk.shutdown)
         await manager.shutdown()
         engine.dispose()
 
@@ -401,6 +413,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except KeyError:
             raise HTTPException(status_code=404, detail="snapshot not found") from None
         return m.summary()
+
+    # Experiments (api/experiments.py). Plain functions: they read files, start a
+    # process or wait for one to end, so they run on a worker thread.
+
+    @app.get("/api/experiments/presets")
+    def experiment_presets() -> list[ExperimentPreset]:
+        return preset_views()
+
+    @app.get("/api/experiments")
+    def list_experiments() -> list[ExperimentSummary]:
+        return desk.listed()
+
+    @app.post("/api/experiments", status_code=201)
+    def start_experiment(body: StartExperiment) -> ExperimentSummary:
+        try:
+            return desk.start(spec_for(body))
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+        except ExperimentRunningError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/api/experiments/{experiment_id}")
+    def get_experiment(experiment_id: str) -> ExperimentView:
+        try:
+            return desk.view(experiment_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="experiment not found") from None
+
+    @app.post("/api/experiments/{experiment_id}/stop")
+    def stop_experiment(experiment_id: str) -> ExperimentSummary:
+        """End a running experiment. Seeds finished in every arm are kept."""
+        try:
+            return desk.stop(experiment_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="experiment not found") from None
 
     @app.websocket("/ws/simulations/{sim_id}")
     async def live(websocket: WebSocket, sim_id: str) -> None:

@@ -21,6 +21,8 @@ services:
 
   backend:
     build: ./backend
+    # Clears away the processes of a stopped experiment.
+    init: true
     # If the database is still starting, the backend retries for a while;
     # should it still exit, Docker starts it again.
     restart: on-failure
@@ -58,6 +60,9 @@ services:
       COGNITION_MAX_CONCURRENCY: ${COGNITION_MAX_CONCURRENCY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      # Results of experiments, kept when the container is replaced.
+      - ./runs:/app/runs
     ports:
       - "8000:8000"
     depends_on:

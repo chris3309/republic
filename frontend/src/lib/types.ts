@@ -1190,3 +1190,105 @@ export interface PerformanceReport extends ModelPerformance {
   ticks: TickTimings;
   endpoints: EndpointTimings[];
 }
+
+/** One version of the town in a preset. The first is the baseline. */
+export interface ExperimentArm {
+  name: string;
+  description: string;
+  /** Shorter than this, its last change would never happen. */
+  min_days: number;
+}
+
+export interface ExperimentPreset {
+  name: string;
+  title: string;
+  question: string;
+  description: string;
+  population: number;
+  days: number;
+  seeds: number[];
+  arms: ExperimentArm[];
+}
+
+export type ExperimentState = "running" | "finished" | "stopped" | "failed";
+
+export interface ExperimentSummary {
+  id: string;
+  title: string;
+  question: string;
+  state: ExperimentState;
+  population: number;
+  days: number;
+  seeds: number[];
+  arms: string[];
+  runs_done: number;
+  runs_total: number;
+  /** null once finished. */
+  elapsed_seconds: number | null;
+  finished_at: string | null;
+  error: string | null;
+}
+
+/** One arm on one seed, done. */
+export interface FinishedRun {
+  arm: string;
+  seed: number;
+  population: number;
+  runtime_seconds: number;
+}
+
+/** A metric on the last day, over the seeds. */
+export interface Stat {
+  n: number;
+  mean: number;
+  sd: number;
+  min: number;
+  max: number;
+}
+
+/** Variant minus baseline, seed by seed. */
+export interface Difference {
+  n: number;
+  mean: number;
+  se: number | null;
+  /** At least twice its standard error, over three or more seeds. */
+  clear: boolean;
+}
+
+/** The part of `ArmSummary` (experiments/report.py) the page uses. */
+export interface ArmSummary {
+  arm: string;
+  description: string;
+  stats: Record<string, Stat>;
+  vs_baseline: Record<string, Difference>;
+  /** Seed -> first day that differs from the baseline, or null if none does. */
+  divergence: Record<string, number | null>;
+  /** Metric -> day -> mean over the seeds. */
+  trajectory: Record<string, Record<string, number>>;
+  interventions: string[];
+  invariant_violations: number;
+}
+
+/** The part of `Summary` (experiments/report.py) the page uses. */
+export interface Comparison {
+  description: string;
+  baseline: string;
+  metrics: string[];
+  arms: ArmSummary[];
+  /** Best first; empty if the experiment does not rank its arms. */
+  ranking: string[];
+  rank_by: string[];
+  limitations: string[];
+}
+
+export interface ExperimentView {
+  experiment: ExperimentSummary;
+  /** While it runs: the runs that are done. */
+  runs: FinishedRun[];
+  /** Once finished. */
+  comparison: Comparison | null;
+  /** Metric -> its name in words. */
+  labels: Record<string, string>;
+  /** The whole report, as Markdown. */
+  report: string | null;
+}

@@ -141,7 +141,8 @@
 - [x] Branching: arms continue a shared history from `branch_day`, or start from a saved snapshot, optionally reseeded
 - [x] Paired comparison reports (means, spreads, differences from the baseline with standard errors, trajectories, divergence day, followed citizens, rankings); CSV and JSON export
 - [x] Presets: Garden of Eden, Tower of Babel (with languages in conversations), Ring of Gyges, Veil of Ignorance, State of Nature, Automation, Philosopher King, Great Reset, Free Will
-- [ ] Experiments from the UI: start a batch, watch progress, read the report and open any run in the town view
+- [x] Experiments from the UI: start a preset with the arms, seeds, days and citizens of your choice, watch progress, stop it, read the comparison
+- [ ] Open any run of an experiment in the town view; build an experiment of your own in the UI
 - [ ] Parquet export; proper statistical tests
 
 ## Milestone 11: Fast tabs

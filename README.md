@@ -247,9 +247,10 @@ sentenced too.
 
 ## Experiments
 
-`republic experiment` runs one town several ways (a baseline and variants)
-on several seeds, in parallel, and writes a comparison report with CSV and
-JSON data. There are sixteen presets, among them Garden of Eden, Tower of
+Start one and read its results in the app: follow **experiments** on the start
+page. On the command line, `republic experiment` runs one town several ways
+(a baseline and variants) on several seeds, in parallel, and writes a comparison report with CSV and
+JSON data. There are seventeen presets, among them Garden of Eden, Tower of
 Babel, Ring of Gyges, Crime and Punishment, Veil of Ignorance, State of Nature, Automation,
 Philosopher King, Great Reset, Free Will, Minds, Rumours, Epidemic, Strangers and
 Drought. Batch runs always use the free mock provider.

@@ -3,6 +3,9 @@ import type {
   Metrics,
   ChosenFounder,
   DrawnFounder,
+  ExperimentPreset,
+  ExperimentSummary,
+  ExperimentView,
   NewTownDefaults,
   SimEvent,
   SimulationSummary,
@@ -78,6 +81,15 @@ export interface NewTown {
   start?: boolean;
 }
 
+/** Mirrors `StartExperiment` in the API. The baseline always runs. */
+export interface NewExperiment {
+  preset: string;
+  arms: string[];
+  seeds: number[];
+  days: number;
+  population: number;
+}
+
 export interface EventFilters {
   citizenId?: string;
   types?: string[];
@@ -130,4 +142,12 @@ export const api = {
     request<StorySummary>(`/api/simulations/${id}/citizens/${citizenId}/story/summary`, { method: "POST" }),
   create: (body: NewTown) =>
     request<SimulationSummary>("/api/simulations", { method: "POST", body: JSON.stringify(body) }),
+  experimentPresets: () => request<ExperimentPreset[]>("/api/experiments/presets"),
+  experiments: () => request<ExperimentSummary[]>("/api/experiments"),
+  experiment: (id: string) => request<ExperimentView>(`/api/experiments/${encodeURIComponent(id)}`),
+  startExperiment: (body: NewExperiment) =>
+    request<ExperimentSummary>("/api/experiments", { method: "POST", body: JSON.stringify(body) }),
+  /** End a running experiment. Seeds finished in every version are kept. */
+  stopExperiment: (id: string) =>
+    request<ExperimentSummary>(`/api/experiments/${encodeURIComponent(id)}/stop`, { method: "POST" }),
 };
