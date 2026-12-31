@@ -377,7 +377,7 @@ def test_systems_added_since_can_be_compared_and_switched_off_mid_run() -> None:
 
 
 def test_every_preset_runs() -> None:
-    assert len(PRESETS) == 16
+    assert len(PRESETS) == 17
     for name in PRESETS:
         spec = preset(name)
         assert spec.question and spec.limitations and len(spec.arms) >= 2

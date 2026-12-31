@@ -391,6 +391,7 @@ class Simulation:
             setup_housing(sim)
         if jail.needed(sim):
             jail.put_up(sim)
+        civics.check_founding_laws(sim)
         civics.install_ruler(sim)
         sim.emit(
             EventType.SIMULATION_STARTED,

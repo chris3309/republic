@@ -296,6 +296,13 @@ class RulerMode(StrEnum):
     CITIZEN = "citizen"
 
 
+class FoundingLaw(BaseModel):
+    """A law a council has from the day it is founded (experiments)."""
+
+    rule_type: str  # see institutions/rules.py and crime/laws.py
+    params: dict[str, int]
+
+
 class InstitutionsConfig(BaseModel):
     """Councils founded by citizens. Documented in SIMULATION_RULES.md §9.
 
@@ -349,6 +356,9 @@ class InstitutionsConfig(BaseModel):
         "poor_relief",
         "food_aid",
     ]
+    # Laws every council starts with, without a vote. Its members can change or
+    # repeal them like any other.
+    founding_laws: list[FoundingLaw] = []
 
 
 GOVERNMENTS: tuple[str, ...] = ("free", "forbidden", "off", "philosopher_king", "ruler")
