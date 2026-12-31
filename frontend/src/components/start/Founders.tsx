@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import type { ChosenFounder, DrawnFounder, NewTownDefaults } from "@/lib/types";
+import type { ChosenFounder, DrawnFounder, NewTownDefaults, Sex } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** What was typed for one founder. Empty means: as the seed draws it. */
@@ -12,29 +12,37 @@ export interface Pick {
   last: string;
   /** Kept as text, so that the field can be empty. */
   age: string;
+  /** Empty: as drawn. */
+  sex: Sex | "";
 }
 
 /** By place in the list of founders. */
 export type Picks = Record<number, Pick>;
 
-const NOTHING: Pick = { first: "", last: "", age: "" };
+const NOTHING: Pick = { first: "", last: "", age: "", sex: "" };
+const SEX_LABEL: Record<Sex, string> = { female: "Woman", male: "Man" };
 const LONGEST_NAME = 30;
 
 function isEmpty(pick: Pick | undefined): boolean {
-  return !pick || (!pick.first.trim() && !pick.last.trim() && !pick.age);
+  return !pick || (!pick.first.trim() && !pick.last.trim() && !pick.age && !pick.sex);
 }
 
 /** What the server is told: a list in order, up to the last founder somebody picked something for. */
 export function chosenFounders(picks: Picks, people: number): ChosenFounder[] {
   const last = Math.max(-1, ...Object.keys(picks).map(Number).filter((i) => i < people && !isEmpty(picks[i])));
   return Array.from({ length: last + 1 }, (_, i) => {
-    const { first, last: family, age } = picks[i] ?? NOTHING;
-    return { first_name: first.trim() || null, last_name: family.trim() || null, age: age ? Number(age) : null };
+    const { first, last: family, age, sex } = picks[i] ?? NOTHING;
+    return {
+      first_name: first.trim() || null,
+      last_name: family.trim() || null,
+      age: age ? Number(age) : null,
+      sex: sex || null,
+    };
   });
 }
 
 /** Who the seed would draw. Keeps the last answer while a new one is on its way. */
-function useDrawn(seed: string, people: number, defaults: NewTownDefaults) {
+function useDrawn(seed: string, people: number, femaleShare: number, defaults: NewTownDefaults) {
   const [drawn, setDrawn] = useState<DrawnFounder[]>([]);
   const [failed, setFailed] = useState(false);
   const valid =
@@ -46,7 +54,7 @@ function useDrawn(seed: string, people: number, defaults: NewTownDefaults) {
     // Not on every key somebody presses in the seed or the number of citizens.
     const wait = setTimeout(() => {
       api
-        .drawnFounders(seed, people, abort.signal)
+        .drawnFounders(seed, people, femaleShare, abort.signal)
         .then((d) => {
           setDrawn(d);
           setFailed(false);
@@ -59,14 +67,14 @@ function useDrawn(seed: string, people: number, defaults: NewTownDefaults) {
       clearTimeout(wait);
       abort.abort();
     };
-  }, [seed, people, valid]);
+  }, [seed, people, femaleShare, valid]);
 
   return { drawn, failed, valid };
 }
 
 const FIELD =
   "w-full min-w-0 rounded border border-stone-700 bg-stone-950 px-2 py-1 text-xs text-stone-100 placeholder:text-stone-500 invalid:border-rose-400/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/60";
-const COLUMNS = "grid grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,1fr)_4rem] items-center gap-2";
+const COLUMNS = "grid grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,1fr)_4rem_5.5rem] items-center gap-2";
 
 // `memo`: with hundreds of founders, a key pressed in one row should not redraw the others.
 const Row = memo(function Row({
@@ -86,6 +94,8 @@ const Row = memo(function Row({
 }) {
   const [youngest, oldest] = ages.split("-");
   const who = `founder ${index + 1}`;
+  // With the other sex picked, the drawn first name moves to its place on the other list.
+  const firstName = pick.sex && pick.sex !== drawn.sex ? drawn.other_first_name : drawn.first_name;
   return (
     <li>
       <div className={COLUMNS}>
@@ -93,7 +103,7 @@ const Row = memo(function Row({
         <input
           className={FIELD}
           aria-label={`First name of ${who}`}
-          placeholder={drawn.first_name}
+          placeholder={firstName}
           maxLength={LONGEST_NAME}
           autoComplete="off"
           value={pick.first}
@@ -119,16 +129,27 @@ const Row = memo(function Row({
           value={pick.age}
           onChange={(e) => onChange(index, { age: e.target.value })}
         />
+        <select
+          className={FIELD}
+          aria-label={`Sex of ${who}`}
+          value={pick.sex}
+          onChange={(e) => onChange(index, { sex: e.target.value as Sex | "" })}
+        >
+          <option value="">{SEX_LABEL[drawn.sex]}</option>
+          <option value="female">Woman</option>
+          <option value="male">Man</option>
+        </select>
       </div>
       {rules && <p className="mt-0.5 pl-9 text-[10px] text-amber-200">Rules the town from the first day.</p>}
     </li>
   );
 });
 
-/** The people who will found the town, home by home, with room to rename them and set their ages. */
+/** The people who will found the town, home by home, with room to rename them and set their ages and sexes. */
 export function Founders({
   seed,
   people,
+  femaleShare,
   defaults,
   firstRules,
   picks,
@@ -136,13 +157,15 @@ export function Founders({
 }: {
   seed: string;
   people: number;
+  /** Share (0..1) of the founders the seed makes women. */
+  femaleShare: number;
   defaults: NewTownDefaults;
   /** Whether the first of them rules the town. */
   firstRules: boolean;
   picks: Picks;
   setPicks: (change: (picks: Picks) => Picks) => void;
 }) {
-  const { drawn, failed, valid } = useDrawn(seed, people, defaults);
+  const { drawn, failed, valid } = useDrawn(seed, people, femaleShare, defaults);
   const change = useCallback(
     (index: number, part: Partial<Pick>) =>
       setPicks((all) => ({ ...all, [index]: { ...(all[index] ?? NOTHING), ...part } })),
@@ -176,6 +199,7 @@ export function Founders({
           <span>First name</span>
           <span>Last name</span>
           <span>Age</span>
+          <span>Sex</span>
         </div>
         <ol className="space-y-1.5">
           {shown.map((d, i) => [

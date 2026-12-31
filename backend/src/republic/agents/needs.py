@@ -11,7 +11,10 @@ def clamp(v: float, lo: float = 0.0, hi: float = 100.0) -> float:
     return lo if v < lo else hi if v > hi else v
 
 
-def update_needs(c: Citizen, cfg: SimulationConfig, sleeping_rough: bool = False) -> None:
+def update_needs(
+    c: Citizen, cfg: SimulationConfig, sleeping_rough: bool = False, carrying: bool = False
+) -> None:
+    """`carrying`: she is expecting a child, and her hunger rises faster."""
     n = c.needs
     nc = cfg.needs
     s = cfg.scale
@@ -22,6 +25,8 @@ def update_needs(c: Citizen, cfg: SimulationConfig, sleeping_rough: bool = False
     hunger_rate = nc.hunger_per_tick_asleep if asleep else nc.hunger_per_tick_awake
     if not c.is_adult:
         hunger_rate *= hunger_factor(c, cfg.demographics)  # children eat less
+    if carrying:
+        hunger_rate *= cfg.demographics.pregnancy_hunger_factor
     n.hunger = clamp(n.hunger + s(hunger_rate))
 
     if asleep:

@@ -20,6 +20,7 @@ from republic.agents.citizen import (
     Needs,
     Personality,
     Reflection,
+    Sex,
     VentureDecision,
     VenturePlan,
 )
@@ -90,6 +91,10 @@ class CreateSimulation(BaseModel):
     minds_wait: bool = False
     # Whether people can steal (docs/SIMULATION_RULES.md §18).
     theft: bool = False
+    # The share of founders who are women, and whether two people of the same
+    # sex can become partners (docs/SIMULATION_RULES.md §8).
+    female_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    same_sex_partners: bool = False
     # Names and ages for the first founding citizens, in order. Optional, as is
     # each part of one.
     founders: list[ChosenFounder] = Field(default=[], max_length=MAX_POPULATION)
@@ -106,6 +111,9 @@ class DrawnFounder(BaseModel):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
+    # About what they would be called if the other sex were picked for them.
+    other_first_name: str
     home: str
 
 
@@ -123,6 +131,8 @@ class NewTownDefaults(BaseModel):
     model_share: float
     minds_wait: bool
     theft: bool
+    female_share: float = 0.5
+    same_sex_partners: bool = False
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
     # "ollama:llama3.2:3b", and why it could not be set up, if it can't.
     cognition_provider: str
@@ -174,6 +184,7 @@ class CitizenIdentity(BaseModel):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
     life_stage: str
     home_id: str
     appearance: Appearance
@@ -277,6 +288,7 @@ class FamilyView(BaseModel):
     children: list[PersonRef]
     # Simulated day (0-based) the expected child is due, if the citizen is expecting.
     expecting_due_day: int | None
+    carrying: bool = False  # she is the one expecting it
     family_plan: FamilyPlan | None
 
 
@@ -295,6 +307,7 @@ class FamilyMember(BaseModel):
     id: str
     name: str
     age: int
+    sex: Sex
     alive: bool
     life_stage: str
     occupation: str
@@ -414,6 +427,7 @@ class LifeStory(FinishedTickView):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
     life_stage: str
     appearance: Appearance
     mind: Mind

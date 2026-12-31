@@ -54,11 +54,13 @@ class EventLogState(BaseModel):
 
 
 class Pregnancy(BaseModel):
-    """An expected child of a partnership. Modelled at the couple level: the
-    simulation records which two citizens are the parents, not who carries."""
+    """An expected child of a woman and a man. She carries it: if she dies
+    before it is due, it is never born."""
 
     id: str
     parent_ids: list[str]
+    # None only in snapshots saved before citizens had a sex (see births.mother_of).
+    mother_id: str | None = None
     home_id: str
     conceived_tick: int
     due_tick: int
@@ -66,6 +68,7 @@ class Pregnancy(BaseModel):
 
 class DemographyStats(BaseModel):
     births: int = 0
+    births_by_sex: dict[str, int] = {}  # "female" | "male"; from when sex was recorded
     deaths_by_cause: dict[str, int] = {}
     partnerships_formed: int = 0
     partnerships_ended: int = 0

@@ -90,6 +90,7 @@ def write_summary(
         citizen_id=facts.id,
         tick=facts.as_of_tick,
         name=f"{facts.first_name} {facts.last_name}",
+        pronouns=f"{facts.sex.they}/{facts.sex.them}",
         alive=facts.alive,
         notes=notes_from(timeline),
         max_tokens=cfg.biography_max_tokens,

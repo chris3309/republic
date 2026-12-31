@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ImportantPerson, LifeStory, StoryGoal, StoryLesson, StoryPersonRef } from "@/lib/types";
 import { storyPath, townPath } from "@/lib/useTowns";
-import { pct, simTime } from "@/lib/utils";
+import { pct, sexWord, simTime } from "@/lib/utils";
 import { useStory } from "@/lib/viewCache";
 
 function PersonLink({ simId, p }: { simId: string; p: StoryPersonRef }) {
@@ -47,7 +47,9 @@ function Header({ simId, s, failed }: { simId: string; s: LifeStory; failed: boo
           {s.first_name} {s.last_name}
         </h1>
         <p className="text-xs text-stone-300">
-          {s.alive ? `${s.age} years old · ${s.occupation} · lives at ${s.home_name}` : `Died on day ${s.died_day}, aged ${s.age}`}
+          {s.alive
+            ? `${s.age}-year-old ${sexWord(s.sex, s.life_stage)} · ${s.occupation} · lives at ${s.home_name}`
+            : `Died on day ${s.died_day}, aged ${s.age}`}
           {s.mind === "model" && <span className="text-sky-200"> · model mind</span>}
         </p>
         <p className="mt-1 text-[11px] text-stone-400">At the start: “{s.character}”</p>

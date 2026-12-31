@@ -2,7 +2,9 @@
 
 Attachment is a directional number (0..1) that grows from good conversations
 between two adults who are not close kin, scaled by how compatible their
-personalities are and how close they are in age. A partnership is formed only
+personalities are and how close they are in age. Unless the town allows
+partners of the same sex, it grows only between a woman and a man. A
+partnership is formed only
 by mutual consent: the proposer's own attachment, affinity and trust must
 pass the thresholds, and so must the other citizen's own view of the
 proposer. Children never gain attachment and can never be proposed to.
@@ -41,6 +43,13 @@ def eligible_pair(a: Citizen, b: Citizen) -> bool:
     return a.id != b.id and a.alive and b.alive and a.is_adult and b.is_adult and not are_kin(a, b)
 
 
+def may_partner(sim: Simulation, a: Citizen, b: Citizen) -> bool:
+    """An eligible pair of a woman and a man, or of any two where the town
+    allows partners of the same sex."""
+    same_sex_ok = sim.cfg.demographics.same_sex_partners or a.sex is not b.sex
+    return same_sex_ok and eligible_pair(a, b)
+
+
 def compatibility(sim: Simulation, a: Citizen, b: Citizen) -> float:
     """0..1 from personality similarity and age gap."""
     diffs = [abs(getattr(a.personality, t) - getattr(b.personality, t)) for t in COMPAT_TRAITS]
@@ -53,7 +62,7 @@ def compatibility(sim: Simulation, a: Citizen, b: Citizen) -> float:
 def after_conversation(sim: Simulation, a: Citizen, b: Citizen, quality: float) -> None:
     """Update attachment after a conversation `a` started; maybe propose."""
     cfg = sim.cfg.demographics
-    if not cfg.enabled or not eligible_pair(a, b):
+    if not cfg.enabled or not may_partner(sim, a, b):
         return
     compat = compatibility(sim, a, b)
     for me, other in ((a, b), (b, a)):

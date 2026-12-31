@@ -2,11 +2,13 @@
 
 Each partnered adult decides once a day whether they want a child now, by a
 utility over named factors (recorded on the citizen as `family_plan`). A
-child can be conceived only on a day when *both* partners want one, both are
-adults within the fertile age window, neither is already expecting, and the
-last birth was long enough ago. Conception then happens with a fixed daily
-chance. Pregnancy is recorded for the couple; it does not model which partner
-carries. Children inherit a blend of their parents' traits plus noise.
+child can be conceived only by a woman and a man, on a day when *both* want
+one, both are adults within their fertile age windows (a woman's ends sooner),
+neither is already expecting, and the last birth was long enough ago.
+Conception then happens with a fixed daily chance. The mother carries the
+child: she is hungrier meanwhile, and if she dies before it is due it is never
+born. Each child is a girl or a boy by a draw of its own, and inherits a blend
+of their parents' traits plus noise.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from republic.agents.citizen import (
     Personality,
     Relationship,
 )
-from republic.agents.generation import SHIRT, TRAITS, unused_name
+from republic.agents.generation import SHIRT, TRAITS, draw_sex, unused_name
 from republic.agents.knowledge import money_need
 from republic.demographics.care import dependants, home_crowding
 from republic.events.models import EventType
@@ -42,9 +44,15 @@ if TYPE_CHECKING:
 PLAN_TEMPERATURE = 0.25
 
 
+def fertile_until(sim: Simulation, c: Citizen) -> int:
+    """The last age at which they can have a child."""
+    cfg = sim.cfg.demographics
+    return cfg.fertile_age_max if c.is_female else cfg.male_fertile_age_max
+
+
 def fertile(sim: Simulation, c: Citizen) -> bool:
     cfg = sim.cfg.demographics
-    return c.alive and c.is_adult and cfg.fertile_age_min <= c.age <= cfg.fertile_age_max
+    return c.alive and c.is_adult and cfg.fertile_age_min <= c.age <= fertile_until(sim, c)
 
 
 def expecting(sim: Simulation, c: Citizen) -> Pregnancy | None:
@@ -52,6 +60,24 @@ def expecting(sim: Simulation, c: Citizen) -> Pregnancy | None:
         if c.id in p.parent_ids:
             return p
     return None
+
+
+def mother_of(sim: Simulation, preg: Pregnancy) -> Citizen:
+    """The parent who carries the child. A pregnancy saved before citizens had
+    a sex names no mother: then it is the woman of the two, or the first."""
+    if preg.mother_id is not None:
+        return sim.citizens[preg.mother_id]
+    parents = [sim.citizens[pid] for pid in preg.parent_ids]
+    return next((p for p in parents if p.is_female), parents[0])
+
+
+def mothers_to_be(sim: Simulation) -> set[str]:
+    """Ids of the women expecting a child now. For lookups only, never iterate it."""
+    return {mother_of(sim, p).id for p in sim.state.pregnancies}
+
+
+def can_conceive_together(a: Citizen, b: Citizen) -> bool:
+    return a.sex is not b.sex
 
 
 def _youngest_child_years(sim: Simulation, c: Citizen) -> float | None:
@@ -69,11 +95,12 @@ def _youngest_child_years(sim: Simulation, c: Citizen) -> float | None:
 def plan_factors(sim: Simulation, c: Citizen, partner: Citizen) -> dict[str, float]:
     """Named utility factors for 'have a child now'. Positive favours yes."""
     p = c.personality
-    cfg = sim.cfg.demographics
     rel = c.relationship(partner.id)
     kids = dependants(sim, c)
     crowded = home_crowding(sim, c.home_id)
-    years_left = cfg.fertile_age_max - c.age
+    # What counts is how long the woman of the two can still have a child.
+    woman = c if c.is_female else partner
+    years_left = fertile_until(sim, woman) - woman.age
     return {
         "baseline": -0.2,
         "nurture": 0.55 * (p.agreeableness + p.empathy) / 2,
@@ -106,6 +133,8 @@ def decide(sim: Simulation, c: Citizen, partner: Citizen) -> bool:
 
 
 def could_have_a_child(sim: Simulation, c: Citizen, partner: Citizen) -> bool:
+    if not can_conceive_together(c, partner):
+        return False
     if not (fertile(sim, c) and fertile(sim, partner)):
         return False
     if expecting(sim, c) is not None or expecting(sim, partner) is not None:
@@ -158,11 +187,12 @@ def _try_for_child(sim: Simulation, c: Citizen, partner: Citizen) -> None:
 def _conceive(sim: Simulation, a: Citizen, b: Citizen) -> None:
     tick = sim.clock.tick
     gestation = max(1, round(sim.cfg.demographics.gestation_years * sim.cfg.ticks_per_year))
-    home = a.home_id if a.home_id == b.home_id else min(a.home_id, b.home_id)
+    mother = a if a.is_female else b
     preg = Pregnancy(
         id=seeded_uuid(sim.rng.demographics),
         parent_ids=[a.id, b.id],
-        home_id=home,
+        mother_id=mother.id,
+        home_id=mother.home_id,
         conceived_tick=tick,
         due_tick=tick + gestation,
     )
@@ -171,16 +201,21 @@ def _conceive(sim: Simulation, a: Citizen, b: Citizen) -> None:
         EventType.CHILD_EXPECTED,
         f"{a.name} and {b.name} are expecting a child.",
         [a.id, b.id],
-        home,
-        data={"due_tick": preg.due_tick},
+        mother.home_id,
+        data={"due_tick": preg.due_tick, "mother_id": mother.id},
         importance=0.8,
     )
     for me, other in ((a, b), (b, a)):
+        text = (
+            f"I am expecting {other.name}'s child."
+            if me is mother
+            else f"{other.name} is expecting my child."
+        )
         remember(
             me,
             tick,
             MemoryKind.LIFE_EVENT,
-            f"{other.name} and I are expecting a child.",
+            text,
             0.9,
             0.7,
             KnowledgeSource.EXPERIENCE,
@@ -199,18 +234,37 @@ def daily_births(sim: Simulation) -> None:
         (due if tick >= preg.due_tick else still).append(preg)
     sim.state.pregnancies = still
     for preg in due:
-        parents = [sim.citizens[pid] for pid in preg.parent_ids if sim.citizens[pid].alive]
-        if not parents:
+        mother = mother_of(sim, preg)
+        if not mother.alive:
             sim.state.demography.pregnancies_lost += 1
             sim.emit(
                 EventType.PREGNANCY_LOST,
-                "An expected child was never born: both parents had died.",
+                f"The child {mother.name} was expecting was never born: she had died.",
                 list(preg.parent_ids),
                 preg.home_id,
                 importance=0.6,
             )
             continue
+        parents = [sim.citizens[pid] for pid in preg.parent_ids if sim.citizens[pid].alive]
         give_birth(sim, preg, parents)
+
+
+def lose_on_mother_death(sim: Simulation, c: Citizen) -> None:
+    """A woman who dies while expecting loses the child with her."""
+    kept: list[Pregnancy] = []
+    for preg in sim.state.pregnancies:
+        if mother_of(sim, preg).id != c.id:
+            kept.append(preg)
+            continue
+        sim.state.demography.pregnancies_lost += 1
+        sim.emit(
+            EventType.PREGNANCY_LOST,
+            f"The child {c.name} was expecting died with her.",
+            list(preg.parent_ids),
+            preg.home_id,
+            importance=0.6,
+        )
+    sim.state.pregnancies = kept
 
 
 def blend_trait(sim: Simulation, a: float, b: float) -> float:
@@ -226,11 +280,13 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
     tick = sim.clock.tick
     all_parents = [sim.citizens[pid] for pid in preg.parent_ids]
     pa, pb = all_parents[0], all_parents[-1]
-    home_id = parents[0].home_id
+    mother = mother_of(sim, preg)
+    home_id = mother.home_id if mother.alive else parents[0].home_id
     home = sim.locations[home_id]
+    sex = draw_sex(sim.rng.sex, sim.cfg.demographics.birth_female_share)
     # Without the number that sets namesakes apart ("Cobb 2").
     last = rng.choice([re.sub(r" \d+$", "", p.last_name) for p in all_parents])
-    first, last = unused_name(sim.state.citizens, last, rng)
+    first, last = unused_name(sim.state.citizens, last, sex, rng)
     personality = Personality(
         **{
             t: blend_trait(sim, getattr(pa.personality, t), getattr(pb.personality, t))
@@ -250,9 +306,10 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
         first_name=first,
         last_name=last,
         age=0,
+        sex=sex,
         biography=(
-            f"{first} {last} was born on {sim.clock.now:%d %B %Y} to {names}, "
-            f"and lives at {home.name}."
+            f"{first} {last}, a {sex.noun(adult=False)}, was born on "
+            f"{sim.clock.now:%d %B %Y} to {names}, and lives at {home.name}."
         ),
         home_id=home_id,
         appearance=appearance,
@@ -305,12 +362,14 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
         bond(child, sib, 0.3, 0.35, 0.6)
 
     sim.state.demography.births += 1
+    by_sex = sim.state.demography.births_by_sex
+    by_sex[sex.value] = by_sex.get(sex.value, 0) + 1
     ev = sim.emit(
         EventType.BIRTH,
         f"{child.name} was born to {names}.",
         [cid, *[p.id for p in all_parents]],
         home_id,
-        data={"generation": child.generation, "home": home_id},
+        data={"generation": child.generation, "home": home_id, "sex": sex.value},
         importance=0.9,
     )
     for parent in parents:

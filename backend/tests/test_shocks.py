@@ -215,7 +215,8 @@ def test_newcomers_do_not_shift_anybody_elses_luck() -> None:
     before = sim.rng.to_state().streams
     arrive(sim, 100, 0)
     after = sim.rng.to_state().streams
-    assert [name for name in before if before[name] != after[name]] == ["newcomers"]
+    # Their sex is drawn from the stream that draws nothing else.
+    assert [name for name in before if before[name] != after[name]] == ["newcomers", "sex"]
 
 
 def test_a_newcomer_has_to_be_an_adult_and_can_have_a_model_mind() -> None:

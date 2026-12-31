@@ -169,7 +169,8 @@ want a child now: `P(yes) = sigmoid(Σ factors / 0.25)` with factors baseline
 food stock `0.04 × min(food, 8) − 0.15`, hunger `−1.0 × max(0, h − 0.5)`,
 health `−0.6 × (1 − health)`, children `−0.3 × dependent children`, crowding
 `−0.3 × crowding`, planning `−0.1 × conscientiousness` if unemployed, and
-time left `+0.15` within 5 years of the end of the fertile window. The draw
+time left `+0.15` within 5 years of the end of the woman's fertile window
+(only a woman and a man can have a child). The draw
 and its factors are stored as the citizen's `family_plan`. A child is
 conceived only when both partners say yes on the same day (§8 of the rules).
 Prices come from the citizen's beliefs, not from the world.
@@ -624,7 +625,7 @@ reuse its cached start of the prompt. After it come a few plain lines (about 500
 to 750 characters), never raw factor names:
 
 ```
-You are Quinn Lowe, 24, working at Corner Grocery. You are outgoing, honest, generous and curious.
+You are Quinn Lowe, a 24-year-old man, working at Corner Grocery. You are outgoing, honest, generous and curious.
 It is 06:00 on day 2. You have 770 credits (about 5 days of food) and 3 portions of food.
 You are hungry.
 - Money is tight.
@@ -636,6 +637,10 @@ b: rent 5 Mill Lane for 30 credits a day
 c: rent 7 Ash Street for 30 credits a day
 Answer: {"pick": "<id>", "why": "<one sentence, first person>"}
 ```
+
+The first lines say whether they are a woman or a man (a girl or a boy), and
+whether she, or his partner, is expecting a child; people they know are "her"
+or "him". The Tier 3 prompt carries the same `sex` field.
 
 The lines with a dash are the factors the rules recorded, put into words
 (`minds/words.py`), strongest first. The answer must fit a JSON schema whose ids

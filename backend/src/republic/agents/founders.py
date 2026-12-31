@@ -1,4 +1,4 @@
-"""Names and ages someone picked for the people who found the town.
+"""Names, ages and sexes someone picked for the people who found the town.
 
 All of it is optional. What is left out stays as the seed draws it, and a choice
 for one person changes nobody else: the draws are made either way, and thrown
@@ -10,6 +10,8 @@ from __future__ import annotations
 import unicodedata
 
 from pydantic import BaseModel, Field, field_validator
+
+from republic.agents.sex import Sex
 
 YOUNGEST = 18  # founders are adults: nobody in town would be a child's parent
 OLDEST = 100
@@ -23,6 +25,7 @@ class ChosenFounder(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
     age: int | None = Field(default=None, ge=YOUNGEST, le=OLDEST)
+    sex: Sex | None = None
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -70,32 +73,36 @@ class Naming:
     the list instead, without another draw."""
 
     def __init__(
-        self, chosen: list[ChosenFounder], first_names: list[str], last_names: list[str]
+        self,
+        chosen: list[ChosenFounder],
+        first_names: dict[Sex, list[str]],
+        last_names: list[str],
     ) -> None:
         self.chosen = chosen
-        self.first_names = first_names
+        self.first_names = first_names  # by sex
         self.last_names = last_names
         # Only looked up in, never iterated.
         self.taken = {f.full_name for f in chosen if f.full_name is not None}
 
-    def name(self, index: int, first: str, last: str) -> tuple[str, str]:
-        """The name of the founder at `index`, for whom `first` and `last` were drawn."""
+    def name(self, index: int, first: str, last: str, sex: Sex) -> tuple[str, str]:
+        """The name of the founder at `index`, of `sex`, for whom `first` and
+        `last` were drawn."""
         choice = self.choice(index)
         if choice.full_name is not None:
             return choice.full_name  # kept free for them from the start
         first, last = choice.first_name or first, choice.last_name or last
         if (first, last) in self.taken:
-            first, last = self._another(first, last, choice)
+            first, last = self._another(first, last, choice, sex)
         self.taken.add((first, last))
         return first, last
 
     def choice(self, index: int) -> ChosenFounder:
         return self.chosen[index] if index < len(self.chosen) else ChosenFounder()
 
-    def _another(self, first: str, last: str, choice: ChosenFounder) -> tuple[str, str]:
+    def _another(self, first: str, last: str, choice: ChosenFounder, sex: Sex) -> tuple[str, str]:
         # Whichever half was picked stays as it is.
         if choice.first_name is None:
-            others = [(name, last) for name in _after(self.first_names, first)]
+            others = [(name, last) for name in _after(self.first_names[sex], first)]
         else:
             others = [(first, name) for name in _after(self.last_names, last)]
         for name in others:

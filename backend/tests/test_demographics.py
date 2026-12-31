@@ -6,7 +6,7 @@ import pytest
 
 from conftest import make_sim
 from republic.agents.actions import Action, ActionKind
-from republic.agents.citizen import Citizen, LifeStage
+from republic.agents.citizen import Citizen, LifeStage, Sex
 from republic.agents.observe_choices import decision_observation
 from republic.agents.utility import score_candidates
 from republic.demographics import births, partnership
@@ -27,11 +27,23 @@ def adults_in_window(sim: Simulation) -> list[Citizen]:
     return out
 
 
-def make_couple(sim: Simulation) -> tuple[Citizen, Citizen]:
-    """Two fertile adults (not kin) who feel strongly about each other, partnered."""
+def woman_and_man(sim: Simulation, apart: bool = False) -> tuple[Citizen, Citizen]:
+    """A fertile woman and a man (not kin), living apart if `apart`."""
     pool = adults_in_window(sim)
-    a = pool[0]
-    b = next(c for c in pool[1:] if not partnership.are_kin(a, c))
+    a = next(c for c in pool if c.sex is Sex.FEMALE)
+    b = next(
+        c
+        for c in pool
+        if c.sex is Sex.MALE
+        and not partnership.are_kin(a, c)
+        and (not apart or c.home_id != a.home_id)
+    )
+    return a, b
+
+
+def make_couple(sim: Simulation) -> tuple[Citizen, Citizen]:
+    """A fertile woman and man (not kin) who feel strongly about each other, partnered."""
+    a, b = woman_and_man(sim)
     for me, other in ((a, b), (b, a)):
         rel = me.relationship(other.id)
         rel.familiarity, rel.affinity, rel.trust, rel.attachment = 0.8, 0.8, 0.8, 0.8
@@ -145,9 +157,7 @@ def test_kin_cannot_become_partners() -> None:
 
 def test_partnership_needs_both_sides_to_want_it() -> None:
     sim = make_sim(population=12, seed=4)
-    pool = adults_in_window(sim)
-    a = pool[0]
-    b = next(c for c in pool[1:] if not partnership.are_kin(a, c))
+    a, b = woman_and_man(sim)
     sim.cfg.demographics.proposal_chance = 10.0  # always propose when ready
     ra = a.relationship(b.id)
     ra.familiarity, ra.affinity, ra.trust, ra.attachment = 0.8, 0.8, 0.8, 0.9
@@ -170,9 +180,7 @@ def test_partnership_needs_both_sides_to_want_it() -> None:
 
 def test_partners_move_in_together_when_there_is_room() -> None:
     sim = make_sim(population=12, seed=4)
-    pool = adults_in_window(sim)
-    a = pool[0]
-    b = next(c for c in pool[1:] if c.home_id != a.home_id and not partnership.are_kin(a, c))
+    a, b = woman_and_man(sim, apart=True)
     for c in sim.alive:  # empty a's house except for a
         if c.home_id == a.home_id and c.id != a.id:
             c.home_id = b.home_id

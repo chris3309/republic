@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { SimulationSummary } from "./types";
+import type { Sex, SimulationSummary } from "./types";
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
@@ -42,4 +42,11 @@ export function clockAt(now: SimulationSummary, tick: number): string {
 
 export function humanize(s: string): string {
   return s.replace(/_/g, " ");
+}
+
+/** "woman" or "man", or "girl" or "boy" before they come of age. */
+export function sexWord(sex: Sex, lifeStage: string): string {
+  const adult = lifeStage === "adult";
+  if (sex === "female") return adult ? "woman" : "girl";
+  return adult ? "man" : "boy";
 }

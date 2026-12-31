@@ -103,11 +103,15 @@ def about(sim: Simulation, c: Citizen) -> list[str]:
         family.append(
             f"You have {count(kids, 'child') if kids == 1 else f'{kids} children'} to feed."
         )
+    expecting = _expecting(sim, c)
+    if expecting is not None:
+        family.append(expecting)
     days = food_days(sim, c)
     enough = "less than a day" if days < 1 else f"about {count(round(days), 'day')}"
     portions = count(c.food, "portion")
+    who = f"a {c.age}-year-old {c.sex.noun(c.is_adult)}"
     lines = [
-        f"You are {c.name}, {c.age}, {occupation(sim, c)}. You are {temperament(c.personality)}.",
+        f"You are {c.name}, {who}, {occupation(sim, c)}. You are {temperament(c.personality)}.",
         f"It is {sim.clock.now:%H:%M} on day {sim.clock.day + 1}. "
         f"You have {count(c.balance, 'credit')} ({enough} of food) and {portions} of food.",
         " ".join([f"You are {feeling(c)}.", *family]),
@@ -122,6 +126,19 @@ def about(sim: Simulation, c: Citizen) -> list[str]:
     if learned:
         lines.append("Life has taught you: " + " ".join(learned))
     return lines
+
+
+def _expecting(sim: Simulation, c: Citizen) -> str | None:
+    """Whether they or their partner are expecting a child, in their words."""
+    from republic.demographics.births import mother_of  # avoid an import cycle
+
+    for preg in sim.state.pregnancies:
+        if c.id not in preg.parent_ids:
+            continue
+        if mother_of(sim, preg).id == c.id:
+            return "You are expecting a child."
+        return "Your partner is expecting your child."
+    return None
 
 
 def feeling(c: Citizen) -> str:
@@ -193,8 +210,10 @@ def stakes(sim: Simulation, c: Citizen, credits: float) -> str:
 
 
 def bond(sim: Simulation, c: Citizen, other_id: str) -> str:
-    """How they see someone: "Ana Reyes is a close friend, and you trust them."."""
+    """How they see someone: "Ana Reyes is a close friend, and you trust her."."""
     name = sim.name_of(other_id)
+    other = sim.citizens.get(other_id)
+    them = other.sex.them if other is not None else "them"
     rel = c.relationships.get(other_id)
     if rel is None or rel.familiarity <= 0.0:
         return f"You do not know {name}."
@@ -205,9 +224,9 @@ def bond(sim: Simulation, c: Citizen, other_id: str) -> str:
         "rival": "someone you dislike",
     }.get(rel.label, "someone you know")
     if rel.trust >= 0.65:
-        trust = "and you trust them"
+        trust = f"and you trust {them}"
     elif rel.trust <= 0.35:
-        trust = "but you do not trust them" if rel.affinity > 0 else "and you do not trust them"
+        trust = f"{'but' if rel.affinity > 0 else 'and'} you do not trust {them}"
     else:
-        trust = "and you are not sure how far to trust them"
+        trust = f"and you are not sure how far to trust {them}"
     return f"{name} is {kind}, {trust}."

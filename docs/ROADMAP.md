@@ -46,12 +46,14 @@
 - [x] Mutual partnerships (both sides' own views must pass the thresholds), declines, separations, moving in together
 - [x] Daily family-planning decision per partner with recorded factors; conception only when both partners want a child
 - [x] Couple-level pregnancy and birth; newborns with blended, noisy traits and family ties to parents, siblings and grandparents
+- [x] Women and men: a sex for every citizen (a share at founding, about 100 girls to 105 boys at birth), names and pronouns to match, a child only from a woman and a man, the mother carrying it (hungrier, and the child lost if she dies), a longer fertile window for men, partners of the same sex as an option, metrics by sex, and a sex for each founder on the start page
 - [x] Children: no work or shopping, restricted choices, smaller appetite; fed by household carers from real food through the ledger
 - [x] Parents plan for their children (food stock, purchase size, money need, time at home)
 - [x] Estates pass to partner, children or housemates through the ledger
 - [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
 - [x] Family card in the citizen inspector, families chart, children drawn smaller
 - [x] Families tab: couples and their children, people growing close, past couples, and a family tree for anyone with feelings in both directions
+- [ ] Differences between women and men beyond these, such as life expectancy, and attraction that varies from person to person
 - [ ] Remember partners who died without children (the link is cleared at death, so the Families tab cannot show them)
 
 ## Milestone 3: Institutions (in progress)

@@ -1,32 +1,20 @@
-"""Seeded population generation: names, personalities, households, looks."""
+"""Seeded population generation: sexes, names, personalities, households, looks."""
 
 from __future__ import annotations
 
 import random
 
-from republic.agents.citizen import Appearance, Citizen, Personality, Relationship
+from republic.agents.citizen import Appearance, Citizen, Personality, Relationship, Sex
 from republic.agents.founders import ChosenFounder, Naming
+from republic.agents.names import FEMALE_NAMES, MALE_NAMES
+
+# Python note: "import X as X" re-exports the name, for code that imports it from here.
+from republic.agents.names import FIRST_NAMES as FIRST_NAMES
+from republic.agents.names import LAST_NAMES as LAST_NAMES
 from republic.simulation.rng import seeded_uuid
 from republic.world.grid import Location
 
-FIRST_NAMES = [
-    "Ada", "Alma", "Amos", "Anya", "Arlo", "Basil", "Bea", "Bram", "Cara", "Cedric",
-    "Clara", "Cole", "Dara", "Dell", "Edith", "Eli", "Elsa", "Emil", "Esme", "Ezra",
-    "Faye", "Felix", "Flora", "Gus", "Greta", "Hal", "Hana", "Hugo", "Ida", "Ines",
-    "Ira", "Isla", "Ivo", "Jada", "Joel", "Juno", "Kai", "Kira", "Lars", "Lena",
-    "Levi", "Lila", "Lio", "Mabel", "Mara", "Milo", "Mira", "Nell", "Nico", "Nora",
-    "Odin", "Olga", "Omar", "Opal", "Otto", "Pia", "Quinn", "Rafe", "Rhea", "Rosa",
-    "Rue", "Sami", "Sela", "Silas", "Suri", "Tam", "Tess", "Theo", "Uma", "Vera",
-    "Vito", "Wren", "Yara", "Yuri", "Zane", "Zoe", "Abel", "Bryn", "Cass", "Dov",
-]  # fmt: skip
-
-LAST_NAMES = [
-    "Alder", "Ashby", "Barrow", "Birch", "Bramley", "Calder", "Carrow", "Dunmore",
-    "Ellery", "Fairley", "Fenn", "Garrick", "Hale", "Harlan", "Hollis", "Ivers",
-    "Keld", "Larkin", "Lowe", "Marsh", "Mercer", "Norland", "Orme", "Pell",
-    "Quarles", "Rook", "Sable", "Selby", "Thorne", "Tilney", "Varga", "Wick",
-    "Yarrow", "Voss", "Brannock", "Cobb", "Dray", "Emberly", "Frost", "Gale",
-]  # fmt: skip
+NAMES_BY_SEX = {Sex.FEMALE: FEMALE_NAMES, Sex.MALE: MALE_NAMES}
 
 SKIN = ["#f1d3b3", "#e0b48f", "#c68e65", "#a26a45", "#7d4e33", "#5a3a28"]
 HAIR = ["#2b2118", "#4a3222", "#7a5230", "#b08348", "#d9c07a", "#8c8c8c", "#5c2d1c", "#1c1c24"]
@@ -53,19 +41,49 @@ def _describe(p: Personality) -> list[str]:
     return [w[1] for w in words[:3]]
 
 
-def _biography(first: str, last: str, age: int, history: str, p: Personality) -> str:
+def draw_sex(rng: random.Random, female_share: float) -> Sex:
+    """One draw, always, whatever comes of it."""
+    return Sex.FEMALE if rng.random() < female_share else Sex.MALE
+
+
+def same_place(first: str, drawn: Sex, sex: Sex) -> str:
+    """The name at the place of `first` on the other list, if the sex was
+    picked and differs from the one drawn."""
+    if sex is drawn:
+        return first
+    return NAMES_BY_SEX[sex][NAMES_BY_SEX[drawn].index(first)]
+
+
+def other_sex(sex: Sex) -> Sex:
+    return Sex.MALE if sex is Sex.FEMALE else Sex.FEMALE
+
+
+def first_name_as(first: str, sex: Sex, wanted: Sex) -> str:
+    """The first name someone of `sex` called `first` gets if `wanted` is
+    picked for them instead: the same place on the other list. Names that are
+    on neither list stay as they are."""
+    if first not in NAMES_BY_SEX[sex]:
+        return first
+    return same_place(first, sex, wanted)
+
+
+def _biography(first: str, last: str, sex: Sex, age: int, history: str, p: Personality) -> str:
     words = _describe(p)
-    return f"{first} {last} is {age}, {history}, and is {words[0]}, {words[1]} and {words[2]}."
+    who = f"a {age}-year-old {sex.noun(adult=True)}"
+    return f"{first} {last} is {who}, {history}, and is {words[0]}, {words[1]} and {words[2]}."
 
 
-def unused_name(citizens: list[Citizen], last: str, rng: random.Random) -> tuple[str, str]:
-    """A first name to go with `last` that nobody has, or has had, in town."""
+def unused_name(
+    citizens: list[Citizen], last: str, sex: Sex, rng: random.Random
+) -> tuple[str, str]:
+    """A first name for `sex` to go with `last` that nobody has, or has had, in town."""
+    names = NAMES_BY_SEX[sex]
     taken = {(c.first_name, c.last_name) for c in citizens}  # membership only
     for _ in range(200):
-        first = rng.choice(FIRST_NAMES)
+        first = rng.choice(names)
         if (first, last) not in taken:
             return first, last
-    first = rng.choice(FIRST_NAMES)
+    first = rng.choice(names)
     n = 2
     while (first, f"{last} {n}") in taken:
         n += 1
@@ -73,10 +91,17 @@ def unused_name(citizens: list[Citizen], last: str, rng: random.Random) -> tuple
 
 
 def random_adult(
-    rng: random.Random, first: str, last: str, home: Location, history: str, age: int | None = None
+    rng: random.Random,
+    first: str,
+    last: str,
+    sex: Sex,
+    home: Location,
+    history: str,
+    age: int | None = None,
 ) -> Citizen:
     """Someone with a character, looks and skills of their own. `history` is a
-    few words on where they live or come from, for their biography."""
+    few words on where they live or come from, for their biography. Their sex
+    changes none of the draws."""
     personality = Personality(**{t: _trait(rng) for t in TRAITS})
     age = rng.randint(18, 74) if age is None else age
     cid = seeded_uuid(rng)
@@ -85,7 +110,8 @@ def random_adult(
         first_name=first,
         last_name=last,
         age=age,
-        biography=_biography(first, last, age, history, personality),
+        sex=sex,
+        biography=_biography(first, last, sex, age, history, personality),
         home_id=home.id,
         appearance=Appearance(
             skin=rng.choice(SKIN),
@@ -114,9 +140,15 @@ def generate_citizens(
     house_capacity: int,
     rng: random.Random,
     chosen: list[ChosenFounder] | None = None,
+    *,
+    sex_rng: random.Random,
+    female_share: float = 0.5,
 ) -> list[Citizen]:
-    """`chosen` are names and ages picked for the first of them, in order."""
-    naming = Naming(chosen or [], FIRST_NAMES, LAST_NAMES)
+    """`chosen` are names, ages and sexes picked for the first of them, in
+    order. Each founder's sex is drawn from `sex_rng`, so that it changes no
+    other draw; a first name is drawn from the list for the sex drawn, and moved
+    to the same place on the other list if the other sex was picked."""
+    naming = Naming(chosen or [], NAMES_BY_SEX, LAST_NAMES)
     full_names: list[tuple[str, str]] = []
     used: set[tuple[str, str]] = set()  # membership checks only, never iterated
     citizens: list[Citizen] = []
@@ -138,23 +170,26 @@ def generate_citizens(
         family_name = rng.choice(LAST_NAMES)
         member_ids: list[str] = []
         for _ in range(size):
+            drawn = draw_sex(sex_rng, female_share)
+            choice = naming.choice(len(citizens))
+            sex = choice.sex or drawn
             last = family_name if rng.random() < 0.75 else rng.choice(LAST_NAMES)
             for _try in range(200):
-                first = rng.choice(FIRST_NAMES)
+                first = rng.choice(NAMES_BY_SEX[drawn])
                 if (first, last) not in used:
                     break
                 last = rng.choice(LAST_NAMES)
             used.add((first, last))
             full_names.append((first, last))
-            age = naming.choice(len(citizens)).age
-            first, last = naming.name(len(citizens), first, last)
+            age = choice.age
+            first, last = naming.name(len(citizens), same_place(first, drawn, sex), last, sex)
             history = f"lives at {house.name}"
             # The age is drawn even if one was picked, so that the draws after it
             # stay the same.
-            citizen = random_adult(rng, first, last, house, history)
+            citizen = random_adult(rng, first, last, sex, house, history)
             if age is not None:
                 citizen.age = age
-                citizen.biography = _biography(first, last, age, history, citizen.personality)
+                citizen.biography = _biography(first, last, sex, age, history, citizen.personality)
             citizens.append(citizen)
             member_ids.append(citizen.id)
         house.capacity = max(house.capacity, size)

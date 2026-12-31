@@ -21,6 +21,7 @@ from typing import Annotated
 from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from republic.agents.generation import first_name_as, other_sex
 from republic.api.finished_views import STORY
 from republic.api.life_story import life_story
 from republic.api.manager import ManagedSimulation, SimulationManager
@@ -169,12 +170,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/new-town/founders")
     def drawn_founders(
-        population: Annotated[int, Query(ge=MIN_POPULATION, le=MAX_POPULATION)], seed: int = 42
+        population: Annotated[int, Query(ge=MIN_POPULATION, le=MAX_POPULATION)],
+        seed: int = 42,
+        female_share: Annotated[float, Query(ge=0.0, le=1.0)] = 0.5,
     ) -> list[DrawnFounder]:
         """Who would found a town of this size with this seed, in order."""
         config = SimulationConfig(seed=seed, population=population)
+        config.demographics.founding_female_share = female_share
         return [
-            DrawnFounder(first_name=c.first_name, last_name=c.last_name, age=c.age, home=home)
+            DrawnFounder(
+                first_name=c.first_name,
+                last_name=c.last_name,
+                age=c.age,
+                sex=c.sex,
+                other_first_name=first_name_as(c.first_name, c.sex, other_sex(c.sex)),
+                home=home,
+            )
             for c, home in preview_founders(config)
         ]
 
@@ -187,6 +198,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         config.minds.model_share = body.model_share
         config.minds.wait = body.minds_wait
         config.crime.enabled = body.theft
+        config.demographics.founding_female_share = body.female_share
+        config.demographics.same_sex_partners = body.same_sex_partners
         try:
             m = manager.create(config, speed=body.speed, running=body.start)
         except ProviderConfigError as exc:

@@ -115,6 +115,7 @@ def identity(c: Citizen) -> CitizenIdentity:
         first_name=c.first_name,
         last_name=c.last_name,
         age=c.age,
+        sex=c.sex,
         life_stage=c.life_stage.value,
         home_id=c.home_id,
         appearance=c.appearance,
@@ -245,10 +246,14 @@ def world_view(sim: Simulation, sim_summary: SimulationSummary) -> WorldView:
 
 
 def family_view(sim: Simulation, c: Citizen) -> FamilyView:
+    from republic.demographics.births import mother_of  # avoid an import cycle
+
     due: int | None = None
+    carrying = False
     for preg in sim.state.pregnancies:
         if c.id in preg.parent_ids:
             due = preg.due_tick // sim.clock.ticks_per_day
+            carrying = mother_of(sim, preg).id == c.id
     return FamilyView(
         life_stage=c.life_stage.value,
         generation=c.generation,
@@ -257,6 +262,7 @@ def family_view(sim: Simulation, c: Citizen) -> FamilyView:
         parents=[person_ref(sim, pid) for pid in c.parent_ids],
         children=[person_ref(sim, cid) for cid in c.children_ids],
         expecting_due_day=due,
+        carrying=carrying,
         family_plan=c.family_plan,
     )
 

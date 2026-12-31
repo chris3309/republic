@@ -175,9 +175,21 @@ class DemographicsConfig(BaseModel):
     # Partnerships end when either side's view falls below these.
     separation_attachment: float = 0.1
     separation_affinity: float = -0.1
-    # Fertility (both partners must be within the window).
+    # Sex (see SIMULATION_RULES.md §8): the share of founders and newcomers who
+    # are women, and the chance that a newborn is a girl (about 105 boys are
+    # born for every 100 girls).
+    founding_female_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    birth_female_share: float = Field(default=0.488, ge=0.0, le=1.0)
+    # Partnerships form between a woman and a man only, unless this is on.
+    # Two partners of the same sex can never have a child together.
+    same_sex_partners: bool = False
+    # Fertility: both partners must be within their window. A woman's ends at
+    # `fertile_age_max`, a man's at `male_fertile_age_max`.
     fertile_age_min: int = 18
     fertile_age_max: int = 45
+    male_fertile_age_max: int = 60
+    # The mother carries the child: her hunger rises this much faster meanwhile.
+    pregnancy_hunger_factor: float = Field(default=1.1, ge=1.0)
     conception_chance_per_year: float = 0.85
     gestation_years: float = 0.75
     min_years_between_births: float = 1.5
