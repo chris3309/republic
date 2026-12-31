@@ -50,11 +50,10 @@ Movement:
 - Identity: UUID, unique name, age (founders 18–74), sex, home, household,
   generated biography and appearance. Founders get a birth date spread through
   their year of age; citizens born during the run are described in §8.
-- Sex: female or male, set when a citizen is created and never changed. Each
-  founder and newcomer is a woman with chance `founding_female_share` (0.5 by
-  default; the start page's "Women" slider); each newborn is a girl with chance
-  `birth_female_share` (0.488, about 105 boys to 100 girls). These draws use
-  their own `sex` RNG stream, so the share changes nobody's character or luck.
+- Sex: female or male, set when a citizen is created and never changed. Every
+  founder, newcomer and newborn is female or male at even odds (50%), except a
+  founder whose sex was picked on the start page (below). These draws use their
+  own `sex` RNG stream, so picking one founder's sex changes nobody else's.
   Women and men have first names from two lists of 40 (`agents/names.py`).
   Sex decides who can have a child with whom, who carries it and until what
   age (§8), and the words used for them (woman or man, girl or boy, she or he).

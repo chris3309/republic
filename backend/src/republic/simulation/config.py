@@ -175,12 +175,9 @@ class DemographicsConfig(BaseModel):
     # Partnerships end when either side's view falls below these.
     separation_attachment: float = 0.1
     separation_affinity: float = -0.1
-    # Sex (see SIMULATION_RULES.md §8): the share of founders and newcomers who
-    # are women, and the chance that a newborn is a girl (about 105 boys are
-    # born for every 100 girls).
-    founding_female_share: float = Field(default=0.5, ge=0.0, le=1.0)
-    birth_female_share: float = Field(default=0.488, ge=0.0, le=1.0)
-    # Partnerships form between a woman and a man only, unless this is on.
+    # Every citizen is female or male at even odds, unless a founder's sex was
+    # picked (SIMULATION_RULES.md §3). Partnerships form between a woman and a
+    # man only, unless this is on.
     # Two partners of the same sex can never have a child together.
     same_sex_partners: bool = False
     # Fertility: both partners must be within their window. A woman's ends at

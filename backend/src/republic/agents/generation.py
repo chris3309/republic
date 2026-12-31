@@ -41,9 +41,9 @@ def _describe(p: Personality) -> list[str]:
     return [w[1] for w in words[:3]]
 
 
-def draw_sex(rng: random.Random, female_share: float) -> Sex:
-    """One draw, always, whatever comes of it."""
-    return Sex.FEMALE if rng.random() < female_share else Sex.MALE
+def draw_sex(rng: random.Random) -> Sex:
+    """Female or male, at even odds. One draw, always, whatever comes of it."""
+    return Sex.FEMALE if rng.random() < 0.5 else Sex.MALE
 
 
 def same_place(first: str, drawn: Sex, sex: Sex) -> str:
@@ -142,7 +142,6 @@ def generate_citizens(
     chosen: list[ChosenFounder] | None = None,
     *,
     sex_rng: random.Random,
-    female_share: float = 0.5,
 ) -> list[Citizen]:
     """`chosen` are names, ages and sexes picked for the first of them, in
     order. Each founder's sex is drawn from `sex_rng`, so that it changes no
@@ -170,7 +169,7 @@ def generate_citizens(
         family_name = rng.choice(LAST_NAMES)
         member_ids: list[str] = []
         for _ in range(size):
-            drawn = draw_sex(sex_rng, female_share)
+            drawn = draw_sex(sex_rng)
             choice = naming.choice(len(citizens))
             sex = choice.sex or drawn
             last = family_name if rng.random() < 0.75 else rng.choice(LAST_NAMES)

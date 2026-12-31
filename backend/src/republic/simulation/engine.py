@@ -238,7 +238,6 @@ def _first_people(config: SimulationConfig, rngs: RngStreams) -> tuple[Town, lis
         rngs.init,
         config.founders,
         sex_rng=rngs.sex,
-        female_share=config.demographics.founding_female_share,
     )
     return town, people
 

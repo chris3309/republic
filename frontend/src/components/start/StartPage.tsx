@@ -156,7 +156,6 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
   const [percent, setPercent] = useState(Math.round(defaults.model_share * 100));
   const [waits, setWaits] = useState(defaults.minds_wait);
   const [theft, setTheft] = useState(defaults.theft);
-  const [women, setWomen] = useState(Math.round(defaults.female_share * 100));
   const [sameSex, setSameSex] = useState(defaults.same_sex_partners);
   const [speed, setSpeed] = useState(defaults.speed);
   const [startRunning, setStartRunning] = useState(true);
@@ -185,7 +184,6 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
         model_share: percent / 100,
         minds_wait: percent > 0 && waits,
         theft,
-        female_share: women / 100,
         same_sex_partners: sameSex,
         founders: choosing ? chosenFounders(picks, people) : [],
         start: startRunning,
@@ -252,27 +250,6 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
       </Section>
 
       <Section title="People">
-        <Setting
-          label={
-            <span className="flex justify-between">
-              <span>Women</span>
-              <span className="tabular-nums text-stone-300">
-                {women}% · about {Math.round((women / 100) * people)} of {people} founders
-              </span>
-            </span>
-          }
-          help="The chance that each founder, and anyone who moves to town later, is a woman. Children are born girls or boys at about 100 girls to 105 boys. A child needs a mother and a father, and the mother carries it: she is hungrier while she expects, and if she dies the child is lost. Women can have children until 45, men until 60."
-        >
-          <input
-            className="mt-2 w-full accent-amber-200"
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={women}
-            onChange={(e) => setWomen(Number(e.target.value))}
-          />
-        </Setting>
         <div>
           <label className="flex items-start gap-2 text-xs font-medium text-stone-200">
             <input
@@ -286,7 +263,8 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
           <p className="mt-1 pl-5 text-[11px] leading-relaxed text-stone-400">
             {sameSex
               ? "Any two adults who grow close can become partners. Two partners of the same sex can't have children together."
-              : "Partnerships form between a woman and a man only."}
+              : "Partnerships form between a woman and a man only."}{" "}
+            A child needs a mother and a father, and the mother carries it.
           </p>
         </div>
         <div>
@@ -302,14 +280,13 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
           <p className="mt-1 pl-5 text-[11px] leading-relaxed text-stone-400">
             {choosing
               ? `These are the people the seed draws, home by home. Type over whatever you like; what you leave empty stays as it is. Founders are adults, from ${defaults.min_founder_age} to ${defaults.max_founder_age}. People who share a home and a last name are family.`
-              : "The seed decides who founds the town. Tick this to see them and to give some or all of them a name, an age and a sex."}
+              : "The seed decides who founds the town, each a woman or a man at even odds. Tick this to see them and to give some or all of them a name, an age and a sex."}
           </p>
         </div>
         {choosing && (
           <Founders
             seed={seed}
             people={people}
-            femaleShare={women / 100}
             defaults={defaults}
             firstRules={government === "ruler"}
             picks={picks}

@@ -40,8 +40,6 @@ export interface NewTownDefaults {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
-  /** Share of the founders who are women. */
-  female_share: number;
   /** Whether two people of the same sex can become partners (they can't have children). */
   same_sex_partners: boolean;
   /** The provider and model a new town would use, e.g. "mock" or "ollama:llama3.2:3b". */

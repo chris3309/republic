@@ -91,9 +91,7 @@ class CreateSimulation(BaseModel):
     minds_wait: bool = False
     # Whether people can steal (docs/SIMULATION_RULES.md §18).
     theft: bool = False
-    # The share of founders who are women, and whether two people of the same
-    # sex can become partners (docs/SIMULATION_RULES.md §8).
-    female_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Whether two people of the same sex can become partners (docs/SIMULATION_RULES.md §8).
     same_sex_partners: bool = False
     # Names and ages for the first founding citizens, in order. Optional, as is
     # each part of one.
@@ -131,7 +129,6 @@ class NewTownDefaults(BaseModel):
     model_share: float
     minds_wait: bool
     theft: bool
-    female_share: float = 0.5
     same_sex_partners: bool = False
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
     # "ollama:llama3.2:3b", and why it could not be set up, if it can't.

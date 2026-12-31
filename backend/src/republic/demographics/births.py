@@ -283,7 +283,7 @@ def give_birth(sim: Simulation, preg: Pregnancy, parents: list[Citizen]) -> Citi
     mother = mother_of(sim, preg)
     home_id = mother.home_id if mother.alive else parents[0].home_id
     home = sim.locations[home_id]
-    sex = draw_sex(sim.rng.sex, sim.cfg.demographics.birth_female_share)
+    sex = draw_sex(sim.rng.sex)
     # Without the number that sets namesakes apart ("Cobb 2").
     last = rng.choice([re.sub(r" \d+$", "", p.last_name) for p in all_parents])
     first, last = unused_name(sim.state.citizens, last, sex, rng)

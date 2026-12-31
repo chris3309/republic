@@ -41,7 +41,7 @@ def arrive(
         raise ValueError(f"a newcomer has to be an adult, not {age}")
     tick = sim.clock.tick
     square = sim.first_location(LocationKind.SQUARE)
-    sex = draw_sex(sim.rng.sex, sim.cfg.demographics.founding_female_share)
+    sex = draw_sex(sim.rng.sex)
     first, last = unused_name(sim.state.citizens, rng.choice(LAST_NAMES), sex, rng)
     history = f"came to town on {sim.clock.now:%d %B %Y}"
     c = random_adult(rng, first, last, sex, _lodging(sim), history, age)

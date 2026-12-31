@@ -68,8 +68,6 @@ export interface NewTown {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
-  /** Share (0..1) of the founders who are women. */
-  female_share: number;
   /** Whether two people of the same sex can become partners. */
   same_sex_partners: boolean;
   /** Names and ages for the first founding citizens, in order. */
@@ -100,11 +98,8 @@ export function eventQuery(filters: EventFilters): string {
 export const api = {
   newTownDefaults: () => request<NewTownDefaults>("/api/new-town"),
   /** Who would found a town of this size with this seed, in order. */
-  drawnFounders: (seed: string, population: number, femaleShare: number, signal: AbortSignal) =>
-    request<DrawnFounder[]>(
-      `/api/new-town/founders?seed=${seed}&population=${population}&female_share=${femaleShare}`,
-      { signal },
-    ),
+  drawnFounders: (seed: string, population: number, signal: AbortSignal) =>
+    request<DrawnFounder[]>(`/api/new-town/founders?seed=${seed}&population=${population}`, { signal }),
   simulations: () => request<SimulationSummary[]>("/api/simulations"),
   world: (id: string) => request<WorldView>(`/api/simulations/${id}/world`),
   /** What a panel shows, by its path below the simulation. Use it through `viewCache.ts`. */

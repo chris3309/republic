@@ -42,7 +42,7 @@ export function chosenFounders(picks: Picks, people: number): ChosenFounder[] {
 }
 
 /** Who the seed would draw. Keeps the last answer while a new one is on its way. */
-function useDrawn(seed: string, people: number, femaleShare: number, defaults: NewTownDefaults) {
+function useDrawn(seed: string, people: number, defaults: NewTownDefaults) {
   const [drawn, setDrawn] = useState<DrawnFounder[]>([]);
   const [failed, setFailed] = useState(false);
   const valid =
@@ -54,7 +54,7 @@ function useDrawn(seed: string, people: number, femaleShare: number, defaults: N
     // Not on every key somebody presses in the seed or the number of citizens.
     const wait = setTimeout(() => {
       api
-        .drawnFounders(seed, people, femaleShare, abort.signal)
+        .drawnFounders(seed, people, abort.signal)
         .then((d) => {
           setDrawn(d);
           setFailed(false);
@@ -67,7 +67,7 @@ function useDrawn(seed: string, people: number, femaleShare: number, defaults: N
       clearTimeout(wait);
       abort.abort();
     };
-  }, [seed, people, femaleShare, valid]);
+  }, [seed, people, valid]);
 
   return { drawn, failed, valid };
 }
@@ -149,7 +149,6 @@ const Row = memo(function Row({
 export function Founders({
   seed,
   people,
-  femaleShare,
   defaults,
   firstRules,
   picks,
@@ -157,15 +156,13 @@ export function Founders({
 }: {
   seed: string;
   people: number;
-  /** Share (0..1) of the founders the seed makes women. */
-  femaleShare: number;
   defaults: NewTownDefaults;
   /** Whether the first of them rules the town. */
   firstRules: boolean;
   picks: Picks;
   setPicks: (change: (picks: Picks) => Picks) => void;
 }) {
-  const { drawn, failed, valid } = useDrawn(seed, people, femaleShare, defaults);
+  const { drawn, failed, valid } = useDrawn(seed, people, defaults);
   const change = useCallback(
     (index: number, part: Partial<Pick>) =>
       setPicks((all) => ({ ...all, [index]: { ...(all[index] ?? NOTHING), ...part } })),

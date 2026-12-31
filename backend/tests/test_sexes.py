@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from conftest import make_sim
 from republic.agents.citizen import Citizen, Sex
 from republic.agents.founders import ChosenFounder
+from republic.agents.generation import draw_sex
 from republic.agents.names import FEMALE_NAMES, MALE_NAMES
 from republic.agents.needs import update_needs
 from republic.agents.perception import citizen_context
@@ -33,12 +35,6 @@ from test_demographics import adults_in_window, make_couple, woman_and_man
 NAMES = {Sex.FEMALE: FEMALE_NAMES, Sex.MALE: MALE_NAMES}
 
 
-def with_share(share: float, population: int = 40, seed: int = 3) -> Simulation:
-    sim = make_sim(population=population, seed=seed)
-    sim.cfg.demographics.founding_female_share = share
-    return Simulation.create(sim.cfg)
-
-
 def expect(sim: Simulation, woman: Citizen, man: Citizen) -> Pregnancy:
     """She conceives, today."""
     sim.cfg.demographics.conception_chance_per_year = 1.0
@@ -52,15 +48,17 @@ def expect(sim: Simulation, woman: Citizen, man: Citizen) -> Pregnancy:
 def test_founders_are_women_and_men_with_matching_names() -> None:
     people = make_sim(population=60, seed=7).state.citizens
     women = [c for c in people if c.sex is Sex.FEMALE]
-    assert 15 < len(women) < 45  # about half, at the default share
+    assert 15 < len(women) < 45  # about half
     for c in people:
         assert c.first_name in NAMES[c.sex]
         assert f"-year-old {c.sex.noun(adult=True)}," in c.biography
 
 
-@pytest.mark.parametrize(("share", "sex"), [(1.0, Sex.FEMALE), (0.0, Sex.MALE)])
-def test_the_founding_share_decides_how_many_are_women(share: float, sex: Sex) -> None:
-    assert {c.sex for c in with_share(share).state.citizens} == {sex}
+def test_every_draw_is_even_odds() -> None:
+    draws = [draw_sex(random.Random(seed)) for seed in range(2000)]
+    assert 0.46 < draws.count(Sex.FEMALE) / len(draws) < 0.54
+    founders = make_sim(population=400, seed=11).state.citizens
+    assert 0.43 < sum(c.sex is Sex.FEMALE for c in founders) / len(founders) < 0.57
 
 
 def test_a_picked_sex_changes_nobody_else() -> None:
@@ -78,10 +76,11 @@ def test_a_picked_sex_changes_nobody_else() -> None:
     assert check_invariants(sim) == []
 
 
-def test_newcomers_are_drawn_by_the_founding_share() -> None:
-    sim = with_share(1.0, population=6)
-    c = arrive(sim, money=50, food=2)
-    assert c.sex is Sex.FEMALE and c.first_name in FEMALE_NAMES
+def test_newcomers_are_women_or_men_with_matching_names() -> None:
+    sim = make_sim(population=6, seed=3)
+    for _ in range(6):
+        c = arrive(sim, money=50, food=2)
+        assert c.first_name in NAMES[c.sex]
 
 
 # -- partners -----------------------------------------------------------------
@@ -194,10 +193,10 @@ def test_the_child_is_born_after_its_father_dies() -> None:
     assert child.parent_ids == preg.parent_ids and child.home_id == woman.home_id
 
 
-@pytest.mark.parametrize(("share", "sex"), [(1.0, Sex.FEMALE), (0.0, Sex.MALE)])
-def test_a_child_is_a_girl_or_a_boy(share: float, sex: Sex) -> None:
+@pytest.mark.parametrize("sex", [Sex.FEMALE, Sex.MALE])
+def test_a_child_is_a_girl_or_a_boy(sex: Sex, monkeypatch: pytest.MonkeyPatch) -> None:
     sim = make_sim(population=12, seed=4)
-    sim.cfg.demographics.birth_female_share = share
+    monkeypatch.setattr(births, "draw_sex", lambda rng: sex)
     woman, man = make_couple(sim)
     child = births.give_birth(sim, expect(sim, woman, man), [woman, man])
     assert child.sex is sex and child.first_name in NAMES[sex]
@@ -288,20 +287,22 @@ def client(tmp_path: Path):  # type: ignore[no-untyped-def]
 
 
 def test_the_api_shows_and_sets_sexes(client: TestClient) -> None:
-    drawn = client.get("/api/new-town/founders?population=8&seed=5&female_share=1").json()
-    assert {d["sex"] for d in drawn} == {"female"}
-    assert all(d["other_first_name"] in MALE_NAMES for d in drawn)
+    drawn = client.get("/api/new-town/founders?population=8&seed=5").json()
+    for d in drawn:
+        other = MALE_NAMES if d["sex"] == "female" else FEMALE_NAMES
+        assert d["other_first_name"] in other
+    picked = ["male" if d["sex"] == "female" else "female" for d in drawn]
     made = client.post(
         "/api/simulations",
         json={
             "population": 8,
             "seed": 5,
             "start": False,
-            "female_share": 0,
             "same_sex_partners": True,
-            "founders": [{"sex": "female"}],
+            "founders": [{"sex": sex} for sex in picked],
         },
     ).json()
     world = client.get(f"/api/simulations/{made['id']}/world").json()
-    assert [c["sex"] for c in world["identities"]] == ["female"] + ["male"] * 7
-    assert client.get("/api/new-town").json()["female_share"] == 0.5
+    assert [c["sex"] for c in world["identities"]] == picked
+    assert [c["first_name"] for c in world["identities"]] == [d["other_first_name"] for d in drawn]
+    assert client.get("/api/new-town").json()["same_sex_partners"] is False
