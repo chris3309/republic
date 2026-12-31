@@ -56,6 +56,9 @@ services:
       COGNITION_MAX_CONCURRENCY: ${COGNITION_MAX_CONCURRENCY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      # Results of experiments, kept when the container is replaced.
+      - ./runs:/app/runs
     ports:
       - "8000:8000"
     depends_on:

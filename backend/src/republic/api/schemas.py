@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -30,6 +31,8 @@ from republic.cognition.performance import ModelPerformance
 from republic.crime.models import CrimeStats
 from republic.economy.business import PricingChoice
 from republic.events.models import Event
+from republic.experiments.job import FinishedRun
+from republic.experiments.report import Summary as Comparison
 from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicStats, CivicView, Law
 from republic.memory.models import Belief, Memory
@@ -665,3 +668,74 @@ class PerformanceReport(ModelPerformance):
     tick: int  # ticks finished
     ticks: TickTimings
     endpoints: list[EndpointTimings]
+
+
+# -- experiments (api/experiments.py) --------------------------------------------
+
+
+class ExperimentArm(BaseModel):
+    """One version of the town in a preset. The first is the baseline."""
+
+    name: str
+    description: str
+    min_days: int  # shorter than this, its last change would never happen
+
+
+class ExperimentPreset(BaseModel):
+    name: str
+    title: str
+    question: str
+    description: str
+    population: int
+    days: int
+    seeds: list[int]
+    arms: list[ExperimentArm]
+
+
+Seed = Annotated[int, Field(ge=0, le=2**53)]  # as far as JavaScript counts exactly
+
+
+class StartExperiment(BaseModel):
+    """A preset, and what to change about it (None: as the preset has it)."""
+
+    preset: str
+    arms: list[str] | None = None  # the baseline always runs
+    seeds: list[Seed] = Field(min_length=1, max_length=20)
+    days: int | None = Field(default=None, ge=1, le=365)
+    population: int | None = Field(default=None, ge=MIN_POPULATION, le=MAX_POPULATION)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> StartExperiment:
+        if len(set(self.seeds)) != len(self.seeds):
+            raise ValueError("the same seed is given twice")
+        return self
+
+
+ExperimentState = Literal["running", "finished", "stopped", "failed"]
+
+
+class ExperimentSummary(BaseModel):
+    id: str
+    title: str
+    question: str
+    state: ExperimentState
+    population: int
+    days: int
+    seeds: list[int]
+    arms: list[str]
+    runs_done: int
+    runs_total: int
+    elapsed_seconds: float | None = None  # None once finished
+    finished_at: datetime | None = None
+    error: str | None = None
+
+
+class ExperimentView(BaseModel):
+    experiment: ExperimentSummary
+    # While it runs: the runs that are done, in the order they finished.
+    runs: list[FinishedRun] = []
+    # Once finished: the comparison, names for its metrics, and the whole report
+    # as Markdown.
+    comparison: Comparison | None = None
+    labels: dict[str, str] = {}
+    report: str | None = None

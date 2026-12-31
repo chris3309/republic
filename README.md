@@ -240,7 +240,8 @@ have it ticked already. Rules: [SIMULATION_RULES.md §18](docs/SIMULATION_RULES.
 
 ## Experiments
 
-`republic experiment` runs one town several ways (a baseline and variants)
+Start one and read its results in the app: follow **experiments** on the start
+page. On the command line, `republic experiment` runs one town several ways (a baseline and variants)
 on several seeds, in parallel, and writes a comparison report with CSV and
 JSON data. There are fifteen presets, among them Garden of Eden, Tower of
 Babel, Ring of Gyges, Veil of Ignorance, State of Nature, Automation,

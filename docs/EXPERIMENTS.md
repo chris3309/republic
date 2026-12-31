@@ -11,7 +11,27 @@ says. An arm can ask for a real model only through an explicit
 `cognition.provider` override, and the runner refuses that unless you pass
 `--allow-models`.
 
-## Running one
+## From the web page
+
+Open **experiments** from the start page (http://localhost:3000/experiments).
+Pick a preset, the versions to compare with its baseline, the seeds, the days and
+the number of citizens, and start it. The page shows which towns are done, then the
+comparison: the same numbers as `report.md`, which is there in full too.
+
+![The comparison on the web page](experiments-comparison.png)
+
+- One experiment runs at a time, in processes of its own (up to four, leaving
+  one processor for the towns). Towns that are running still share the computer
+  with it.
+- Results go to `EXPERIMENTS_DIR` (default `runs/experiments`, seen from where the
+  server was started; `./runs` with Docker Compose), in the files described
+  below. Experiments run on the command line into the same directory are listed too.
+- An experiment that is stopped, or still running when the server shuts down,
+  leaves no results.
+- Only the presets can be started from the page, always on the mock provider. For
+  specs of your own, saved towns and real models use the command line.
+
+## Running one on the command line
 
 ```bash
 cd backend

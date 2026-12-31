@@ -13,6 +13,9 @@ DEFAULT_MODEL_SHARE  share of a new town's founders whose decisions a model
                  docs/DECISION_ENGINE.md §7)
 DEFAULT_MINDS_WAIT  whether a new town's ticks wait for those answers
                  (false). For slow models: the town runs at the model's pace
+EXPERIMENTS_DIR  where experiments started from the app keep their results, and
+                 which finished ones it lists (runs/experiments, as on the
+                 command line)
 CORS_ORIGINS     comma-separated origins allowed to call the API
 """
 
@@ -32,5 +35,6 @@ class Settings(BaseSettings):
     default_model_share: float = Field(default=0.0, ge=0.0, le=1.0)
     default_minds_wait: bool = False
     default_theft: bool = False
+    experiments_dir: str = "runs/experiments"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     run_migrations: bool = True
