@@ -99,12 +99,12 @@ how much money someone carries, so they reckon with the usual.
 | affinity | `−0.6 × affinity` with the victim or the shop's owner |
 | watched | `−0.8 × w × (1.2 − 0.6 × risk tolerance)`; `w` is the chance that someone around looks up (0.6 for a shop and 0.3 for a home they are not at yet) |
 | guard | `−0.6` when they see one |
-| punishment | `−1.6 × caught × (1 − exp(−fine / 7 meals)) × (1.4 − 0.8 × risk tolerance)` |
+| punishment | `−1.6 × caught × hurts × (1.4 − 0.8 × risk tolerance)`; `hurts` is `1 − exp(−fine / 7 meals)`, plus more for jail and death (SIMULATION_RULES.md §18) |
 | effort | `−0.2`, and `crime.baseline` (0) |
 
-The punishment is the one they **believe** in: the fine they heard the law sets (0
-if they know of none, also when there is one), and a chance of being caught of
-0.15, plus 0.12 for each fine they heard of and 0.15 if they know of guards, at
+The punishment is the one they **believe** in: the fine, jail or death they heard the
+law sets (0 if they know of none, also when there is one), and a chance of being caught
+of 0.15, plus 0.12 for each case they heard was punished and 0.15 if they know of guards, at
 most 0.8. If they believe the hungry are let off and are that hungry, it is 0.
 
 **Goals** a citizen holds (SIMULATION_RULES.md §13) add one factor each,

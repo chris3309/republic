@@ -47,6 +47,7 @@ WENT_TO = {
     "redistribution": "A redistribution of money",
     "theft": "Stolen from them",
     "theft_fine": "Fines for theft",
+    "jail_food": "Meals in jail",
 }
 
 

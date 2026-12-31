@@ -144,6 +144,33 @@ function randomSeed(): number {
   return Math.floor(Math.random() * 1_000_000);
 }
 
+function Punishment({
+  checked,
+  onChange,
+  label,
+  text,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  text: string;
+}) {
+  return (
+    <div>
+      <label className="flex items-start gap-2 text-xs font-medium text-stone-200">
+        <input
+          type="checkbox"
+          className="mt-0.5 accent-amber-200"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {label}
+      </label>
+      <p className="mt-0.5 pl-5 text-[11px] leading-relaxed text-stone-400">{text}</p>
+    </div>
+  );
+}
+
 function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: SimulationSummary[] }) {
   const router = useRouter();
   const [name, setName] = useState("Republic");
@@ -156,6 +183,8 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
   const [percent, setPercent] = useState(Math.round(defaults.model_share * 100));
   const [waits, setWaits] = useState(defaults.minds_wait);
   const [theft, setTheft] = useState(defaults.theft);
+  const [jail, setJail] = useState(defaults.jail);
+  const [executions, setExecutions] = useState(defaults.executions);
   const [speed, setSpeed] = useState(defaults.speed);
   const [startRunning, setStartRunning] = useState(true);
   const running = towns.filter((t) => t.running);
@@ -183,6 +212,8 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
         model_share: percent / 100,
         minds_wait: percent > 0 && waits,
         theft,
+        jail: theft && jail,
+        executions: theft && executions,
         founders: choosing ? chosenFounders(picks, people) : [],
         start: startRunning,
       });
@@ -320,6 +351,25 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
               ? "Citizens may take food or money when need or greed outweighs honesty and the fear of being caught. Witnesses talk, and sometimes the wrong person gets the blame. A council can pass fines, hire guards and spare the hungry."
               : "Nobody steals, however hungry or greedy they are."}
           </p>
+          {theft && (
+            <div className="mt-3 space-y-2 pl-5">
+              <Punishment
+                checked={jail}
+                onChange={setJail}
+                label="Allow jail"
+                text="The council may vote to lock thieves up for 2 or 5 days. The town gets a jail."
+              />
+              <Punishment
+                checked={executions}
+                onChange={setExecutions}
+                label="Allow executions"
+                text="The council may vote for the death penalty, for a first or a third theft. Innocent people can be executed too."
+              />
+              <p className="text-[11px] leading-relaxed text-stone-500">
+                Allowing them only lets the council decide. Many councils never pass such laws.
+              </p>
+            </div>
+          )}
         </div>
       </Section>
 

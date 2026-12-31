@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import Activity, Citizen, IntentionKind
 from republic.agents.knowledge import money_need
-from republic.crime.laws import CRIME_LAWS
+from republic.crime.laws import crime_laws
 from republic.events.models import EventType
 from republic.institutions.models import (
     Ballot,
@@ -955,7 +955,7 @@ class Option:
 
 def rule_types(sim: Simulation) -> list[str]:
     """The kinds of law the council can pass. Laws about theft need thefts."""
-    return [*sim.cfg.institutions.rule_types, *(CRIME_LAWS if sim.cfg.crime.enabled else ())]
+    return [*sim.cfg.institutions.rule_types, *crime_laws(sim)]
 
 
 def options_for(sim: Simulation, inst: Institution, view: Outlook) -> list[Option]:

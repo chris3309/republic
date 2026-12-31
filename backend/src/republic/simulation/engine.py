@@ -43,9 +43,9 @@ from republic.cognition.factory import ProviderConfigError, UnavailableProvider,
 from republic.cognition.provider import CognitionProvider, CognitionRequest
 from republic.cognition.service import CognitionService
 from republic.cognition.triggers import build_request, check_trigger, describe, sanitize
-from republic.crime import justice, stealing, witnesses
+from republic.crime import guards, jail, justice, stealing, witnesses
 from republic.crime.record import describe_belief as describe_crime
-from republic.crime.record import guard_post
+from republic.crime.record import guard_post, sentence_of
 from republic.demographics.care import estate_heirs, feed_children, pass_on_estate
 from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
@@ -179,6 +179,9 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.THEFT_DISCOVERED: EventCategory.CRIME,
     EventType.THEFT_PUNISHED: EventCategory.CRIME,
     EventType.THEFT_FORGIVEN: EventCategory.CRIME,
+    EventType.THEFT_WARNED: EventCategory.CRIME,
+    EventType.LEFT_JAIL: EventCategory.CRIME,
+    EventType.EXECUTION_CALLED_OFF: EventCategory.CRIME,
     EventType.GUARD_HIRED: EventCategory.CRIME,
     EventType.GUARD_LEFT: EventCategory.CRIME,
 }
@@ -386,6 +389,8 @@ class Simulation:
         sim._initialise_economy()
         if config.housing.enabled:
             setup_housing(sim)
+        if jail.needed(sim):
+            jail.put_up(sim)
         civics.install_ruler(sim)
         sim.emit(
             EventType.SIMULATION_STARTED,
@@ -716,8 +721,10 @@ class Simulation:
         # 2. Needs.
         rough = housing_on(self)
         for c in self.alive:
-            update_needs(c, self.cfg, sleeping_rough=rough and sleeps_rough(self, c))
+            outside = rough and sleeps_rough(self, c) and sentence_of(self, c) is None
+            update_needs(c, self.cfg, sleeping_rough=outside)
             self._check_wellbeing(c)
+        jail.run(self)
 
         # 3. Observations.
         self.look_around()
@@ -862,7 +869,8 @@ class Simulation:
             tired_out = "illness" if c.illness is not None else "exhaustion"
             self.die(c, "starvation" if n.hunger >= 85 else tired_out)
 
-    def die(self, c: Citizen, cause: str) -> None:
+    def die(self, c: Citizen, cause: str, message: str | None = None) -> None:
+        """End a life. `message` is for the event log, where "X died of..." won't do."""
         c.alive = False
         c.died_tick = self.clock.tick
         c.activity = Activity.DEAD
@@ -873,11 +881,12 @@ class Simulation:
             market.separate(self, c, biz, EventType.LAID_OFF, "deceased")
         c.venture = None
         civics.on_death(self, c)
-        justice.dismiss(self, c, "died")
+        guards.dismiss(self, c, "died")
+        jail.leave(self, c)
         illness.on_death(self, c)
         self.emit(
             EventType.DIED,
-            f"{c.name} died of {cause}.",
+            message or f"{c.name} died of {cause}.",
             [c.id],
             c.location_id,
             data={"cause": cause, "age": c.age, "balance": c.balance, "food": c.food},
@@ -916,7 +925,7 @@ class Simulation:
                     other,
                     self.clock.tick,
                     MemoryKind.LIFE_EVENT,
-                    f"{c.name} died.",
+                    f"{c.name} {'was executed' if cause == jail.EXECUTION else 'died'}.",
                     0.9,
                     -0.8 * max(0.2, rel.affinity),
                     KnowledgeSource.HEARSAY,
@@ -1010,6 +1019,9 @@ class Simulation:
             self._routine(c)
             if c.activity == Activity.SLEEPING:
                 actions[c.id] = Action(citizen_id=c.id, kind=ActionKind.SLEEP)  # stay asleep
+                continue
+            if sentence_of(self, c) is not None:
+                actions[c.id] = jail.action(self, c)  # nothing to decide for them
                 continue
             if c.intention is not None:
                 continue
@@ -1201,6 +1213,10 @@ class Simulation:
     # -- phase 6 ----------------------------------------------------------------
     def _validate(self, c: Citizen, a: Action) -> str | None:
         k = a.kind
+        if sentence_of(self, c) is not None:
+            held = jail.validate(self, c, a)
+            if held is not None or k in (ActionKind.SLEEP, ActionKind.REST):
+                return held
         if not c.is_adult and k in (
             ActionKind.WORK,
             ActionKind.APPLY,
@@ -1279,7 +1295,7 @@ class Simulation:
         if k == ActionKind.STEAL:
             return stealing.validate(self, c, a)
         if k == ActionKind.PATROL:
-            return justice.validate_patrol(self, c)
+            return guards.validate_patrol(self, c)
         return "unknown action"
 
     def _reject(self, c: Citizen, a: Action, reason: str) -> None:
@@ -1371,7 +1387,7 @@ class Simulation:
             if c.activity != Activity.SHOPPING:
                 c.activity = Activity.IDLE
         for a in by_kind.get(ActionKind.PATROL, []):
-            justice.patrol(self, self.citizens[a.citizen_id])
+            guards.patrol(self, self.citizens[a.citizen_id])
         for a in by_kind.get(ActionKind.STEAL, []):
             c = self.citizens[a.citizen_id]
             theft = stealing.steal(self, c, a)

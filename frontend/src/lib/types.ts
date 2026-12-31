@@ -40,6 +40,9 @@ export interface NewTownDefaults {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
+  /** Whether a council may pass laws that send thieves to jail, or to their death. */
+  jail: boolean;
+  executions: boolean;
   /** The provider and model a new town would use, e.g. "mock" or "ollama:llama3.2:3b". */
   cognition_provider: string;
   /** Why that provider cannot be set up on the server, if it can't. */
@@ -73,7 +76,8 @@ export type LocationKind =
   | "square"
   | "wilds"
   | "lot"
-  | "vacant";
+  | "vacant"
+  | "jail";
 
 export interface Location {
   id: string;
@@ -820,6 +824,20 @@ export interface SuspectView {
   guilty: boolean;
 }
 
+export type TheftOutcome =
+  | "unpunished"
+  /** There was no law against theft when it happened. */
+  | "no_law"
+  | "forgiven"
+  | "warned"
+  | "fined"
+  | "jailed"
+  /** Sentenced to death, and still waiting. */
+  | "condemned"
+  /** Sentenced to death, but it was never carried out. */
+  | "reprieved"
+  | "executed";
+
 /** A theft as the engine recorded it, and what became of it. */
 export interface TheftView {
   id: string;
@@ -843,19 +861,31 @@ export interface TheftView {
   noticed: boolean;
   /** Most believed first. */
   suspects: SuspectView[];
-  /** "no_law": there was no law against theft when it happened. */
-  outcome: "unpunished" | "no_law" | "fined" | "forgiven";
+  /** For someone who was both fined and jailed (or worse), the harshest counts. */
+  outcome: TheftOutcome;
   /** Not always the thief. */
   punished: PersonRef | null;
   believers_then: number;
   fine: number;
   fine_paid: number;
+  jail_days: number;
 }
 
 export interface GuardView {
   person: PersonRef;
   since_tick: number;
   paid: number;
+}
+
+export interface PrisonerView {
+  person: PersonRef;
+  /** Simulated times. */
+  since: string;
+  /** When they are let go, or executed. */
+  until: string;
+  to_die: boolean;
+  /** Of what they were last sentenced for; null: too long ago to say. */
+  guilty: boolean | null;
 }
 
 /** One citizen and theft: what they did, what was done to them, what others think. */
@@ -867,7 +897,11 @@ export interface CrimeRecord {
   thought_a_thief_by: number;
   /** Wears the Ring of Gyges. */
   never_named: boolean;
+  /** Thefts they were found guilty of, rightly or not. */
+  convictions: number;
+  jail_terms: number;
   guard: GuardView | null;
+  prisoner: PrisonerView | null;
   /** As thief, victim or accused, latest first. */
   recent: TheftView[];
 }
@@ -884,16 +918,26 @@ export interface CrimeStats {
   wrongly_fined: number;
   fines_paid: number;
   forgiven: number;
+  warned: number;
   guard_wages: number;
+  convicted: number;
+  jailed: number;
+  wrongly_jailed: number;
+  condemned: number;
+  executed: number;
+  wrongly_executed: number;
+  jail_food: number;
   archived: number;
 }
 
 export interface CrimeOverview {
   stats: CrimeStats;
-  fines_in_force: boolean;
-  /** How many must be sure of the same person for a fine. */
+  /** The punishments that are law, e.g. "thieves are fined 200 credits". */
+  punishments: string[];
+  /** How many must be sure of the same person for a punishment. */
   believers_needed: number;
   guards: GuardView[];
+  prisoners: PrisonerView[];
   /** Latest first. */
   recent: TheftView[];
 }

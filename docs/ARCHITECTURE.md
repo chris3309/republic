@@ -51,7 +51,8 @@ republic/
       agreements/    promises, deals and meetings: terms, offers made in
                      conversation, keeping and breaking, word of mouth
       crime/         theft: what can be stolen, witnesses and suspicion,
-                     accusations, laws against it, fines and guards
+                     accusations, laws against it, guards, sentences (fines,
+                     jail, executions) and the town jail
       rumours/       beliefs an experiment plants in someone: planting them, and
                      following who hears them and what they do to decisions
       illness/       an illness that spreads by contact (experiments only)

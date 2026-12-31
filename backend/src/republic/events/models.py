@@ -116,6 +116,9 @@ class EventType(StrEnum):
     THEFT_DISCOVERED = "theft_discovered"
     THEFT_PUNISHED = "theft_punished"
     THEFT_FORGIVEN = "theft_forgiven"
+    THEFT_WARNED = "theft_warned"
+    LEFT_JAIL = "left_jail"
+    EXECUTION_CALLED_OFF = "execution_called_off"
     GUARD_HIRED = "guard_hired"
     GUARD_LEFT = "guard_left"
     # What only an experiment brings to town (illness/, demographics/newcomers.py).

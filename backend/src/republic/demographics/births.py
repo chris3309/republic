@@ -25,6 +25,7 @@ from republic.agents.citizen import (
 )
 from republic.agents.generation import SHIRT, TRAITS, unused_name
 from republic.agents.knowledge import money_need
+from republic.crime.record import sentence_of
 from republic.demographics.care import dependants, home_crowding
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
@@ -108,6 +109,8 @@ def decide(sim: Simulation, c: Citizen, partner: Citizen) -> bool:
 def could_have_a_child(sim: Simulation, c: Citizen, partner: Citizen) -> bool:
     if not (fertile(sim, c) and fertile(sim, partner)):
         return False
+    if any(sentence_of(sim, p) is not None for p in (c, partner)):
+        return False  # one of them is in jail
     if expecting(sim, c) is not None or expecting(sim, partner) is not None:
         return False
     gaps = [_youngest_child_years(sim, c), _youngest_child_years(sim, partner)]

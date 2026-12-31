@@ -32,5 +32,7 @@ class Settings(BaseSettings):
     default_model_share: float = Field(default=0.0, ge=0.0, le=1.0)
     default_minds_wait: bool = False
     default_theft: bool = False
+    default_jail: bool = False
+    default_executions: bool = False
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     run_migrations: bool = True
