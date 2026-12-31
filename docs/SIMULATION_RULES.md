@@ -148,9 +148,11 @@ Daily at 06:00, in this order:
    raw materials for two days of expected production, then each grocery buys
    food up to 1.25 × its target, each from the cheapest seller that has stock
    (then the next cheapest). Buyers keep one day of payroll in reserve.
-6. Wages: cut 5% when cash covers less than 2 days of payroll; raised 5% when
-   it covers more than 10 days and yesterday's revenue exceeded wages plus
-   purchases.
+6. Wages follow recent profit (`profit = 0.8 × profit + 0.2 × (yesterday's
+   revenue − wages − purchases)`): cut 5% when cash covers less than 2 days of
+   payroll, or when recent profit is negative and somebody works there; raised
+   5% when cash covers more than 10 days and recent profit is positive. They
+   never fall below the minimum wage (§9).
 7. Staffing: lay off the newest hire when cash covers less than a day and wages
    went unpaid; producers lay off a quarter of staff when stock exceeds 3 ×
    target. Open positions when another worker would still leave 5 days of cash

@@ -6,9 +6,11 @@ import pytest
 
 from conftest import make_sim
 from republic.agents.actions import Action, ActionKind
-from republic.economy.business import BusinessKind
+from republic.economy import market
+from republic.economy.business import Business, BusinessKind, DailyStats
 from republic.economy.ledger import FOOD, LedgerError
 from republic.events.models import EventType
+from republic.simulation.engine import Simulation
 from republic.simulation.invariants import check_invariants
 
 
@@ -189,3 +191,66 @@ def test_last_clerk_quitting_closes_shop_before_sales() -> None:
     assert not sim.is_staffed(shop)
     assert (buyer.balance, buyer.food) == before
     assert any(e.data.get("reason") == "store_closed" for e in result.events)
+
+
+def _wage_after(
+    sim: Simulation, shop: Business, *, profit_ema: float, yesterday: int, days_of_cash: int
+) -> int:
+    """The shop's wage after one daily wage decision, starting from 20."""
+    shop.wage_per_tick = 20
+    shop.profit_ema = profit_ema
+    shop.yesterday = DailyStats(revenue=max(0, yesterday), wages_paid=max(0, -yesterday))
+    payroll = shop.daily_payroll(sim.clock.tick_minutes, extra_employees=not shop.member_ids)
+    shop.balance = days_of_cash * payroll
+    market._adjust_wage(sim, shop)
+    return shop.wage_per_tick
+
+
+@pytest.mark.parametrize(
+    ("profit_ema", "yesterday", "days_of_cash", "expected"),
+    [
+        (50.0, 100, 30, 21),  # profitable and rich: a raise
+        (50.0, -100, 30, 21),  # one bad day does not undo a good week
+        (-50.0, 100, 30, 19),  # one good day is no reason for a raise
+        (-50.0, -100, 30, 19),  # savings do not hide losses
+        (50.0, 100, 5, 20),  # profitable, but no cushion yet
+        (50.0, 100, 1, 19),  # nearly out of cash
+        (0.0, 0, 30, 20),  # nothing to go by yet
+    ],
+)
+def test_wages_follow_recent_profit(
+    profit_ema: float, yesterday: int, days_of_cash: int, expected: int
+) -> None:
+    sim = make_sim()
+    shop = sim.first_business(BusinessKind.GROCERY)
+    assert shop.member_ids
+    after = _wage_after(
+        sim, shop, profit_ema=profit_ema, yesterday=yesterday, days_of_cash=days_of_cash
+    )
+    assert after == expected
+
+
+def test_a_losing_business_without_staff_keeps_its_wage_offer() -> None:
+    sim = make_sim()
+    shop = sim.first_business(BusinessKind.GROCERY)
+    shop.member_ids = []
+    after = _wage_after(sim, shop, profit_ema=-50.0, yesterday=0, days_of_cash=30)
+    assert after == 20
+
+
+def test_losses_never_cut_wages_below_the_minimum() -> None:
+    sim = make_sim()
+    sim.cfg.economy.min_wage_per_tick = 20
+    shop = sim.first_business(BusinessKind.GROCERY)
+    after = _wage_after(sim, shop, profit_ema=-50.0, yesterday=-100, days_of_cash=30)
+    assert after == 20
+
+
+def test_recent_profit_is_smoothed_over_days() -> None:
+    sim = make_sim()
+    sim.run(1)
+    shop = sim.first_business(BusinessKind.GROCERY)
+    shop.profit_ema = 100.0
+    shop.today = DailyStats(revenue=500, wages_paid=300, purchases=400)
+    market._roll_stats(sim, shop)
+    assert shop.profit_ema == pytest.approx(0.8 * 100 + 0.2 * -200)
