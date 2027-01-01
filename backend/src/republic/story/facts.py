@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from republic.agents.citizen import Appearance, Citizen
+from republic.agents.citizen import Appearance, Citizen, Sex
 from republic.agents.insight_choices import confidence
 from republic.minds.models import Mind
 from republic.simulation.engine import Simulation
@@ -54,6 +54,7 @@ class StoryFacts(BaseModel):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
     life_stage: str
     appearance: Appearance
     mind: Mind
@@ -87,6 +88,7 @@ def story_facts(sim: Simulation, c: Citizen) -> StoryFacts:
         first_name=c.first_name,
         last_name=c.last_name,
         age=c.age,
+        sex=c.sex.value,
         life_stage=c.life_stage.value,
         appearance=c.appearance,
         mind=c.mind,

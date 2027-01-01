@@ -52,6 +52,7 @@ def _member(sim: Simulation, c: Citizen) -> FamilyMember:
         id=c.id,
         name=c.name,
         age=c.age,
+        sex=c.sex,
         alive=c.alive,
         life_stage=c.life_stage.value,
         occupation=occupation(sim, c),

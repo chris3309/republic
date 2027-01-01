@@ -41,6 +41,7 @@ class CitizenContext(BaseModel):
 
     name: str
     age: int
+    sex: str = ""  # "female" or "male"
     occupation: str
     personality: dict[str, float]
     needs: dict[str, float]

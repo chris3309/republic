@@ -23,6 +23,7 @@ def life_story(repo: Repository, sim: Simulation, facts: StoryFacts) -> tuple[Li
         first_name=facts.first_name,
         last_name=facts.last_name,
         age=facts.age,
+        sex=facts.sex,
         life_stage=facts.life_stage,
         appearance=facts.appearance,
         mind=facts.mind,

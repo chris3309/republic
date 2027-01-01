@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen, LifeStage
-from republic.agents.generation import LAST_NAMES, random_adult, unused_name
+from republic.agents.generation import LAST_NAMES, draw_sex, random_adult, unused_name
 from republic.demographics.lifecycle import stage_for_age
 from republic.economy.business import BusinessKind
 from republic.economy.ledger import FOOD
@@ -41,9 +41,10 @@ def arrive(
         raise ValueError(f"a newcomer has to be an adult, not {age}")
     tick = sim.clock.tick
     square = sim.first_location(LocationKind.SQUARE)
-    first, last = unused_name(sim.state.citizens, rng.choice(LAST_NAMES), rng)
+    sex = draw_sex(sim.rng.sex)
+    first, last = unused_name(sim.state.citizens, rng.choice(LAST_NAMES), sex, rng)
     history = f"came to town on {sim.clock.now:%d %B %Y}"
-    c = random_adult(rng, first, last, _lodging(sim), history, age)
+    c = random_adult(rng, first, last, sex, _lodging(sim), history, age)
     c.position = square.entrance
     c.location_id = square.id
     c.birth_tick = tick - age * sim.cfg.ticks_per_year

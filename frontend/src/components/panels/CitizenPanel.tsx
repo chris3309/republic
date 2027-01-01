@@ -29,7 +29,7 @@ import type {
 import { CrimeRecordCard } from "@/components/panels/CrimeCards";
 import { MindSection } from "@/components/panels/MindSection";
 import { storyPath, townPath } from "@/lib/useTowns";
-import { credits, humanize } from "@/lib/utils";
+import { credits, humanize, sexWord } from "@/lib/utils";
 import { useCitizen } from "@/lib/viewCache";
 
 const RELATION_COLOURS: Record<string, string> = {
@@ -226,7 +226,7 @@ function Learned({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Learned from experience</CardTitle>
+        <CardTitle>{insights.some((i) => i.heard > 0) ? "Learned from experience and others" : "Learned from experience"}</CardTitle>
         {last && <span className="text-[10px] text-stone-500">last thought it over on {dayOf(last.tick)}</span>}
       </CardHeader>
       <CardContent className="space-y-1 text-[11px]">
@@ -237,7 +237,8 @@ function Learned({
               {i.own_words ? `“${i.text}”` : i.text}
             </span>
             <span className="ml-auto shrink-0 text-[10px] text-stone-500">
-              {i.times === 1 ? "once" : `${i.times} times`}
+              {i.times === 0 ? `told by ${i.told_by.at(-1) ?? "someone"}` : i.times === 1 ? "once" : `${i.times} times`}
+              {i.times > 0 && i.told_by.length > 0 && ` · told by ${i.told_by.at(-1)}`}
             </span>
           </div>
         ))}
@@ -317,7 +318,10 @@ function Family({
           </div>
         )}
         {f.expecting_due_day !== null && (
-          <div className="text-pink-200">Expecting a child, due on day {f.expecting_due_day + 1}</div>
+          <div className="text-pink-200">
+            {f.carrying ? "Expecting a child" : "Their partner is expecting their child"}, due on day{" "}
+            {f.expecting_due_day + 1}
+          </div>
         )}
         <Button onClick={onShowTree}>Show family tree</Button>
         {plan && (
@@ -632,7 +636,7 @@ export function CitizenPanel({
                 {d.identity.first_name} {d.identity.last_name}
               </div>
               <div className="text-[11px] text-stone-400">
-                {d.identity.age} · {d.occupation}
+                {d.identity.age} · {sexWord(d.identity.sex, d.identity.life_stage)} · {d.occupation}
                 {d.identity.mind === "model" && <span className="text-sky-200"> · model mind</span>}
               </div>
             </div>

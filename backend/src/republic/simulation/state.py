@@ -54,11 +54,13 @@ class EventLogState(BaseModel):
 
 
 class Pregnancy(BaseModel):
-    """An expected child of a partnership. Modelled at the couple level: the
-    simulation records which two citizens are the parents, not who carries."""
+    """An expected child of a woman and a man. She carries it: if she dies
+    before it is due, it is never born."""
 
     id: str
     parent_ids: list[str]
+    # None only in snapshots saved before citizens had a sex (see births.mother_of).
+    mother_id: str | None = None
     home_id: str
     conceived_tick: int
     due_tick: int
@@ -66,6 +68,7 @@ class Pregnancy(BaseModel):
 
 class DemographyStats(BaseModel):
     births: int = 0
+    births_by_sex: dict[str, int] = {}  # "female" | "male"; from when sex was recorded
     deaths_by_cause: dict[str, int] = {}
     partnerships_formed: int = 0
     partnerships_ended: int = 0
@@ -94,6 +97,15 @@ class PlanStats(BaseModel):
     ended: dict[str, int] = {}
     steps_done: int = 0
     steps_missed: int = 0
+
+
+class AdviceStats(BaseModel):
+    """Values that spread (agents/advice.py): running totals."""
+
+    given: int = 0  # lines of advice
+    taken: int = 0  # listeners who took one on from a conversation
+    taught: int = 0  # insights children took on from a parent
+    changed: int = 0  # times advice changed what someone thought (new, turned or no longer clear)
 
 
 class ReflectionStats(BaseModel):
@@ -135,6 +147,7 @@ class WorldState(BaseModel):
     goal_stats: GoalStats = Field(default_factory=GoalStats)
     plan_stats: PlanStats = Field(default_factory=PlanStats)
     reflection_stats: ReflectionStats = Field(default_factory=ReflectionStats)
+    advice_stats: AdviceStats = Field(default_factory=AdviceStats)
     minds: MindsState = Field(default_factory=MindsState)
     crime: CrimeState = Field(default_factory=CrimeState)
     illness: IllnessStats = Field(default_factory=IllnessStats)

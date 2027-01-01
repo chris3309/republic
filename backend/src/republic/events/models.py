@@ -110,6 +110,7 @@ class EventType(StrEnum):
     PLAN_MADE = "plan_made"
     PLAN_ENDED = "plan_ended"
     REFLECTED = "reflected"
+    ADVICE_TAKEN = "advice_taken"  # advice or upbringing changed what someone thinks
     # Theft and justice (crime/).
     THEFT = "theft"
     THEFT_SEEN = "theft_seen"

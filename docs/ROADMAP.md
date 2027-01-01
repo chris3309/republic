@@ -46,12 +46,14 @@
 - [x] Mutual partnerships (both sides' own views must pass the thresholds), declines, separations, moving in together
 - [x] Daily family-planning decision per partner with recorded factors; conception only when both partners want a child
 - [x] Couple-level pregnancy and birth; newborns with blended, noisy traits and family ties to parents, siblings and grandparents
+- [x] Women and men: a sex for every citizen (even odds, or picked for each founder), names and pronouns to match, a child only from a woman and a man, the mother carrying it (hungrier, and the child lost if she dies), a longer fertile window for men, partners of the same sex as an option, metrics by sex, and a sex for each founder on the start page
 - [x] Children: no work or shopping, restricted choices, smaller appetite; fed by household carers from real food through the ledger
 - [x] Parents plan for their children (food stock, purchase size, money need, time at home)
 - [x] Estates pass to partner, children or housemates through the ledger
 - [x] Population metrics (births, children, partnerships, pregnancies, mean age, households) and family invariants
 - [x] Family card in the citizen inspector, families chart, children drawn smaller
 - [x] Families tab: couples and their children, people growing close, past couples, and a family tree for anyone with feelings in both directions
+- [ ] Differences between women and men beyond these, such as life expectancy, and attraction that varies from person to person
 - [ ] Remember partners who died without children (the link is cleared at death, so the Families tab cannot show them)
 
 ## Milestone 3: Institutions (in progress)
@@ -130,7 +132,7 @@
 - [x] Insights about particular shops, employers, places and people, and general ones drawn from several; confidence that grows with evidence and fades with time, so people try again
 - [x] A named experience factor in Tier 2 scoring, plan approaches and taking on goals; lessons in the Tier 3 context
 - [x] Insights with the experiences behind them in the citizen inspector, learning chart, events, memories, metrics and invariants
-- [ ] Learning from others: advice passed on in conversation, and children learning from their parents
+- [x] Learning from others: advice passed on in conversation, and children learning from their parents (Milestone 16)
 - [x] Reflections worded, or drawn, by a model (Tier 3) within the same budgets (Milestone 12)
 
 ## Milestone 10: Experiments
@@ -198,6 +200,17 @@
 - [x] Newcomers who arrive with money and know nobody
 - [x] Presets "Rumours", "Epidemic", "Strangers" and "Drought"
 - [ ] Citizens who start a rumour on purpose; healers, and laws against an epidemic
+
+## Milestone 16: Values that spread
+
+- [x] An `advise` move in conversation: an adult passes on one of the insights they are surest of
+- [x] Listeners take it on as evidence weighed by trust, never worth as much as their own experience; no echoes, no counting the same word twice
+- [x] General values heard ("asking for work gets me nowhere") last without experience of their own, as long as what was told
+- [x] Children take on the clearest insights of the parents they live with
+- [x] New values: whether people keep their word (weighs on deals on credit) and whether the council looks after them (weighs on the civic view)
+- [x] Model minds choose which advice to give and word it; the engine decides its effect
+- [x] Advice metrics and events, "told by" in the inspector, a start-page switch, `--advice`, `DEFAULT_ADVICE` and the "Word of mouth" experiment
+- [ ] Advice about skills, about the world as a whole, and advice given wrongly on purpose
 
 ## Next
 

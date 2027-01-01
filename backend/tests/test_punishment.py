@@ -722,7 +722,11 @@ def test_nobody_has_a_child_with_someone_in_jail(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(births, "fertile", lambda sim, c: True)
     sim = harsh()
     _, thief, _ = caught(sim, theft_jail={"days": 2})
-    partner = next(c for c in adults(sim, 12) if c.id != thief.id and not c.children_ids)
+    partner = next(
+        c
+        for c in adults(sim, 12)
+        if c.id != thief.id and not c.children_ids and c.sex is not thief.sex  # a child needs both
+    )
     thief.children_ids = []
     assert not births.could_have_a_child(sim, thief, partner)
     assert not births.could_have_a_child(sim, partner, thief)

@@ -140,7 +140,13 @@ gets it. Every other option keeps half of the goal's own factor
 socialising, visiting, foraging and reading the notice board, for the shop,
 employer, place or person the insight is about (`agents/insight_choices.py`).
 Without experience of their own with it, half of a general insight counts. It
-never adds or removes an option.
+never adds or removes an option. With advice on (SIMULATION_RULES.md §22), an
+insight can rest partly or wholly on what others told them; it weighs the same
+way, but hearsay can bring it to a confidence of 0.5 at most. The same section
+adds two kinds of insight outside Tier 2: what they learned about someone's word
+scales what that person promises them later in a deal on credit
+(`× (1 + 0.4 × leaning)`), and what they learned about the council adds a factor
+`experience` (`0.4 × leaning`) to the daily civic view.
 
 **Illness** (SIMULATION_RULES.md §20) adds one factor, `ill`, for those who have it
 (`agents/illness_choices.py`): `+0.5 × severity` on sleep and rest, `−0.6 × severity`
@@ -169,7 +175,8 @@ want a child now: `P(yes) = sigmoid(Σ factors / 0.25)` with factors baseline
 food stock `0.04 × min(food, 8) − 0.15`, hunger `−1.0 × max(0, h − 0.5)`,
 health `−0.6 × (1 − health)`, children `−0.3 × dependent children`, crowding
 `−0.3 × crowding`, planning `−0.1 × conscientiousness` if unemployed, and
-time left `+0.15` within 5 years of the end of the fertile window. The draw
+time left `+0.15` within 5 years of the end of the woman's fertile window
+(only a woman and a man can have a child). The draw
 and its factors are stored as the citizen's `family_plan`. A child is
 conceived only when both partners say yes on the same day (§8 of the rules).
 Prices come from the citizen's beliefs, not from the world.
@@ -369,7 +376,8 @@ else (an unoffered move, an absent addressee) and that line falls back to the
 rule-based speaker. The text is sanitised (control characters removed, 280
 characters) and is only shown and remembered: what changes the world is the
 move, applied by the engine (facts pass on through the gossip rules, food
-moves through the ledger only if the giver has it).
+moves through the ledger only if the giver has it, advice is taken on by the
+rules of SIMULATION_RULES.md §22 and in the engine's words).
 
 Deals follow the same rule. A `propose` move names one offer the engine
 built, with fixed terms (who gives what, when and where; described in plain
@@ -624,7 +632,7 @@ reuse its cached start of the prompt. After it come a few plain lines (about 500
 to 750 characters), never raw factor names:
 
 ```
-You are Quinn Lowe, 24, working at Corner Grocery. You are outgoing, honest, generous and curious.
+You are Quinn Lowe, a 24-year-old man, working at Corner Grocery. You are outgoing, honest, generous and curious.
 It is 06:00 on day 2. You have 770 credits (about 5 days of food) and 3 portions of food.
 You are hungry.
 - Money is tight.
@@ -636,6 +644,10 @@ b: rent 5 Mill Lane for 30 credits a day
 c: rent 7 Ash Street for 30 credits a day
 Answer: {"pick": "<id>", "why": "<one sentence, first person>"}
 ```
+
+The first lines say whether they are a woman or a man (a girl or a boy), and
+whether she, or his partner, is expecting a child; people they know are "her"
+or "him". The Tier 3 prompt carries the same `sex` field.
 
 The lines with a dash are the factors the rules recorded, put into words
 (`minds/words.py`), strongest first. The answer must fit a JSON schema whose ids
@@ -749,7 +761,11 @@ A model mind's lines are written by the model, up to `model_turns_per_day` a day
 for the town. Everyone else in the conversation uses the rule-based speaker, and
 so do conversations with a minor. A line has to be said within its tick, so with
 `minds.wait = false` this is the one thing a tick still waits for, at most
-`dialogue_seconds` (5) in all. A line is not asked for if the latest calls took
+`dialogue_seconds` (5) in all. With advice on (SIMULATION_RULES.md §22) the moves
+include up to two `advise` moves, each naming one of the insights the speaker is
+surest of, in their own words, and how sure they are: the model chooses whether to
+give one, and which, and words the line. What listeners take on is worked out by
+the engine from the speaker's insight, never from the line. A line is not asked for if the latest calls took
 longer than the time that is left, or while decisions are waiting for a free
 place at the model (`queue_full`): the rule-based speaker says it. So a model
 that needs more than a few seconds decides but does not speak, unless

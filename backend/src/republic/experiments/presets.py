@@ -819,6 +819,49 @@ def drought() -> ExperimentSpec:
     )
 
 
+def word_of_mouth() -> ExperimentSpec:
+    advice: dict[str, JsonValue] = {"advice.enabled": True}
+    return ExperimentSpec(
+        name="word_of_mouth",
+        title="Word of mouth",
+        question="When people pass on what experience taught them, and children learn from "
+        "their parents, does the town come to think alike, and does it fare better?",
+        description="In the second town people can give each other advice in conversation: "
+        "which shop has food, where asking for work gets nowhere, who keeps their word, whether "
+        "the council looks after people like them. Listeners take it on as far as they trust "
+        "the speaker, and children take on their parents' clearest lessons. In the third, "
+        "people can also steal, so there is more to learn about one another's word.",
+        days=30,
+        arms=[
+            Arm(name="baseline", description="Everyone learns from their own experience only."),
+            Arm(name="advice", description="People pass on what they learned.", overrides=advice),
+            Arm(
+                name="advice_with_theft",
+                description="Advice, and people can steal.",
+                overrides={**advice, **THEFT},
+            ),
+        ],
+        focus=[
+            "advice_given",
+            "minds_changed_by_advice",
+            "insights_heard",
+            "insights_held",
+            "mean_trust",
+            "promise_keep_rate",
+            "unemployment_rate",
+            "avg_hunger",
+            "civic_support",
+        ],
+        limitations=[
+            COMMON_LIMITS,
+            "Advice is about the things people learn from experience (shops, employers, places, "
+            "people, goals, promises, the council); nobody passes on a skill or a view of the "
+            "world as a whole.",
+            "Nobody gives false advice on purpose: they pass on what they believe.",
+        ],
+    )
+
+
 PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "garden_of_eden": garden_of_eden,
     "tower_of_babel": tower_of_babel,
@@ -837,6 +880,7 @@ PRESETS: dict[str, Callable[[], ExperimentSpec]] = {
     "epidemic": epidemic,
     "strangers": strangers,
     "drought": drought,
+    "word_of_mouth": word_of_mouth,
 }
 
 

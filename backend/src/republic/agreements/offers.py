@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from republic.agents.citizen import Citizen
+from republic.agents.insight_choices import advice_on, leanings, word_weight
 from republic.agents.knowledge import believed_food_price, expected_wage, money_need
 from republic.agents.perception import visibly_starving
 from republic.agents.social import willingness
@@ -321,6 +322,11 @@ def accept_probability(sim: Simulation, r: Citizen, offer: Offer, food: int, mon
     held = food
     gain = 0.0
     cost = 0.0
+    # What they learned about people's word (agents/advice.py; 1 without it).
+    counts_on = 1.0
+    if advice_on(sim.cfg.advice, sim.cfg.reflection) and sim.cfg.advice.word:
+        known = leanings(r.insights, sim.cfg.reflection)
+        counts_on = word_weight(known, sim.cfg.reflection, offer.proposer_id)
     for t in offer.terms:
         if t.to_id == r.id:
             if t.resource == CREDITS:
@@ -328,7 +334,7 @@ def accept_probability(sim: Simulation, r: Citizen, offer: Offer, food: int, mon
             else:
                 v = t.quantity * price * (0.6 + 0.8 * h) * (1.4 if held == 0 else 1.0)
             if not t.immediate:
-                v *= trust * (0.7 + 0.3 * p.risk_tolerance)
+                v *= trust * (0.7 + 0.3 * p.risk_tolerance) * counts_on
             gain += v
         elif t.from_id == r.id:
             if t.immediate:

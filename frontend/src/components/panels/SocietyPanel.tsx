@@ -169,6 +169,12 @@ const SocietyCharts = memo(function SocietyCharts({ history }: { history: Metric
             series={[
               { label: "insights held", colour: "#8fc3e0", values: history.map((m) => m.insights_held ?? 0) },
               { label: "minds changed", colour: "#e0b84f", values: history.map((m) => m.minds_changed ?? 0) },
+              ...(history.some((m) => (m.advice_given ?? 0) > 0)
+                ? [
+                    { label: "held on others' word", colour: "#c39bd3", values: history.map((m) => m.insights_heard ?? 0) },
+                    { label: "changed by advice", colour: "#d9534f", values: history.map((m) => m.minds_changed_by_advice ?? 0) },
+                  ]
+                : []),
             ]}
           />
         </CardContent>

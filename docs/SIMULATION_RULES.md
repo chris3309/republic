@@ -47,14 +47,25 @@ Movement:
 
 ## 3. Citizens
 
-- Identity: UUID, unique name, age (founders 18–74), home, household,
+- Identity: UUID, unique name, age (founders 18–74), sex, home, household,
   generated biography and appearance. Founders get a birth date spread through
   their year of age; citizens born during the run are described in §8.
-- Chosen names and ages (optional, `founders` in the config): the start page can
-  set the first name, last name and age (18–100) of any founder, by their place in
-  the list. Whatever is left out stays as the seed draws it. The draws are made
-  either way, so a choice for one person changes nobody else's name, character,
-  home or luck at the start. A drawn name that somebody picked for another person
+- Sex: female or male, set when a citizen is created and never changed. Every
+  founder, newcomer and newborn is female or male at even odds (50%), except a
+  founder whose sex was picked on the start page (below). These draws use their
+  own `sex` RNG stream, so picking one founder's sex changes nobody else's.
+  Women and men have first names from two lists of 40 (`agents/names.py`).
+  Sex decides who can have a child with whom, who carries it and until what
+  age (§8), and the words used for them (woman or man, girl or boy, she or he).
+  It changes no skill, trait, need (other than in pregnancy), wage or choice.
+  Towns saved before sexes existed get one from the first name, or, for a name
+  on neither list, from the id.
+- Chosen names, ages and sexes (optional, `founders` in the config): the start
+  page can set the first name, last name, age (18–100) and sex of any founder, by
+  their place in the list. Whatever is left out stays as the seed draws it. The
+  draws are made either way, so a choice for one person changes nobody else's
+  name, character, home or luck at the start. A founder given the other sex gets
+  the first name at the same place on the other list. A drawn name that somebody picked for another person
   gives way to the next one on the list. Housemates with the same last name are
   family, picked or drawn. Founders are always adults: a child would have no
   parents in town.
@@ -71,7 +82,7 @@ Movement:
 
 | Need | Direction | Per tick |
 |------|-----------|----------|
-| Hunger | higher is worse | +1.2 awake, +0.45 asleep (×0.5 infants, ×0.7 children, ×0.9 adolescents); a meal removes 34 |
+| Hunger | higher is worse | +1.2 awake, +0.45 asleep (×0.5 infants, ×0.7 children, ×0.9 adolescents, ×1.1 a woman expecting a child); a meal removes 34 |
 | Energy | higher is better | −1.05 awake, −0.35 extra while working, +2.4 asleep, +0.4 resting |
 | Social | higher is worse | +0.7 × (0.5 + extraversion) while awake and not talking; a conversation removes 22 × (0.6 + 0.4 × quality) (see §5) |
 | Health | higher is better | see below |
@@ -221,7 +232,8 @@ Also daily: wild food (capacity 6 per citizen) regrows 0.8 per citizen; timber
   food, once), offer one portion of food (to someone who asked them, if they
   have ≥ 1, or to someone visibly starving, hunger ≥ 80, if they have ≥ 2),
   propose a deal, promise or meeting, answer one (accept or decline), say
-  how someone absent kept or broke their word (all three in §12), or leave
+  how someone absent kept or broke their word (all three in §12), pass on
+  something experience taught them (with advice on, §22), or leave
   (from the second line). Each line also has an addressee (one
   person or everyone), a tone and text.
 - **Who writes the lines.** The rule-based speaker (default) picks the move
@@ -452,7 +464,8 @@ engine without it. Draws use the `demographics` RNG stream.
 
 - Attachment (0..1) is a directional part of a relationship. It only exists
   between two **adults** who are not close kin (recorded family, parents,
-  children, siblings). Children never gain attachment and cannot be proposed
+  children, siblings), and only between a woman and a man unless
+  `same_sex_partners` is on (off by default; a checkbox on the start page). Children never gain attachment and cannot be proposed
   to; the invariant checks enforce this.
 - After each conversation (§5), for every eligible pair present, the
   quality is the mean tone of the lines between them, weighted like the
@@ -485,17 +498,22 @@ engine without it. Draws use the `demographics` RNG stream.
 
 ### Children
 
-- A couple can conceive only when both partners are adults aged 18–45,
-  neither is already expecting, their youngest child is at least 1.5 years
-  old, and **both** decide that day that they want a child (DECISION_ENGINE.md
-  §3, family planning). Conception then happens with a daily chance equal to
-  a yearly 85%. Pregnancy is recorded for the couple; who carries is not
-  modelled.
-- Birth comes 0.75 years later (9 days by default), at day start. If both
-  parents have died, the pregnancy is lost.
-- The newborn starts with no money and no food (nothing is created), lives in
-  the first living parent's house, takes one parent's surname, and is linked
-  as family to parents, siblings and grandparents.
+- A couple can conceive only when they are a woman and a man, she is 18–45
+  (`fertile_age_max`) and he is 18–60 (`male_fertile_age_max`), neither is
+  already expecting, their youngest child is at least 1.5 years old, and
+  **both** decide that day that they want a child (DECISION_ENGINE.md §3,
+  family planning). Two partners of the same sex never conceive. Conception
+  then happens with a daily chance equal to a yearly 85%. In the family-planning
+  utility, `time_left` counts the woman's remaining fertile years.
+- The mother carries the child: the pregnancy names her, is kept at her home,
+  and her hunger rises 1.1 times as fast (`pregnancy_hunger_factor`) until the
+  birth. If she dies before it is due, the child is lost with her (a
+  *pregnancy lost* event); if the father dies, the child is still born.
+- Birth comes 0.75 years later (9 days by default), at day start. The newborn
+  is a girl or a boy (§3), starts with no money and no food (nothing is
+  created), lives in the mother's house, takes one parent's surname, gets a
+  first name for their sex, and is linked as family to parents, siblings and
+  grandparents.
 - Inherited traits: each trait = `0.5 + 0.5 × (mean of parents − 0.5) +
   N(0, 0.12)`, clipped to 0..1 (regression towards the mean plus noise).
   Skin, hair and trousers colours come from one parent or the other.
@@ -521,6 +539,12 @@ engine without it. Draws use the `demographics` RNG stream.
 `births`, `children`, `adults`, `partnerships`, `pregnancies`, `mean_age`,
 `households`, `mean_household_size`, `deaths_old_age` (old age and natural
 causes) and `deaths_starvation`. `unemployment_rate` counts adults only.
+
+By sex: `female` and `male` (living people of all ages), `female_adults`,
+`male_adults`, `female_deaths`, `male_deaths`, `girls_born`, `boys_born`,
+`female_mean_age`, `male_mean_age`, `female_mean_balance`,
+`male_mean_balance`, `female_unemployment_rate` and `male_unemployment_rate`
+(adults; guards count as working).
 
 ## 9. Institutions and government
 
@@ -562,6 +586,7 @@ factors as the citizen's `civic` view.
 | stake (known council) | 0.5 × min(1, \|r\|): anyone the laws touch, for good or ill, wants a say |
 | friends inside | 0.3 × share of their friends, family and partner they believe are members |
 | member / leader | +0.1 / +0.4 |
+| experience (advice on, §22) | 0.4 × value × confidence of what they learned about the council |
 
 A visit to the square reveals the organiser of a drive and whether familiar
 friends, partners and family appear on the council roster. Members know their
@@ -1291,7 +1316,8 @@ then identical to the engine without it. Nothing here is random.
 Citizens notice how the things they do turn out, think it over when they have
 a quiet moment, and expect the same next time. Everyone but infants learns.
 Only a citizen's own results count: nobody learns from what others went
-through, or from anything they could not know.
+through, or from anything they could not know. With advice on (§22) they can
+also take on what others tell them, which counts for less.
 
 ### Experiences
 
@@ -1446,6 +1472,8 @@ the world's rules:
   option.
 - **Lessons** (§15): the model chooses which subjects to put into words; value and
   evidence come from what happened, for the subjects it left out as well.
+- **Advice** (§22): a model mind chooses which of the advice on offer to give, if
+  any, and words it. What the listeners take on is the engine's to decide.
 
 Metrics: `model_minds` (alive), and running totals `mind_questions`,
 `mind_calls`, `mind_answers`, `mind_fallbacks`, with `minds_waiting` now.
@@ -1772,3 +1800,120 @@ a founder's, on the `newcomers` stream, so nobody else's luck changes.
 
 Event: `newcomer`. Metrics in experiments with them: `newcomers`, `newcomers_alive`,
 `newcomers_working`, `newcomers_housed`, `newcomers_balance`.
+
+## 22. Values that spread
+
+Off by default (`advice.enabled`), and it needs learning from experience
+(§15): without either, nobody gives advice, children learn only from what
+happens to them, and runs are identical to a town without this section. Turn it
+on for a new town on the start page ("People pass on what they learned"), with
+`republic run --advice`, or with `--set advice.enabled=true`. Every number below
+is in `AdviceConfig`, except those marked *fixed* (`agents/advice.py`). Nothing
+here is random.
+
+### Advice in conversation
+
+- An adult can pass on one of their insights (§15) as a line in a conversation
+  (§5): the move `advise`. They can choose among the `moves` = 2 they are surest
+  of (`|value| × confidence`), and only clear ones (value at least 0.25 from 0)
+  that they are at least `min_confidence` = 0.4 sure of. An insight about a
+  person who is in the conversation is not offered, and nothing is said twice
+  in one conversation.
+- The rule-based speaker picks it with weight `0.3 × (0.5 + extraversion)`
+  (`weight`), shared among the advice on offer. A model voicing the line, or a
+  model mind (§17), picks which advice to give, if any, and words it; the
+  engine decides what it does, and the listener's insight is in the engine's
+  words, never the model's.
+- Everyone present hears it. Each listener takes it on as **evidence that rests
+  on what they were told** (`heard`): `share × trust in the speaker × the
+  speaker's evidence` (`share` = 0.3). With their own insight on the same thing,
+  the value becomes the evidence-weighted mean of the two, as with a new
+  experience; without one, they now hold the speaker's value on this little
+  evidence. So a stranger's word counts for half of a friend's, and a hunch for
+  little.
+- **Never as much as experience.** At most `most_heard` = 2 units of an insight's
+  evidence can come from what others said (confidence 0.5 at most on hearsay
+  alone, against 0.8 from experience). Someone who went through it eight times
+  is not talked out of it by one friend.
+- **Not twice, and not back.** The same person's word on the same thing counts
+  again only after `retell_days` = 3 days. Advice is never taken back from
+  someone who was told it by the listener (the last 6 people who told them each
+  thing are remembered, *fixed*), so two friends cannot talk each other into
+  certainty.
+- Nobody is advised about themselves (an insight about visiting a person is not
+  taken on by that person), and infants take nothing on.
+- A **general** insight that was told ("asking for work gets me nowhere") is
+  kept even without two particular ones to rest on, for as long as what was
+  told lasts: at 06:00 it then keeps only its `heard` evidence. Once they have
+  experience of two of a kind of their own, the general insight is drawn from
+  those and from what they were told together.
+- Hops: an insight that rests only on hearsay records how many people it passed
+  through (1 when told by someone who lived it). Hearsay can be passed on again
+  once it is sure enough, and fades like any insight (§15: 10% a day for its
+  heard part too).
+- Advice that changes what a listener thinks (a new clear insight, one that
+  turns, or one that stops being clear) is an `advice_taken` event and a
+  `semantic` memory with the speaker as source. Advice that only confirms what
+  they thought changes their numbers quietly. Money and goods never move.
+
+### Upbringing
+
+Each morning at 06:00 every child and adolescent takes on up to
+`from_parents_per_day` = 2 of the clearest insights of each parent they live
+with (same home), weighed like advice with `upbringing` = 0.3 instead of
+`share`, and the same limits: at most `most_heard` from hearsay, and the same
+parent's word on the same thing counts again after `retell_days`. A child keeps
+these when they grow up, until their own experience overrides them or they fade.
+
+### New values: people's word and the council
+
+With advice on there are two more kinds of experience (§15), and so two more
+kinds of insight, which can be passed on like the others (`word`, `council`;
+both on):
+
+| What happened | About | Outcome |
+|---|---|---|
+| a promise to hand them something was kept (§12) | the person who promised | `1` |
+| such a promise was broken, and they noticed and held it against them | that person | `−1` |
+| the council paid or gave them more than it took since the last 06:00 (poor relief, food aid at the food price they believe in, against taxes and fines) | – | `net ÷ (3 × food price)`, up to 1 |
+| it took more than it gave | – | the same, down to −1 |
+
+Meetings kept or missed teach nothing about word. A Ring of Gyges wearer's
+broken promises (§12) teach nobody anything. Insights read "Sam keeps their
+word", "People here do not keep their word" (general) or "The council looks
+after people like me".
+
+- **Word** weighs on deals on credit (§12): what someone is promised later counts
+  `× (1 + 0.4 × leaning)` (*fixed*, times `reflection.influence`), where
+  leaning is `value × confidence` of what they learned about that person, or
+  half of the general insight (`carry_over`) if they have none about them. So
+  people who have heard that nobody here keeps their word give less credit.
+- **Council** adds a factor `experience` of `0.4 × leaning` to the daily view on
+  having a council (§9, DECISION_ENGINE.md §3).
+
+### Metrics and invariants
+
+Running totals `advice_given` (lines), `advice_taken` (listeners who took it on),
+`advice_taught` (insights children took from a parent) and
+`minds_changed_by_advice`, and `insights_heard` (held insights that rest at least
+in part on hearsay). The insights it forms count in `insights_formed` and
+`minds_changed` too. Invariants: an insight's `heard` is never more than its
+evidence or `most_heard`; one without experience of its own was told by
+someone; a general insight rests on two others or only on what was told.
+
+### Known limits
+
+- It changes what people think more than how the town fares. Over four
+  40-citizen towns and 20 days (seeds 1, 2, 3, 5), about 1,800 lines of advice
+  were given per town and changed someone's mind about 340 times; citizens held
+  28% more insights (691 against 538), half of them resting partly on hearsay.
+  Average hunger (46.8 against 47.1), unemployment (60% both), mean trust (0.56
+  both) and support for a council (0.53 against 0.54) differ by less than the
+  seeds do among themselves.
+- Almost all advice is first-hand: people pass on what they are surest of, which
+  is what they lived. Hearsay sure enough to be passed on again is rare, so in
+  15 to 30 days values hardly ever travel further than one person (0 or 1
+  insights with two hops or more in a 40-citizen town).
+- Founders are adults, so upbringing only shows in long runs with children.
+- Nobody gives false advice on purpose, and nobody asks where a piece of advice
+  came from.

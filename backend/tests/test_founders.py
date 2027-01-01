@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from conftest import make_sim
-from republic.agents.citizen import Citizen
+from republic.agents.citizen import Citizen, Sex
 from republic.agents.founders import ChosenFounder
-from republic.agents.generation import FIRST_NAMES
+from republic.agents.generation import FIRST_NAMES, first_name_as, other_sex
 from republic.api.app import create_app
 from republic.api.settings import Settings
 from republic.demographics.births import give_birth
@@ -41,7 +41,7 @@ def test_picked_names_and_ages_are_used() -> None:
     sim = town(ChosenFounder(first_name="Ana", last_name="van Dyke", age=33))
     c = sim.state.citizens[0]
     assert (c.name, c.age) == ("Ana van Dyke", 33)
-    assert c.biography.startswith("Ana van Dyke is 33, lives at ")
+    assert c.biography.startswith(f"Ana van Dyke is a 33-year-old {c.sex.noun(True)}, lives at ")
     assert age_at(c, 0, sim.cfg.ticks_per_year) == 33
     sim.run(96)
     assert check_invariants(sim) == []
@@ -189,6 +189,10 @@ def test_the_api_shows_who_a_seed_draws(client: TestClient) -> None:
             "first_name": c["first_name"],
             "last_name": c["last_name"],
             "age": c["age"],
+            "sex": c["sex"],
+            "other_first_name": first_name_as(
+                c["first_name"], Sex(c["sex"]), other_sex(Sex(c["sex"]))
+            ),
             "home": homes[c["home_id"]],
         }
         for c in world["identities"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from republic.agents.citizen import Citizen
+from republic.agents.citizen import Citizen, Sex
 from republic.crime.record import guard_post
 from republic.economy.ledger import FOOD, RAW
 from republic.housing.models import Tenure
@@ -181,6 +181,13 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
         "insights_formed": float(state.reflection_stats.formed),
         "minds_changed": float(state.reflection_stats.changed),
         "reflections": float(state.reflection_stats.reflections),
+        # Values that spread (agents/advice.py): running totals, and insights
+        # held that rest at least in part on what others told them.
+        "advice_given": float(state.advice_stats.given),
+        "advice_taken": float(state.advice_stats.taken),
+        "advice_taught": float(state.advice_stats.taught),
+        "minds_changed_by_advice": float(state.advice_stats.changed),
+        "insights_heard": float(sum(1 for c in alive for i in c.insights.values() if i.heard > 0)),
         # Civic life (institutions/).
         "councils": float(len(state.institutions)),
         "council_members": float(sum(len(i.member_ids) for i in state.institutions)),
@@ -210,8 +217,34 @@ def compute_metrics(sim: Simulation) -> dict[str, float]:
             state.cognition.stats.tokens_in + state.cognition.stats.tokens_out
         ),
         "cognition_cost_micro_usd": float(state.cognition.stats.cost_micro_usd),
+        **sex_metrics(sim, alive),
         **housing,
     }
+
+
+def sex_metrics(sim: Simulation, alive: list[Citizen]) -> dict[str, float]:
+    """Population, births, deaths, ages, money and work, for women and men apart."""
+    out: dict[str, float] = {}
+    born = sim.state.demography.births_by_sex
+    for sex, prefix, child in ((Sex.FEMALE, "female", "girls"), (Sex.MALE, "male", "boys")):
+        people = [c for c in alive if c.sex is sex]
+        adults = [c for c in people if c.is_adult]
+        working = sum(
+            1 for c in adults if c.employer_id is not None or guard_post(sim, c) is not None
+        )
+        n = len(people)
+        out[prefix] = float(n)
+        out[f"{prefix}_adults"] = float(len(adults))
+        out[f"{prefix}_deaths"] = float(
+            sum(1 for c in sim.state.citizens if not c.alive and c.sex is sex)
+        )
+        out[f"{child}_born"] = float(born.get(sex.value, 0))
+        out[f"{prefix}_mean_age"] = round(sum(c.age for c in people) / n, 2) if n else 0.0
+        out[f"{prefix}_mean_balance"] = round(sum(c.balance for c in people) / n, 1) if n else 0.0
+        out[f"{prefix}_unemployment_rate"] = (
+            round(1.0 - working / len(adults), 4) if adults else 0.0
+        )
+    return out
 
 
 def housing_metrics(

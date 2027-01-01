@@ -214,6 +214,10 @@ report their tone. `agents/reflection.py` turns `experiences` into `insights`
 when the citizen goes to bed or rests at home. `agents/insight_choices.py`
 turns insights into factors; through `leanings` in the `CitizenObservation` it
 sees numbers only. None of this draws random numbers, so it has no stream.
+`agents/advice.py` (off by default) lets insights spread: the conversation's
+`advise` move and children's upbringing write into a listener's `insights`
+with the part that rests on hearsay kept in `heard`, and it adds the `word` and
+`council` experiences that agreements and the council's ledger calls report.
 
 When adding a decision factor, specify how a citizen learns it and what
 happens if it is missing. Add the field at the perception boundary and test

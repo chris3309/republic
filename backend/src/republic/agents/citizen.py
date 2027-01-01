@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+# Python note: "import X as X" marks Sex as re-exported from this module.
+from republic.agents.sex import Sex as Sex
+from republic.agents.sex import sex_for_old_save
 from republic.housing.models import HousingPlan
 from republic.illness.models import Illness
 from republic.institutions.models import CivicView
@@ -327,6 +331,15 @@ class Insight(BaseModel):
     formed_tick: int
     revised_tick: int
     because: list[str] = []  # the latest of those experiences, oldest first
+    # Of `evidence`, how much rests on what others told them (agents/advice.py)
+    # rather than on what happened to them. Never more than `evidence`.
+    heard: float = Field(default=0.0, ge=0.0)
+    # Who told them, with the tick they last did: a dict keeps insertion order,
+    # so the first key is the earliest of those still remembered.
+    advisers: dict[str, int] = {}
+    # 0 when it rests on any experience of their own; otherwise how many
+    # people it passed through to reach them (1: told by someone who lived it).
+    hops: int = Field(default=0, ge=0)
 
 
 class Reflection(BaseModel):
@@ -436,6 +449,7 @@ class Citizen(BaseModel):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
     biography: str
     home_id: str
     family_ids: list[str] = []
@@ -518,6 +532,10 @@ class Citizen(BaseModel):
     thefts: int = 0  # committed, whoever knows of them
     times_robbed: int = 0
     fines_paid: int = 0  # credits, for thefts they were held to have committed
+    # Credits the council paid them less what it took from them since the
+    # morning (food aid counted at its price); turned into an experience at
+    # 06:00 when advice is on (agents/advice.py).
+    council_dealings: float = 0.0
     convictions: int = 0  # thefts they were held to have committed, rightly or not
     # When the thefts were committed that they were found guilty of. Whether old
     # ones count towards the death penalty is up to the council (crime/lawbook.py).
@@ -547,6 +565,15 @@ class Citizen(BaseModel):
     last_trigger_day: dict[str, int] = {}
     collapsed: bool = False
 
+    @model_validator(mode="before")
+    @classmethod
+    def _sex_of_old_saves(cls, data: Any) -> Any:
+        # Python note: a "before" validator sees the raw dict, so a snapshot
+        # saved before citizens had a sex can be given one while it loads.
+        if isinstance(data, dict) and data.get("sex") is None and "first_name" in data:
+            return {**data, "sex": sex_for_old_save(data["first_name"], str(data.get("id", "")))}
+        return data
+
     @field_validator("goals", mode="before")
     @classmethod
     def _drop_daily_labels(cls, value: object) -> object:
@@ -559,6 +586,10 @@ class Citizen(BaseModel):
     @property
     def name(self) -> str:
         return f"{self.first_name} {self.last_name}"
+
+    @property
+    def is_female(self) -> bool:
+        return self.sex is Sex.FEMALE
 
     @property
     def is_adult(self) -> bool:
