@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import time
 from collections import deque
 from collections.abc import Callable
@@ -38,6 +39,8 @@ from republic.economy.ledger import Transaction
 from republic.events.models import Event
 from republic.simulation.engine import Simulation, TickResult
 from republic.simulation.invariants import check_invariants
+
+log = logging.getLogger("republic.runner")
 
 # How often a town that waits for its model looks whether it still has to.
 LOOK_EVERY_SECONDS = 0.1
@@ -148,11 +151,18 @@ def run_headless(
     return report
 
 
+class TownFailedError(RuntimeError):
+    """A tick broke off with an error, so the town cannot go on from where it is."""
+
+
 class SimulationController:
     """Paces one simulation in real time. Use from one event loop.
 
     `lock` is held for the whole of every tick. Code on the event loop that
     touches the simulation's state takes it with `async with controller.lock:`.
+
+    A tick that raises an error leaves the world half-changed. The town then stops
+    for good, `failure` says why, and only a snapshot can take it further.
     """
 
     def __init__(self, sim: Simulation, speed: float = 1.0, running: bool = True) -> None:
@@ -170,6 +180,10 @@ class SimulationController:
         # True while ticks come more slowly than `speed`, for the model to keep up.
         self.held_back = False
         self.on_held_back: Callable[[], None] | None = None  # told when that changes
+        # Why the town stopped, if a tick went wrong.
+        self.failure: str | None = None
+        # Told once about that, on a worker thread: it may write to the database.
+        self.on_failure: Callable[[], None] | None = None
 
     @property
     def running(self) -> bool:
@@ -179,6 +193,7 @@ class SimulationController:
         self._running.clear()
 
     def resume(self) -> None:
+        self._check_whole()
         self._running.set()
 
     def set_speed(self, speed: float) -> None:
@@ -193,7 +208,23 @@ class SimulationController:
     async def step(self) -> TickResult:
         """Advance exactly one tick (works while paused)."""
         async with self.lock:
+            self._check_whole()
             return await self._tick()
+
+    def _check_whole(self) -> None:
+        if self.failure is not None:
+            raise TownFailedError(f"this town stopped because of an error ({self.failure})")
+
+    async def _fail(self, exc: Exception) -> None:
+        log.error(
+            "tick %s of %s failed", self.sim.clock.tick, self.sim.state.simulation_id, exc_info=exc
+        )
+        self.failure = f"{type(exc).__name__}: {exc}"[:200]
+        self.held_back = False
+        if not self._stopped:  # a stopping loop must not wait for `_running` again
+            self.pause()
+        if self.on_failure is not None:
+            await asyncio.to_thread(self.on_failure)
 
     async def _tick(self) -> TickResult:
         """Run one tick on a worker thread. Call with `lock` held.
@@ -208,9 +239,15 @@ class SimulationController:
             # `shield` keeps a cancellation from reaching the work itself.
             return await asyncio.shield(work)
         except asyncio.CancelledError:
-            with contextlib.suppress(Exception):
+            try:
                 await work
+            except Exception as exc:
+                await self._fail(exc)
             raise
+        except Exception as exc:
+            await self._fail(exc)
+            self._check_whole()
+            raise  # not reached: `_check_whole` has raised
         finally:
             self.tick_started = None
             self.tick_seconds.append(time.monotonic() - started)
@@ -225,7 +262,10 @@ class SimulationController:
                     break
                 if not self.running:
                     continue
-                await self._tick()
+                try:
+                    await self._tick()
+                except TownFailedError:
+                    continue  # paused for good now, until someone stops this loop
             await self._until_next_tick(started)
 
     async def _until_next_tick(self, started: float) -> None:

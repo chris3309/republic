@@ -71,6 +71,7 @@ class ManagedSimulation:
         self.parent_id = parent_id
         self.controller = SimulationController(sim, speed=speed, running=running)
         self.controller.on_held_back = self.broadcast_status
+        self.controller.on_failure = self._on_failure
         self.task: asyncio.Task[None] | None = None
         self.subscribers: list[asyncio.Queue[str]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -125,7 +126,7 @@ class ManagedSimulation:
         # Safe without the lock: it reads a few counters, never a structure
         # that a tick could leave half-changed.
         ctl = self.controller
-        return summary(self.sim, ctl.running, ctl.speed, self.parent_id, ctl.held_back)
+        return summary(self.sim, ctl.running, ctl.speed, self.parent_id, ctl.held_back, ctl.failure)
 
     def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -141,6 +142,9 @@ class ManagedSimulation:
             # (the controller shields it), so the flush below is safe.
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(self.task, timeout=5)
+        if self.controller.failure is not None:
+            # Keep nothing of a tick that broke off: the last snapshot is still good.
+            return
         self.flush(status="running" if was_running else "paused")
         self.save_snapshot("shutdown")
 
@@ -248,6 +252,10 @@ class ManagedSimulation:
 
     def status_json(self) -> str:
         return StatusMessage(simulation=self.summary()).model_dump_json()
+
+    def _on_failure(self) -> None:
+        self.save_status()
+        self.broadcast_status()
 
     def broadcast_status(self) -> None:
         self.broadcast(self.status_json())

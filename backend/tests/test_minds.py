@@ -851,6 +851,25 @@ def test_a_model_words_a_lesson_but_cannot_add_evidence() -> None:
     assert c.reflections[-1].considered == 3
 
 
+def test_a_model_mind_can_think_over_every_kind_of_experience() -> None:
+    from republic.agents.insight_choices import COUNCIL, GOAL, WORD
+    from republic.minds import lessons
+
+    assert set(lessons.ABOUT) == set(reflection.ABOUT_ONE) - {GOAL}
+    sim, c = thoughtful(Scripted(instant=True))
+    other = sim.state.citizens[1]
+    c.experiences = [
+        Experience(tick=0, topic=WORD, about=other.id, outcome=-1.0, text="They broke it."),
+        Experience(tick=0, topic=COUNCIL, about=None, outcome=0.5, text="It paid me."),
+    ]
+    reflect(sim, c)
+    provider: Any = sim.cognition.provider
+    offered = " / ".join(o.text for o in provider.asked[-1].options)
+    assert f"whether {other.name} keeps their word" in offered
+    assert "how the council treats you" in offered
+    assert c.experiences == [] and len(c.insights) == 2
+
+
 def test_a_model_mind_learns_as_much_as_anyone_from_what_it_did_not_pick() -> None:
     subject = reflection.key("forage", None)
     sim, c = thoughtful(Scripted(lesson(subject, True, "The woods feed you."), instant=True))

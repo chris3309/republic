@@ -346,6 +346,11 @@ events, transactions and metrics at the end of every tick, saves a snapshot
 every simulated day, and pushes a compact per-tick delta to WebSocket
 subscribers.
 
+An error inside a tick leaves the world half-changed, so the town stops for good:
+the controller logs it and keeps it in `failure` (shown by the app), play, step and
+saving a snapshot answer 409, and nothing of that tick is saved. Restoring a
+snapshot, or restarting the server, takes the town on from its last snapshot.
+
 - REST: list/create simulations, world map, citizen detail, events with
   filters, metrics history, controls (pause, resume, step, speed), snapshots,
   councils, drives and votes (`GET /api/simulations/{id}/civics`), couples,

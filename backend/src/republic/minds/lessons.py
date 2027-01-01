@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from republic.agents import reflection
 from republic.agents.citizen import Citizen, Experience, IntentionKind
-from republic.agents.insight_choices import GOAL
+from republic.agents.insight_choices import COUNCIL, GOAL, WORD
 from republic.agents.reflection import Lesson
 from republic.cognition.mind import AnswerForm
 from republic.minds.registry import (
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 MOST = 2  # lessons from one reflection
 SUBJECTS = 6  # offered
 
+# Every topic an experience can have, except goals (see `_subject`).
 ABOUT = {
     IntentionKind.BUY_FOOD.value: "buying food at {}",
     IntentionKind.SEEK_JOB.value: "asking for work at {}",
@@ -40,6 +41,9 @@ ABOUT = {
     IntentionKind.SOCIALIZE.value: "looking for company at {}",
     IntentionKind.VISIT.value: "visiting {}",
     IntentionKind.FORAGE.value: "gathering food in the woods",
+    # Only with advice on (agents/advice.py).
+    WORD: "whether {} keeps their word",
+    COUNCIL: "how the council treats you",
 }
 
 

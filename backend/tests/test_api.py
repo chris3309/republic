@@ -231,6 +231,50 @@ def test_resume_after_restart(tmp_path: Path) -> None:
         assert again["running"] is False
 
 
+def test_a_failed_town_says_so_and_goes_on_from_its_last_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from republic.simulation.engine import Simulation
+
+    settings = Settings(
+        create_first_town=True, database_url=_url(tmp_path), default_population=10, default_speed=64
+    )
+    real_step = Simulation.step
+
+    def breaks_at_five(sim: Simulation) -> object:
+        if sim.clock.tick == 5:
+            sim.state.citizens[0].first_name = "Halfdone"
+            raise KeyError("word")
+        return real_step(sim)
+
+    monkeypatch.setattr(Simulation, "step", breaks_at_five)
+    with TestClient(create_app(settings)) as c:
+        sim_id = _default_id(c)
+        url = f"/api/simulations/{sim_id}"
+        until = time.monotonic() + 10
+        while c.get(url).json()["failure"] is None and time.monotonic() < until:
+            time.sleep(0.02)
+        town = c.get(url).json()
+        assert town["failure"] == "KeyError: 'word'" and town["running"] is False
+        for action in ("resume", "step"):
+            refused = c.post(f"{url}/control", json={"action": action})
+            assert refused.status_code == 409 and "KeyError" in refused.json()["detail"]
+        assert c.post(f"{url}/snapshots", json={"label": "mine"}).status_code == 409
+        snaps = c.get(f"{url}/snapshots").json()
+        back = c.post(f"{url}/restore", json={"snapshot_id": snaps[-1]["id"]}).json()
+        assert back["failure"] is None and back["tick"] == snaps[-1]["tick"]
+        # Let it fail once more, then restart the server with the error fixed.
+        c.post(f"{url}/control", json={"action": "step", "steps": 6})
+        assert c.get(url).json()["failure"] is not None
+    monkeypatch.setattr(Simulation, "step", real_step)
+    with TestClient(create_app(settings)) as c:
+        town = c.get(url).json()
+        assert town["failure"] is None and town["tick"] == snaps[-1]["tick"]
+        assert "Halfdone" not in c.get(f"{url}/world").text
+        stepped = c.post(f"{url}/control", json={"action": "step", "steps": 8}).json()
+        assert stepped["tick"] == snaps[-1]["tick"] + 8
+
+
 def test_families_endpoint(client: TestClient) -> None:
     sim_id = _default_id(client)
     view = client.get(f"/api/simulations/{sim_id}/families").json()
