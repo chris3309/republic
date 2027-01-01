@@ -59,7 +59,9 @@ Movement:
   age (§8), and the words used for them (woman or man, girl or boy, she or he).
   It changes no skill, trait, need (other than in pregnancy), wage or choice.
   Towns saved before sexes existed get one from the first name, or, for a name
-  on neither list, from the id.
+  on neither list, from the id. Partners, and two people with a child together,
+  are made a woman and a man all the same, so that no couple stops being able to
+  have children; as few people as possible get a sex their name does not suggest.
 - Chosen names, ages and sexes (optional, `founders` in the config): the start
   page can set the first name, last name, age (18–100) and sex of any founder, by
   their place in the list. Whatever is left out stays as the seed draws it. The
@@ -1661,7 +1663,9 @@ Someone who is starving, and whom nobody can feed, is let go. So is everyone as
 soon as the law is repealed.
 
 **Executions** are carried out at noon on the day after the sentence, by the
-engine, as a death with the cause `execution`. Until then they are held in jail,
+engine, as a death with the cause `execution`. A woman who is expecting a child is
+not executed before it is born: it waits until noon on the day after the child is
+due. Until then they are held in jail,
 and a repeal saves them. Someone who was already in jail when they were sentenced to
 death then serves the rest of that time, as long as jail is still the law
 (`execution_called_off`). Their estate passes on like any other. If it was somebody
@@ -1836,10 +1840,12 @@ here is random.
   alone, against 0.8 from experience). Someone who went through it eight times
   is not talked out of it by one friend.
 - **Not twice, and not back.** The same person's word on the same thing counts
-  again only after `retell_days` = 3 days. Advice is never taken back from
-  someone who was told it by the listener (the last 6 people who told them each
-  thing are remembered, *fixed*), so two friends cannot talk each other into
-  certainty.
+  again only after `retell_days` = 3 days (the last 6 people who told them each
+  thing are remembered, *fixed*). Nobody takes their own advice back: an insight
+  keeps the names of everyone whose word is part of it, at first or second hand
+  (`sources`), and none of them is told it again by its holder. So neither two
+  friends nor a whole circle can talk each other into certainty. The names go once
+  what was heard has faded away.
 - Nobody is advised about themselves (an insight about visiting a person is not
   taken on by that person), and infants take nothing on.
 - A **general** insight that was told ("asking for work gets me nowhere") is
@@ -1899,7 +1905,8 @@ Running totals `advice_given` (lines), `advice_taken` (listeners who took it on)
 in part on hearsay). The insights it forms count in `insights_formed` and
 `minds_changed` too. Invariants: an insight's `heard` is never more than its
 evidence or `most_heard`; one without experience of its own was told by
-someone; a general insight rests on two others or only on what was told.
+someone; nobody is among the `sources` of their own insight; a general insight
+rests on two others or only on what was told.
 
 ### Known limits
 

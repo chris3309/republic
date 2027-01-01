@@ -292,6 +292,8 @@ def _reflection_problems(sim: Simulation) -> list[str]:
                 problems.append(f"{c.name} generalises about {k} from too little")
             if i.heard > i.evidence + 1e-6 or i.heard > sim.cfg.advice.most_heard + 1e-6:
                 problems.append(f"{c.name} rests more of {k} on hearsay than it holds")
+            if c.id in i.sources:
+                problems.append(f"{c.name} was told of {k} what they said themselves")
             if i.times == 0 and (i.heard <= 0 or not i.advisers):
                 problems.append(f"{c.name}'s insight about {k} comes from nowhere")
         too_old = sim.clock.tick - (cfg.keep_days + 1) * sim.clock.ticks_per_day

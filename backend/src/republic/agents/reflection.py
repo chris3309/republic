@@ -185,6 +185,8 @@ def daily(sim: Simulation) -> None:
         for insight in c.insights.values():
             insight.evidence = round(insight.evidence * (1.0 - cfg.daily_fading), 4)
             insight.heard = round(insight.heard * (1.0 - cfg.daily_fading), 4)
+            if insight.heard < FORGOTTEN:
+                insight.sources = []  # nothing to speak of is left of their word
         for k in [k for k, i in c.insights.items() if i.evidence < FORGOTTEN]:
             _forget(sim, c, k)
         # A general insight needs at least two others to rest on, or what
@@ -365,6 +367,7 @@ def _hold(
         # What others told them stays part of it (agents/advice.py).
         heard=round(min(old.heard, evidence), 4) if old is not None else 0.0,
         advisers=dict(old.advisers) if old is not None else {},
+        sources=list(old.sources) if old is not None else [],
     )
     insight.text = _in_words(sim, insight)
     if old is not None and old.own_words and verdict(old) == verdict(insight):

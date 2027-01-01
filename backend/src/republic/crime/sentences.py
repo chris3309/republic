@@ -11,7 +11,8 @@ everything.
   the only one looking after a child.
 - **Death**: once they were found guilty as often as the law asks for. Thefts from
   before the death penalty only count if the council has a law that says so. They are
-  held until noon of the next day, so the council can still repeal the law.
+  held until noon of the next day, so the council can still repeal the law. For a
+  woman who is expecting a child it waits until the child is born.
   It takes the place of jail.
 
 Children, and a ruler who decides alone, are not jailed or executed. When no
@@ -38,6 +39,7 @@ from republic.crime.lawbook import (
 from republic.crime.models import Theft
 from republic.crime.notices import post_notices
 from republic.crime.record import FINED_KEY, JAILED_KEY, THEFT_KEY, goods, guard_post, sentence_of
+from republic.demographics.births import carrying
 from republic.demographics.care import dependants
 from republic.events.models import EventType
 from republic.institutions.models import Institution, Law, Procedure
@@ -140,8 +142,11 @@ def pass_sentence(
     if instead:
         rest += f" They were spared anything worse: {instead}."
     if to_die:
-        when = sim.clock.time_at(jail.execution_tick(sim))
-        rest += f" It is to be carried out at {when:%H:%M} tomorrow, unless the law is repealed."
+        when = sim.clock.time_at(jail.execution_tick(sim, c))
+        day = "tomorrow"
+        if carrying(sim, c) is not None:
+            day = f"on {when:%d %B %Y}, once her child is born"
+        rest += f" It is to be carried out at {when:%H:%M} {day}, unless the law is repealed."
     if theft.invented:  # the event log knows better than the council
         rest += " But there had been no theft."
     elif innocent:

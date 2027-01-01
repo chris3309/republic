@@ -613,6 +613,8 @@ export interface Insight {
   heard: number;
   /** Who told them (citizen ids), with the tick they last did; earliest first. */
   advisers: Record<string, number>;
+  /** Everyone whose word is part of `heard`, at first or second hand (citizen ids). */
+  sources: string[];
   /** 0 when it rests on any experience of their own; else how many people it passed through. */
   hops: number;
   /** Names of the people who told them, latest last. */

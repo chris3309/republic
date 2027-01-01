@@ -6,9 +6,12 @@ A snapshot is `WorldState.model_dump_json()`; restoring is
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, Field, model_validator
 
 from republic.agents.citizen import Citizen
+from republic.agents.sex import sexes_for_old_save
 from republic.agreements.models import AgreementsState
 from republic.cognition.service import CognitionState
 from republic.crime.models import CrimeState
@@ -153,3 +156,18 @@ class WorldState(BaseModel):
     illness: IllnessStats = Field(default_factory=IllnessStats)
     # Beliefs an experiment planted, and where they went. Empty in any other town.
     planted: list[PlantedBelief] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sexes_of_old_saves(cls, data: Any) -> Any:
+        """Give everyone in a town saved before citizens had a sex one, with
+        couples in mind (a single citizen cannot know who their partner is)."""
+        people = data.get("citizens") if isinstance(data, dict) else None
+        if not people or not all(isinstance(c, dict) and c.get("sex") is None for c in people):
+            return data
+        couples = [(c["id"], c["partner_id"]) for c in people if c.get("partner_id")]
+        parents = [p["parent_ids"] for p in data.get("pregnancies", [])]
+        parents += [c.get("parent_ids", []) for c in people]
+        couples += [(pair[0], pair[1]) for pair in parents if len(pair) == 2]
+        sexes = sexes_for_old_save({c["id"]: c["first_name"] for c in people}, couples)
+        return {**data, "citizens": [{**c, "sex": sexes[c["id"]]} for c in people]}

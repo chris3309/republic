@@ -141,6 +141,27 @@ def test_advice_does_not_come_back_to_whoever_gave_it() -> None:
     assert a.insights[k] == before
 
 
+def test_advice_does_not_come_back_by_way_of_others() -> None:
+    sim = Simulation.create(town())
+    a, b, c, d = adults(sim, 4)
+    k = lesson(sim, a, IntentionKind.SEEK_JOB.value, grocery(sim), -1.0, 6.0)
+    for one, other in ((b, a), (c, b), (a, c), (d, c), (b, d)):
+        one.relationship(other.id).trust = 1.0
+    assert advice.take(sim, a, b, k) and advice.take(sim, b, c, k)
+    assert c.insights[k].sources == [a.id, b.id]
+    before = a.insights[k].model_copy(deep=True)
+    assert not advice.take(sim, c, a, k)
+    assert a.insights[k] == before
+    # Experience of their own does not make b's word any less part of it.
+    c.insights[k].evidence, c.insights[k].times = 6.0, 6
+    assert advice.take(sim, c, d, k) and not advice.take(sim, d, b, k)
+    assert check_invariants(sim) == []
+    # Once what c heard has faded, it is c's own experience they pass on.
+    c.insights[k].heard = 0.0
+    reflection.daily(sim)
+    assert c.insights[k].sources == []
+
+
 def test_nobody_is_advised_about_themselves_and_infants_learn_nothing() -> None:
     sim = Simulation.create(town())
     a, b, c = adults(sim, 3)
