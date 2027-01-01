@@ -134,6 +134,8 @@ RULES: dict[str, Rule] = {
     EventType.GOAL_ACHIEVED: Rule("goal", 0.4, together=_same_goal),
     EventType.GOAL_ABANDONED: Rule("goal", 0.3, together=_same_goal),
     EventType.REFLECTED: Rule("lesson", 0.3),
+    # Advice that changed someone's mind: more of a moment for the one told.
+    EventType.ADVICE_TAKEN: Rule("lesson", 0.2, aside=0.3),
     # Bad times.
     EventType.STARVING: Rule("hardship", 0.75, together=_all),
     EventType.COLLAPSED: Rule("hardship", 0.6, together=_all),

@@ -93,6 +93,8 @@ class CreateSimulation(BaseModel):
     minds_wait: bool = False
     # Whether people can steal (docs/SIMULATION_RULES.md §18).
     theft: bool = False
+    # Whether people pass on what they learned (docs/SIMULATION_RULES.md §22).
+    advice: bool = False
     # Whether a council may pass laws that send thieves to jail, or to their death.
     jail: bool = False
     executions: bool = False
@@ -129,6 +131,7 @@ class NewTownDefaults(BaseModel):
     model_share: float
     minds_wait: bool
     theft: bool
+    advice: bool
     jail: bool
     executions: bool
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
@@ -412,6 +415,8 @@ class HousingView(BaseModel):
 
 class InsightView(Insight):
     confidence: float  # 0..1: how sure they are of it
+    # Names of the people who told them (agents/advice.py), latest last.
+    told_by: list[str] = []
 
 
 class LifeStory(FinishedTickView):

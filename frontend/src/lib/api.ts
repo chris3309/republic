@@ -71,6 +71,8 @@ export interface NewTown {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
+  /** Whether people pass on what they learned, and children learn from their parents. */
+  advice?: boolean;
   /** Whether a council may send thieves to jail, or to their death. */
   jail: boolean;
   executions: boolean;

@@ -191,6 +191,7 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
   const [percent, setPercent] = useState(Math.round(defaults.model_share * 100));
   const [waits, setWaits] = useState(defaults.minds_wait);
   const [theft, setTheft] = useState(defaults.theft);
+  const [advice, setAdvice] = useState(defaults.advice);
   const [jail, setJail] = useState(defaults.jail);
   const [executions, setExecutions] = useState(defaults.executions);
   const [speed, setSpeed] = useState(defaults.speed);
@@ -220,6 +221,7 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
         model_share: percent / 100,
         minds_wait: percent > 0 && waits,
         theft,
+        advice,
         jail: theft && jail,
         executions: theft && executions,
         founders: choosing ? chosenFounders(picks, people) : [],
@@ -378,6 +380,25 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
               </p>
             </div>
           )}
+        </div>
+      </Section>
+
+      <Section title="Learning from others">
+        <div>
+          <label className="flex items-start gap-2 text-xs font-medium text-stone-200">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-amber-200"
+              checked={advice}
+              onChange={(e) => setAdvice(e.target.checked)}
+            />
+            People pass on what they learned
+          </label>
+          <p className="mt-1 pl-5 text-[11px] leading-relaxed text-stone-400">
+            {advice
+              ? "Citizens give each other advice in conversation: which shop has food, where asking for work gets nowhere, who keeps their word, whether the council looks after people like them. Listeners take it on as far as they trust the speaker, and children learn from their parents."
+              : "Everyone learns only from what happens to them."}
+          </p>
         </div>
       </Section>
 

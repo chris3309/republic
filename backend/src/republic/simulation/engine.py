@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
-from republic.agents import conversation, experience, goals, plans, reflection
+from republic.agents import advice, conversation, experience, goals, plans, reflection
 from republic.agents.actions import Action, ActionKind, Scored
 from republic.agents.citizen import (
     ActionRecord,
@@ -145,6 +145,7 @@ CATEGORY: dict[EventType, EventCategory] = {
     EventType.PLAN_MADE: EventCategory.LIFE,
     EventType.PLAN_ENDED: EventCategory.LIFE,
     EventType.REFLECTED: EventCategory.LIFE,
+    EventType.ADVICE_TAKEN: EventCategory.SOCIAL,
     EventType.VENTURE_PLANNED: EventCategory.ECONOMY,
     EventType.BUSINESS_FOUNDED: EventCategory.ECONOMY,
     EventType.VENTURE_FAILED: EventCategory.ECONOMY,
@@ -816,6 +817,7 @@ class Simulation:
         enterprise.daily_ventures(self)
         agreements.daily(self)
         self._update_reputation()
+        advice.daily(self)
         reflection.daily(self)
         goals.daily(self)
         self.emit(

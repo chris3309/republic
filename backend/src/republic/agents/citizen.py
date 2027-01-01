@@ -327,6 +327,15 @@ class Insight(BaseModel):
     formed_tick: int
     revised_tick: int
     because: list[str] = []  # the latest of those experiences, oldest first
+    # Of `evidence`, how much rests on what others told them (agents/advice.py)
+    # rather than on what happened to them. Never more than `evidence`.
+    heard: float = Field(default=0.0, ge=0.0)
+    # Who told them, with the tick they last did: a dict keeps insertion order,
+    # so the first key is the earliest of those still remembered.
+    advisers: dict[str, int] = {}
+    # 0 when it rests on any experience of their own; otherwise how many
+    # people it passed through to reach them (1: told by someone who lived it).
+    hops: int = Field(default=0, ge=0)
 
 
 class Reflection(BaseModel):
@@ -518,6 +527,10 @@ class Citizen(BaseModel):
     thefts: int = 0  # committed, whoever knows of them
     times_robbed: int = 0
     fines_paid: int = 0  # credits, for thefts they were held to have committed
+    # Credits the council paid them less what it took from them since the
+    # morning (food aid counted at its price); turned into an experience at
+    # 06:00 when advice is on (agents/advice.py).
+    council_dealings: float = 0.0
     convictions: int = 0  # thefts they were held to have committed, rightly or not
     # When the thefts were committed that they were found guilty of. Whether old
     # ones count towards the death penalty is up to the council (crime/lawbook.py).

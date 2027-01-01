@@ -96,6 +96,15 @@ class PlanStats(BaseModel):
     steps_missed: int = 0
 
 
+class AdviceStats(BaseModel):
+    """Values that spread (agents/advice.py): running totals."""
+
+    given: int = 0  # lines of advice
+    taken: int = 0  # listeners who took one on from a conversation
+    taught: int = 0  # insights children took on from a parent
+    changed: int = 0  # times advice changed what someone thought (new, turned or no longer clear)
+
+
 class ReflectionStats(BaseModel):
     """How often citizens thought things over, and what became of insights."""
 
@@ -135,6 +144,7 @@ class WorldState(BaseModel):
     goal_stats: GoalStats = Field(default_factory=GoalStats)
     plan_stats: PlanStats = Field(default_factory=PlanStats)
     reflection_stats: ReflectionStats = Field(default_factory=ReflectionStats)
+    advice_stats: AdviceStats = Field(default_factory=AdviceStats)
     minds: MindsState = Field(default_factory=MindsState)
     crime: CrimeState = Field(default_factory=CrimeState)
     illness: IllnessStats = Field(default_factory=IllnessStats)

@@ -29,7 +29,16 @@ from republic.agents.citizen import (
     IntentionKind,
     Reflection,
 )
-from republic.agents.insight_choices import GOAL, clearest, key, leaning, leanings, verdict
+from republic.agents.insight_choices import (
+    COUNCIL,
+    GOAL,
+    WORD,
+    clearest,
+    key,
+    leaning,
+    leanings,
+    verdict,
+)
 from republic.events.models import EventType
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
@@ -92,6 +101,17 @@ ABOUT_ONE: dict[str, tuple[str, str, str]] = {
         "Sometimes I manage to {}, sometimes not.",
         "I can {} when I set my mind to it.",
     ),
+    # Only with advice on (agents/advice.py).
+    WORD: (
+        "I cannot count on {} to keep their word.",
+        "{} keeps their word some of the time.",
+        "{} keeps their word.",
+    ),
+    COUNCIL: (
+        "The council takes more than it gives.",
+        "The council gives and takes.",
+        "The council looks after people like me.",
+    ),
 }
 # ...and about all of them. There is only one notice board and one wilds.
 ABOUT_ALL: dict[str, tuple[str, str, str]] = {
@@ -119,6 +139,11 @@ ABOUT_ALL: dict[str, tuple[str, str, str]] = {
         "The things I set out to do come to nothing.",
         "Some of what I set out to do works out.",
         "I can do what I set my mind to.",
+    ),
+    WORD: (
+        "People here do not keep their word.",
+        "Some people here keep their word, some do not.",
+        "People here keep their word.",
     ),
 }
 AIMS = {
@@ -159,11 +184,17 @@ def daily(sim: Simulation) -> None:
         c.experiences = [e for e in c.experiences if e.tick >= oldest]
         for insight in c.insights.values():
             insight.evidence = round(insight.evidence * (1.0 - cfg.daily_fading), 4)
+            insight.heard = round(insight.heard * (1.0 - cfg.daily_fading), 4)
         for k in [k for k, i in c.insights.items() if i.evidence < FORGOTTEN]:
             _forget(sim, c, k)
-        # A general insight needs at least two others to rest on.
+        # A general insight needs at least two others to rest on, or what
+        # someone told them (agents/advice.py), which is then all that is left.
         for k in [k for k, i in c.insights.items() if i.general and len(_alike(c, k)) < 2]:
-            _forget(sim, c, k)
+            insight = c.insights[k]
+            if insight.heard >= FORGOTTEN:
+                insight.evidence = insight.heard
+            else:
+                _forget(sim, c, k)
 
 
 def on_their_mind(sim: Simulation, c: Citizen) -> float:
@@ -293,9 +324,14 @@ def _generalise(sim: Simulation, c: Citizen, topic: str, group: list[Experience]
     if len(alike) < 2:
         return None
     evidence = sum(i.evidence for i in alike)
-    value = sum(i.value * i.evidence for i in alike) / evidence
+    value = sum(i.value * i.evidence for i in alike)
+    # What they were told about all of them still counts (agents/advice.py).
+    told = c.insights.get(topic)
+    if told is not None and told.heard > 0:
+        evidence += told.heard
+        value += told.value * told.heard
     times = sum(i.times for i in alike)
-    return _hold(sim, c, group, value, evidence, times, general=True)
+    return _hold(sim, c, group, value / evidence, evidence, times, general=True)
 
 
 def _hold(
@@ -314,17 +350,21 @@ def _hold(
     reasons = [e.text for e in group]
     if old is not None and not general:
         reasons = [*old.because, *reasons]
+    evidence = min(evidence, sim.cfg.reflection.most_evidence)
     insight = Insight(
         topic=topic,
         about=subject,
         general=general,
         text="",
         value=round(max(-1.0, min(1.0, value)), 4),
-        evidence=round(min(evidence, sim.cfg.reflection.most_evidence), 4),
+        evidence=round(evidence, 4),
         times=times,
         formed_tick=sim.clock.tick if old is None else old.formed_tick,
         revised_tick=sim.clock.tick,
         because=reasons[-REASONS_KEPT:],
+        # What others told them stays part of it (agents/advice.py).
+        heard=round(min(old.heard, evidence), 4) if old is not None else 0.0,
+        advisers=dict(old.advisers) if old is not None else {},
     )
     insight.text = _in_words(sim, insight)
     if old is not None and old.own_words and verdict(old) == verdict(insight):
@@ -349,6 +389,11 @@ def _forget(sim: Simulation, c: Citizen, k: str) -> None:
 def _alike(c: Citizen, topic: str) -> list[Insight]:
     """Their insights about particular places, people or goals of this kind."""
     return [i for i in c.insights.values() if i.topic == topic and i.about is not None]
+
+
+def in_words(sim: Simulation, insight: Insight) -> str:
+    """How the engine puts an insight (also used for one taken from advice)."""
+    return _in_words(sim, insight)
 
 
 def _in_words(sim: Simulation, insight: Insight) -> str:

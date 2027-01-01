@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from republic.agents import advice
 from republic.agents.citizen import Activity, Citizen
 from republic.agents.knowledge import believed_food_price, money_need
 from republic.agreements.models import (
@@ -570,6 +571,7 @@ def _consequences(sim: Simulation, ag: Agreement, t: Term, status: TermStatus) -
         rel.affinity = _clamp(rel.affinity + weight * cfg.kept_affinity_gain, -1.0, 1.0)
         rel.promises_kept += 1
         if t.kind == TermKind.DELIVER:
+            advice.word(sim, other, debtor, kept=True)
             # Turning up to meet a friend is expected; a delivered promise is news.
             believe(other, f"{WORD_PREFIX}{debtor.id}", "kept", KnowledgeSource.EXPERIENCE, tick)
         remember(
@@ -625,6 +627,7 @@ def _consequences(sim: Simulation, ag: Agreement, t: Term, status: TermStatus) -
     rel.trust = _clamp(rel.trust - weight * cfg.broken_trust_loss * temper)
     rel.affinity = _clamp(rel.affinity - weight * cfg.broken_affinity_loss * temper, -1.0, 1.0)
     rel.promises_broken += 1
+    advice.word(sim, other, debtor, kept=False)
     believe(other, f"{WORD_PREFIX}{debtor.id}", "broke", KnowledgeSource.EXPERIENCE, tick)
     remember(
         other,

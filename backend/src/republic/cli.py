@@ -117,6 +117,7 @@ def _town_config(args: argparse.Namespace) -> SimulationConfig:
     config.minds.model_share = getattr(args, "model_share", 0.0)
     config.minds.wait = getattr(args, "minds_wait", False)
     config.crime.enabled = getattr(args, "theft", False)
+    config.advice.enabled = getattr(args, "advice", False)
     config.crime.jail = getattr(args, "jail", False)
     config.crime.executions = getattr(args, "executions", False)
     changes = getattr(args, "set", None) or []
@@ -290,6 +291,12 @@ def _minds_args(parser: argparse.ArgumentParser, share: float) -> None:
     )
     parser.add_argument(
         "--theft", action="store_true", help="people can steal (docs/SIMULATION_RULES.md §18)"
+    )
+    parser.add_argument(
+        "--advice",
+        action="store_true",
+        help="people pass on what they learned, and children learn from their parents "
+        "(docs/SIMULATION_RULES.md §22)",
     )
     parser.add_argument(
         "--jail", action="store_true", help="with --theft: a council may send thieves to jail"
