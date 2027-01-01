@@ -88,7 +88,9 @@ def test_controls_step_pause_resume_speed(client: TestClient) -> None:
     sim_id = _default_id(client)
     paused = client.post(f"/api/simulations/{sim_id}/control", json={"action": "pause"}).json()
     assert paused["running"] is False
-    tick = paused["tick"]
+    # A pause answers at once, maybe in the middle of a tick. A step waits for that one.
+    first = client.post(f"/api/simulations/{sim_id}/control", json={"action": "step"}).json()
+    tick = first["tick"]
     stepped = client.post(
         f"/api/simulations/{sim_id}/control", json={"action": "step", "steps": 5}
     ).json()
