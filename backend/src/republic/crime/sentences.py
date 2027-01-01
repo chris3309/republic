@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from republic.agents import advice
 from republic.agents.citizen import Citizen
 from republic.crime import guards, jail
 from republic.crime.lawbook import (
@@ -229,6 +230,7 @@ def _fine(sim: Simulation, inst: Institution, law: Law, theft: Theft, c: Citizen
     paid = min(theft.fine, c.balance)
     if paid > 0:
         tx = sim.ledger.transfer(c.id, payee, paid, FINE_REASON, ref=theft.id)
+        advice.council_dealt(sim, c.id, -paid)
         theft.fine_paid, theft.fine_transaction_seq = paid, tx.seq
         c.fines_paid += paid
         sim.state.crime.stats.fines_paid += paid

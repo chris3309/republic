@@ -23,6 +23,8 @@ The engine, not the text, decides what happens:
   accepted deal becomes an agreement the engine then tracks;
 - `word` moves pass on how an absent person kept or broke their word, which
   moves listeners' trust in them;
+- `advise` moves pass on one of the speaker's insights, which listeners take
+  on as evidence weighed by their trust in the speaker (agents/advice.py);
 - the tone of the turns between two people drives how each updates their
   (directional) view of the other.
 
@@ -41,8 +43,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from republic.agents import experience
+from republic.agents import advice, experience
 from republic.agents.citizen import Activity, Citizen, LifeStage
+from republic.agents.insight_choices import key as insight_key
 from republic.agents.perception import citizen_context, visibly_starving
 from republic.agents.social import willingness
 from republic.agreements import keeping as agreements
@@ -283,6 +286,15 @@ def available_moves(
         for key, what in accusations.to_tell(sim, c, others):
             if key not in plan.mentioned:
                 add(MoveKind.ACCUSE, f"Tell them {what}", ref=key)
+    for insight in advice.to_give(sim, c, plan.present):
+        ref = insight_key(insight.topic, insight.about)
+        if ref in plan.mentioned:
+            continue
+        add(
+            MoveKind.ADVISE,
+            f"Pass on what you have learned: {insight.text} ({advice.sure_words(sim, insight)})",
+            ref=ref,
+        )
     if convo is not None and sim.cfg.agreements.enabled:
         for key, value in agreements.word_facts(sim, c, plan.present):
             if key in plan.mentioned:
@@ -407,6 +419,9 @@ def _rule_turn(
         elif m.kind == MoveKind.ACCUSE:
             # News like that is hard to keep to oneself, above all for the victim.
             w = 1.1 * (0.5 + p.extraversion) * (0.7 + 0.6 * (1.0 - p.agreeableness))
+        elif m.kind == MoveKind.ADVISE:
+            n_advice = sum(1 for x in moves if x.kind == MoveKind.ADVISE)
+            w = sim.cfg.advice.weight * (0.5 + p.extraversion) / n_advice
         else:  # LEAVE
             w = max(0.0, 0.2 * turn * (1.3 - p.extraversion))
             if speaker.needs.social < 15:
@@ -488,6 +503,9 @@ def _rule_text(
         if heard:
             return f"I heard {subject} keeps their word."
         return f"{subject} kept their word with me."
+    if move.kind == MoveKind.ADVISE:
+        insight = speaker.insights.get(move.ref or "")
+        return advice.in_a_line(insight, rng.randrange(2)) if insight else "..."
     if move.kind == MoveKind.ACCUSE:
         what = accusations.in_words(sim, speaker, move.ref or "")
         first_hand = accusations.saw_it(speaker, move.ref or "")
@@ -652,7 +670,7 @@ def plan(sim: Simulation, convo: Conversation, speech: SpeechRound | None = None
         )
         if speaker.id not in state.spoken:
             state.spoken.append(speaker.id)
-        said = (MoveKind.SHARE, MoveKind.OPINION, MoveKind.WORD, MoveKind.ACCUSE)
+        said = (MoveKind.SHARE, MoveKind.OPINION, MoveKind.WORD, MoveKind.ACCUSE, MoveKind.ADVISE)
         if move.kind in said and move.ref:
             state.mentioned.append(move.ref)
         if move.kind == MoveKind.PROPOSE and move.ref:
@@ -739,6 +757,10 @@ def apply(sim: Simulation, convo: Conversation) -> None:
                 agreements.share_word(sim, speaker, sim.citizens[listener], t.ref)
         elif t.move == MoveKind.ACCUSE and t.ref:
             accusations.tell(sim, speaker, [sim.citizens[cid] for cid in t.listeners], t.ref)
+        elif t.move == MoveKind.ADVISE and t.ref:
+            advice.gave(sim)
+            for listener in t.listeners:
+                advice.take(sim, speaker, sim.citizens[listener], t.ref)
         elif t.move == MoveKind.ACCEPT and t.ref:
             form_offer(sim, convo, convo.offers[t.ref])
         elif t.move == MoveKind.DECLINE and t.ref:
@@ -887,6 +909,7 @@ def _notable_line(convo: Conversation, me: str) -> Turn | None:
         MoveKind.ASK_FOOD: 4,
         MoveKind.WORD: 3,
         MoveKind.ACCUSE: 4,
+        MoveKind.ADVISE: 3,
         MoveKind.SHARE: 3,
         MoveKind.OPINION: 3,
         MoveKind.CHAT: 1,

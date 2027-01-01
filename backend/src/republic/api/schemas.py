@@ -96,6 +96,8 @@ class CreateSimulation(BaseModel):
     theft: bool = False
     # Whether two people of the same sex can become partners (docs/SIMULATION_RULES.md §8).
     same_sex_partners: bool = False
+    # Whether people pass on what they learned (docs/SIMULATION_RULES.md §22).
+    advice: bool = False
     # Whether a council may pass laws that send thieves to jail, or to their death.
     jail: bool = False
     executions: bool = False
@@ -136,6 +138,7 @@ class NewTownDefaults(BaseModel):
     minds_wait: bool
     theft: bool
     same_sex_partners: bool = False
+    advice: bool
     jail: bool
     executions: bool
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
@@ -422,6 +425,8 @@ class HousingView(BaseModel):
 
 class InsightView(Insight):
     confidence: float  # 0..1: how sure they are of it
+    # Names of the people who told them (agents/advice.py), latest last.
+    told_by: list[str] = []
 
 
 class LifeStory(FinishedTickView):

@@ -73,6 +73,8 @@ export interface NewTown {
   theft: boolean;
   /** Whether two people of the same sex can become partners. */
   same_sex_partners: boolean;
+  /** Whether people pass on what they learned, and children learn from their parents. */
+  advice?: boolean;
   /** Whether a council may send thieves to jail, or to their death. */
   jail: boolean;
   executions: boolean;

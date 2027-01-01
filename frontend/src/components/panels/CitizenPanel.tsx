@@ -226,7 +226,7 @@ function Learned({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Learned from experience</CardTitle>
+        <CardTitle>{insights.some((i) => i.heard > 0) ? "Learned from experience and others" : "Learned from experience"}</CardTitle>
         {last && <span className="text-[10px] text-stone-500">last thought it over on {dayOf(last.tick)}</span>}
       </CardHeader>
       <CardContent className="space-y-1 text-[11px]">
@@ -237,7 +237,8 @@ function Learned({
               {i.own_words ? `“${i.text}”` : i.text}
             </span>
             <span className="ml-auto shrink-0 text-[10px] text-stone-500">
-              {i.times === 1 ? "once" : `${i.times} times`}
+              {i.times === 0 ? `told by ${i.told_by.at(-1) ?? "someone"}` : i.times === 1 ? "once" : `${i.times} times`}
+              {i.times > 0 && i.told_by.length > 0 && ` · told by ${i.told_by.at(-1)}`}
             </span>
           </div>
         ))}

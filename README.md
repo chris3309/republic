@@ -224,6 +224,7 @@ uv run republic run --citizens 40 --days 20 --government philosopher_king
 uv run republic run --days 5 --model-share 0.5               # half the citizens on model minds
 uv run republic run --days 20 --theft                        # people can steal, and be caught
 uv run republic run --days 30 --theft --jail --executions    # the council may also jail or execute thieves
+uv run republic run --days 20 --advice                       # people pass on what they learned
 uv run republic estimate-minds --citizens 20                 # model calls a day, and how long they take
 ```
 
@@ -245,15 +246,23 @@ send thieves to jail or to their death (on the start page: **Allow jail** and
 `DEFAULT_EXECUTIONS=true`). Many councils never pass them, and innocent people can be
 sentenced too.
 
+`--advice` lets people pass on what experience taught them: in conversation
+they tell each other which shop has food, where asking for work gets nowhere,
+who keeps their word and whether the council looks after people like them.
+Listeners take it on as far as they trust the speaker, and children learn from
+their parents. Off unless you ask for it: tick **People pass on what they
+learned** on the start page, send `"advice": true`, or set
+`DEFAULT_ADVICE=true`. Rules: [SIMULATION_RULES.md §22](docs/SIMULATION_RULES.md).
+
 ## Experiments
 
 Start one and read its results in the app: follow **experiments** on the start
 page. On the command line, `republic experiment` runs one town several ways
 (a baseline and variants) on several seeds, in parallel, and writes a comparison report with CSV and
-JSON data. There are seventeen presets, among them Garden of Eden, Tower of
+JSON data. There are eighteen presets, among them Garden of Eden, Tower of
 Babel, Ring of Gyges, Crime and Punishment, Veil of Ignorance, State of Nature, Automation,
-Philosopher King, Great Reset, Free Will, Minds, Rumours, Epidemic, Strangers and
-Drought. Batch runs always use the free mock provider.
+Philosopher King, Great Reset, Free Will, Minds, Rumours, Epidemic, Strangers,
+Drought and Word of mouth. Batch runs always use the free mock provider.
 
 ```bash
 cd backend

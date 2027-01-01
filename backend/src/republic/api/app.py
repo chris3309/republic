@@ -133,6 +133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             jail=settings.default_jail,
             executions=settings.default_executions,
         ),
+        default_advice=settings.default_advice,
         create_first_town=settings.create_first_town,
     )
     desk = ExperimentDesk(Path(settings.experiments_dir))
@@ -213,6 +214,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         config.minds.wait = body.minds_wait
         config.crime.enabled = body.theft
         config.demographics.same_sex_partners = body.same_sex_partners
+        config.advice.enabled = body.advice
         config.crime.jail = body.jail
         config.crime.executions = body.executions
         try:

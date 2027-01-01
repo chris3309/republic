@@ -126,6 +126,7 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
 | `epidemic` | baseline, epidemic, harsh_epidemic | Two people fall ill on day 10, and it spreads by contact; in the third town it is twice as hard on the body. 40 days. |
 | `strangers` | baseline, rich_stranger, poor_strangers | One person with 20,000 credits, or eight with 100 each, arrive on day 10. All three towns have spare houses. 40 days. |
 | `drought` | baseline, drought | Farms yield about a third from day 10 to day 24. 40 days. |
+| `word_of_mouth` | baseline, advice, advice_with_theft | People pass on what experience taught them and children learn from their parents (SIMULATION_RULES.md §22); in the third town people can also steal. 30 days. |
 
 `uv run republic experiment show NAME` prints any preset as JSON.
 
@@ -158,6 +159,9 @@ alive), `poorest_start_survival` (the fifth of founders who started poorest),
   against an epidemic. The numbers are made up, not those of a real illness.
 - **Strangers**: nobody treats a newcomer differently for being one.
 - **Drought**: only the farms suffer, and nobody lays in stores.
+- **Word of mouth**: advice is about what people learn from experience, never a
+  skill or a view of the world as a whole, and nobody gives false advice on
+  purpose. Founders are adults, so upbringing barely shows in 30 days.
 - All of them run on the mock provider by default.
 
 ## Writing your own

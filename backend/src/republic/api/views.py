@@ -83,7 +83,11 @@ def summary(
 def insight_views(sim: Simulation, c: Citizen) -> list[InsightView]:
     """What experience taught them, with what weighs most on their choices first."""
     views = [
-        InsightView(**i.model_dump(), confidence=round(confidence(i, sim.cfg.reflection), 4))
+        InsightView(
+            **i.model_dump(),
+            confidence=round(confidence(i, sim.cfg.reflection), 4),
+            told_by=[sim.name_of(pid) for pid in i.advisers],
+        )
         for i in c.insights.values()
     ]
     return sorted(views, key=lambda v: (-abs(v.value) * v.confidence, v.topic, v.about or ""))

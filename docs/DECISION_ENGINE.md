@@ -140,7 +140,13 @@ gets it. Every other option keeps half of the goal's own factor
 socialising, visiting, foraging and reading the notice board, for the shop,
 employer, place or person the insight is about (`agents/insight_choices.py`).
 Without experience of their own with it, half of a general insight counts. It
-never adds or removes an option.
+never adds or removes an option. With advice on (SIMULATION_RULES.md §22), an
+insight can rest partly or wholly on what others told them; it weighs the same
+way, but hearsay can bring it to a confidence of 0.5 at most. The same section
+adds two kinds of insight outside Tier 2: what they learned about someone's word
+scales what that person promises them later in a deal on credit
+(`× (1 + 0.4 × leaning)`), and what they learned about the council adds a factor
+`experience` (`0.4 × leaning`) to the daily civic view.
 
 **Illness** (SIMULATION_RULES.md §20) adds one factor, `ill`, for those who have it
 (`agents/illness_choices.py`): `+0.5 × severity` on sleep and rest, `−0.6 × severity`
@@ -370,7 +376,8 @@ else (an unoffered move, an absent addressee) and that line falls back to the
 rule-based speaker. The text is sanitised (control characters removed, 280
 characters) and is only shown and remembered: what changes the world is the
 move, applied by the engine (facts pass on through the gossip rules, food
-moves through the ledger only if the giver has it).
+moves through the ledger only if the giver has it, advice is taken on by the
+rules of SIMULATION_RULES.md §22 and in the engine's words).
 
 Deals follow the same rule. A `propose` move names one offer the engine
 built, with fixed terms (who gives what, when and where; described in plain
@@ -754,7 +761,11 @@ A model mind's lines are written by the model, up to `model_turns_per_day` a day
 for the town. Everyone else in the conversation uses the rule-based speaker, and
 so do conversations with a minor. A line has to be said within its tick, so with
 `minds.wait = false` this is the one thing a tick still waits for, at most
-`dialogue_seconds` (5) in all. A line is not asked for if the latest calls took
+`dialogue_seconds` (5) in all. With advice on (SIMULATION_RULES.md §22) the moves
+include up to two `advise` moves, each naming one of the insights the speaker is
+surest of, in their own words, and how sure they are: the model chooses whether to
+give one, and which, and words the line. What listeners take on is worked out by
+the engine from the speaker's insight, never from the line. A line is not asked for if the latest calls took
 longer than the time that is left, or while decisions are waiting for a free
 place at the model (`queue_full`): the rule-based speaker says it. So a model
 that needs more than a few seconds decides but does not speak, unless
