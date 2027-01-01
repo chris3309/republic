@@ -21,6 +21,7 @@ from republic.agents.citizen import (
     Needs,
     Personality,
     Reflection,
+    Sex,
     VentureDecision,
     VenturePlan,
 )
@@ -93,6 +94,8 @@ class CreateSimulation(BaseModel):
     minds_wait: bool = False
     # Whether people can steal (docs/SIMULATION_RULES.md §18).
     theft: bool = False
+    # Whether two people of the same sex can become partners (docs/SIMULATION_RULES.md §8).
+    same_sex_partners: bool = False
     # Whether people pass on what they learned (docs/SIMULATION_RULES.md §22).
     advice: bool = False
     # Whether a council may pass laws that send thieves to jail, or to their death.
@@ -114,6 +117,9 @@ class DrawnFounder(BaseModel):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
+    # About what they would be called if the other sex were picked for them.
+    other_first_name: str
     home: str
 
 
@@ -131,6 +137,7 @@ class NewTownDefaults(BaseModel):
     model_share: float
     minds_wait: bool
     theft: bool
+    same_sex_partners: bool = False
     advice: bool
     jail: bool
     executions: bool
@@ -185,6 +192,7 @@ class CitizenIdentity(BaseModel):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
     life_stage: str
     home_id: str
     appearance: Appearance
@@ -288,6 +296,7 @@ class FamilyView(BaseModel):
     children: list[PersonRef]
     # Simulated day (0-based) the expected child is due, if the citizen is expecting.
     expecting_due_day: int | None
+    carrying: bool = False  # she is the one expecting it
     family_plan: FamilyPlan | None
 
 
@@ -306,6 +315,7 @@ class FamilyMember(BaseModel):
     id: str
     name: str
     age: int
+    sex: Sex
     alive: bool
     life_stage: str
     occupation: str
@@ -427,6 +437,7 @@ class LifeStory(FinishedTickView):
     first_name: str
     last_name: str
     age: int
+    sex: Sex
     life_stage: str
     appearance: Appearance
     mind: Mind

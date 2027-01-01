@@ -14,7 +14,7 @@ import type {
   FamilyTie,
   SimulationSummary,
 } from "@/lib/types";
-import { cn, humanize } from "@/lib/utils";
+import { cn, humanize, sexWord } from "@/lib/utils";
 import { useFamilies } from "@/lib/viewCache";
 
 /** What every part of the panel needs to draw a person and react to a click. */
@@ -33,7 +33,8 @@ function find(town: Town, ids: string[]): FamilyMember[] {
 
 function ageOf(p: FamilyMember): string {
   if (!p.alive) return p.died_day === null ? "died" : `died day ${p.died_day + 1}`;
-  return p.life_stage === "adult" ? `${p.age}` : `${p.age}, ${humanize(p.life_stage)}`;
+  const sex = sexWord(p.sex, p.life_stage);
+  return p.life_stage === "adult" ? `${p.age}, ${sex}` : `${p.age}, ${sex}, ${humanize(p.life_stage)}`;
 }
 
 function homeOf(p: FamilyMember): string {

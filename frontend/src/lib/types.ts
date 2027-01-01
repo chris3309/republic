@@ -40,6 +40,8 @@ export interface NewTownDefaults {
   minds_wait: boolean;
   /** Whether people can steal. */
   theft: boolean;
+  /** Whether two people of the same sex can become partners (they can't have children). */
+  same_sex_partners: boolean;
   /** Whether people pass on what they learned. */
   advice: boolean;
   /** Whether a council may pass laws that send thieves to jail, or to their death. */
@@ -56,6 +58,7 @@ export interface ChosenFounder {
   first_name: string | null;
   last_name: string | null;
   age: number | null;
+  sex: Sex | null;
 }
 
 /** Someone a seed would put into a new town, before anything is picked for them. */
@@ -63,6 +66,9 @@ export interface DrawnFounder {
   first_name: string;
   last_name: string;
   age: number;
+  sex: Sex;
+  /** About what they would be called if the other sex were picked for them. */
+  other_first_name: string;
   home: string;
 }
 
@@ -109,6 +115,7 @@ export interface CitizenIdentity {
   first_name: string;
   last_name: string;
   age: number;
+  sex: Sex;
   life_stage: LifeStage;
   home_id: string;
   appearance: Appearance;
@@ -122,6 +129,9 @@ export type Mind = "rules" | "model";
 export type DecidedBy = "rules" | "model" | "cache" | "fallback";
 
 export type LifeStage = "infant" | "child" | "adolescent" | "adult";
+
+/** Set at founding, arrival or birth. Decides who can have a child with whom, and who carries it. */
+export type Sex = "female" | "male";
 
 export interface CitizenView {
   id: string;
@@ -410,6 +420,8 @@ export interface FamilyView {
   children: PersonRef[];
   /** Simulated day (0-based) the expected child is due, if expecting. */
   expecting_due_day: number | null;
+  /** She is the one expecting the child. */
+  carrying: boolean;
   family_plan: FamilyPlan | null;
 }
 
@@ -429,6 +441,7 @@ export interface FamilyMember {
   id: string;
   name: string;
   age: number;
+  sex: Sex;
   alive: boolean;
   life_stage: LifeStage;
   occupation: string;
@@ -804,6 +817,7 @@ export interface LifeStory extends FinishedTickView {
   first_name: string;
   last_name: string;
   age: number;
+  sex: Sex;
   life_stage: string;
   appearance: Appearance;
   mind: Mind;

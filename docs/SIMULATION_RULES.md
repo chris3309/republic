@@ -47,14 +47,25 @@ Movement:
 
 ## 3. Citizens
 
-- Identity: UUID, unique name, age (founders 18–74), home, household,
+- Identity: UUID, unique name, age (founders 18–74), sex, home, household,
   generated biography and appearance. Founders get a birth date spread through
   their year of age; citizens born during the run are described in §8.
-- Chosen names and ages (optional, `founders` in the config): the start page can
-  set the first name, last name and age (18–100) of any founder, by their place in
-  the list. Whatever is left out stays as the seed draws it. The draws are made
-  either way, so a choice for one person changes nobody else's name, character,
-  home or luck at the start. A drawn name that somebody picked for another person
+- Sex: female or male, set when a citizen is created and never changed. Every
+  founder, newcomer and newborn is female or male at even odds (50%), except a
+  founder whose sex was picked on the start page (below). These draws use their
+  own `sex` RNG stream, so picking one founder's sex changes nobody else's.
+  Women and men have first names from two lists of 40 (`agents/names.py`).
+  Sex decides who can have a child with whom, who carries it and until what
+  age (§8), and the words used for them (woman or man, girl or boy, she or he).
+  It changes no skill, trait, need (other than in pregnancy), wage or choice.
+  Towns saved before sexes existed get one from the first name, or, for a name
+  on neither list, from the id.
+- Chosen names, ages and sexes (optional, `founders` in the config): the start
+  page can set the first name, last name, age (18–100) and sex of any founder, by
+  their place in the list. Whatever is left out stays as the seed draws it. The
+  draws are made either way, so a choice for one person changes nobody else's
+  name, character, home or luck at the start. A founder given the other sex gets
+  the first name at the same place on the other list. A drawn name that somebody picked for another person
   gives way to the next one on the list. Housemates with the same last name are
   family, picked or drawn. Founders are always adults: a child would have no
   parents in town.
@@ -71,7 +82,7 @@ Movement:
 
 | Need | Direction | Per tick |
 |------|-----------|----------|
-| Hunger | higher is worse | +1.2 awake, +0.45 asleep (×0.5 infants, ×0.7 children, ×0.9 adolescents); a meal removes 34 |
+| Hunger | higher is worse | +1.2 awake, +0.45 asleep (×0.5 infants, ×0.7 children, ×0.9 adolescents, ×1.1 a woman expecting a child); a meal removes 34 |
 | Energy | higher is better | −1.05 awake, −0.35 extra while working, +2.4 asleep, +0.4 resting |
 | Social | higher is worse | +0.7 × (0.5 + extraversion) while awake and not talking; a conversation removes 22 × (0.6 + 0.4 × quality) (see §5) |
 | Health | higher is better | see below |
@@ -438,7 +449,8 @@ engine without it. Draws use the `demographics` RNG stream.
 
 - Attachment (0..1) is a directional part of a relationship. It only exists
   between two **adults** who are not close kin (recorded family, parents,
-  children, siblings). Children never gain attachment and cannot be proposed
+  children, siblings), and only between a woman and a man unless
+  `same_sex_partners` is on (off by default; a checkbox on the start page). Children never gain attachment and cannot be proposed
   to; the invariant checks enforce this.
 - After each conversation (§5), for every eligible pair present, the
   quality is the mean tone of the lines between them, weighted like the
@@ -471,17 +483,22 @@ engine without it. Draws use the `demographics` RNG stream.
 
 ### Children
 
-- A couple can conceive only when both partners are adults aged 18–45,
-  neither is already expecting, their youngest child is at least 1.5 years
-  old, and **both** decide that day that they want a child (DECISION_ENGINE.md
-  §3, family planning). Conception then happens with a daily chance equal to
-  a yearly 85%. Pregnancy is recorded for the couple; who carries is not
-  modelled.
-- Birth comes 0.75 years later (9 days by default), at day start. If both
-  parents have died, the pregnancy is lost.
-- The newborn starts with no money and no food (nothing is created), lives in
-  the first living parent's house, takes one parent's surname, and is linked
-  as family to parents, siblings and grandparents.
+- A couple can conceive only when they are a woman and a man, she is 18–45
+  (`fertile_age_max`) and he is 18–60 (`male_fertile_age_max`), neither is
+  already expecting, their youngest child is at least 1.5 years old, and
+  **both** decide that day that they want a child (DECISION_ENGINE.md §3,
+  family planning). Two partners of the same sex never conceive. Conception
+  then happens with a daily chance equal to a yearly 85%. In the family-planning
+  utility, `time_left` counts the woman's remaining fertile years.
+- The mother carries the child: the pregnancy names her, is kept at her home,
+  and her hunger rises 1.1 times as fast (`pregnancy_hunger_factor`) until the
+  birth. If she dies before it is due, the child is lost with her (a
+  *pregnancy lost* event); if the father dies, the child is still born.
+- Birth comes 0.75 years later (9 days by default), at day start. The newborn
+  is a girl or a boy (§3), starts with no money and no food (nothing is
+  created), lives in the mother's house, takes one parent's surname, gets a
+  first name for their sex, and is linked as family to parents, siblings and
+  grandparents.
 - Inherited traits: each trait = `0.5 + 0.5 × (mean of parents − 0.5) +
   N(0, 0.12)`, clipped to 0..1 (regression towards the mean plus noise).
   Skin, hair and trousers colours come from one parent or the other.
@@ -507,6 +524,12 @@ engine without it. Draws use the `demographics` RNG stream.
 `births`, `children`, `adults`, `partnerships`, `pregnancies`, `mean_age`,
 `households`, `mean_household_size`, `deaths_old_age` (old age and natural
 causes) and `deaths_starvation`. `unemployment_rate` counts adults only.
+
+By sex: `female` and `male` (living people of all ages), `female_adults`,
+`male_adults`, `female_deaths`, `male_deaths`, `girls_born`, `boys_born`,
+`female_mean_age`, `male_mean_age`, `female_mean_balance`,
+`male_mean_balance`, `female_unemployment_rate` and `male_unemployment_rate`
+(adults; guards count as working).
 
 ## 9. Institutions and government
 

@@ -46,6 +46,7 @@ from republic.cognition.triggers import build_request, check_trigger, describe, 
 from republic.crime import guards, jail, justice, stealing, witnesses
 from republic.crime.record import describe_belief as describe_crime
 from republic.crime.record import guard_post, sentence_of
+from republic.demographics.births import lose_on_mother_death, mothers_to_be
 from republic.demographics.care import estate_heirs, feed_children, pass_on_estate
 from republic.demographics.daily import daily_demographics
 from republic.demographics.lifecycle import assign_birth_ticks, legacy_birth_ticks
@@ -234,7 +235,15 @@ def _first_people(config: SimulationConfig, rngs: RngStreams) -> tuple[Town, lis
     )
     town = generate_town(config.population, cap, rngs.world, extra_houses=extra)
     houses = town.by_kind(LocationKind.HOUSE)[:founder_houses]
-    return town, generate_citizens(config.population, houses, cap, rngs.init, config.founders)
+    people = generate_citizens(
+        config.population,
+        houses,
+        cap,
+        rngs.init,
+        config.founders,
+        sex_rng=rngs.sex,
+    )
+    return town, people
 
 
 def preview_founders(config: SimulationConfig) -> list[tuple[Citizen, str]]:
@@ -722,9 +731,10 @@ class Simulation:
 
         # 2. Needs.
         rough = housing_on(self)
+        carrying = mothers_to_be(self)  # looked up in only
         for c in self.alive:
             outside = rough and sleeps_rough(self, c) and sentence_of(self, c) is None
-            update_needs(c, self.cfg, sleeping_rough=outside)
+            update_needs(c, self.cfg, sleeping_rough=outside, carrying=c.id in carrying)
             self._check_wellbeing(c)
         jail.run(self)
 
@@ -895,6 +905,7 @@ class Simulation:
             data={"cause": cause, "age": c.age, "balance": c.balance, "food": c.food},
             importance=1.0,
         )
+        lose_on_mother_death(self, c)
         if self.cfg.businesses.enabled:
             # Before the estate passes, so a wind-down's proceeds go with it.
             enterprise.owner_died(self, c)

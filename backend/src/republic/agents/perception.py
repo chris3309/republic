@@ -150,6 +150,7 @@ def citizen_context(sim: Simulation, c: Citizen, tags: list[str]) -> CitizenCont
     return CitizenContext(
         name=c.name,
         age=c.age,
+        sex=c.sex.value,
         occupation=(
             f"owner of {employer.name}"
             if employer is not None and employer.owner_id == c.id

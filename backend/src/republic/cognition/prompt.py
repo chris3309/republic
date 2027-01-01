@@ -37,6 +37,7 @@ def user_message(request: CognitionRequest) -> str:
     about: dict[str, Any] = {
         "name": ctx.name,
         "age": ctx.age,
+        **({"sex": ctx.sex} if ctx.sex else {}),
         "occupation": ctx.occupation,
         "time": ctx.time_of_day,
         "location": ctx.location,

@@ -37,9 +37,9 @@ docker compose up --build
 ```
 
 Then open http://localhost:3000. The start page explains the main settings
-(citizens, seed, government, theft, model minds, speed) and founds the town when you
-press **Found the town**; towns you already have are listed beside it. Tick
-**Choose names and ages** there to name the first citizens yourself. Set
+(citizens, partners of the same sex, seed, government, theft, model minds, speed) and founds the
+town when you press **Found the town**; towns you already have are listed beside it.
+Tick **Choose names, ages and sexes** there to name the first citizens yourself. Set
 `CREATE_FIRST_TOWN=true` to have the server create and run a 20-citizen town by
 itself instead. Data lives in PostgreSQL (the image includes pgvector for later).
 

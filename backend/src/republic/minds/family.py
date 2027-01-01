@@ -71,7 +71,7 @@ def _other(sim: Simulation, c: Citizen, data: Data) -> Citizen | None:
     other = sim.citizens.get(str(data["other"]))
     if other is None or c.partner_id is not None or other.partner_id is not None:
         return None
-    return other if partnership.eligible_pair(c, other) else None
+    return other if partnership.may_partner(sim, c, other) else None
 
 
 def _how_they_match(sim: Simulation, c: Citizen, other: Citizen) -> list[str]:

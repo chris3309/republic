@@ -191,6 +191,7 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
   const [percent, setPercent] = useState(Math.round(defaults.model_share * 100));
   const [waits, setWaits] = useState(defaults.minds_wait);
   const [theft, setTheft] = useState(defaults.theft);
+  const [sameSex, setSameSex] = useState(defaults.same_sex_partners);
   const [advice, setAdvice] = useState(defaults.advice);
   const [jail, setJail] = useState(defaults.jail);
   const [executions, setExecutions] = useState(defaults.executions);
@@ -221,6 +222,7 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
         model_share: percent / 100,
         minds_wait: percent > 0 && waits,
         theft,
+        same_sex_partners: sameSex,
         advice,
         jail: theft && jail,
         executions: theft && executions,
@@ -294,15 +296,32 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
             <input
               type="checkbox"
               className="mt-0.5 accent-amber-200"
+              checked={sameSex}
+              onChange={(e) => setSameSex(e.target.checked)}
+            />
+            Partners of the same sex
+          </label>
+          <p className="mt-1 pl-5 text-[11px] leading-relaxed text-stone-400">
+            {sameSex
+              ? "Any two adults who grow close can become partners. Two partners of the same sex can't have children together."
+              : "Partnerships form between a woman and a man only."}{" "}
+            A child needs a mother and a father, and the mother carries it.
+          </p>
+        </div>
+        <div>
+          <label className="flex items-start gap-2 text-xs font-medium text-stone-200">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-amber-200"
               checked={choosing}
               onChange={(e) => setChoosing(e.target.checked)}
             />
-            Choose names and ages
+            Choose names, ages and sexes
           </label>
           <p className="mt-1 pl-5 text-[11px] leading-relaxed text-stone-400">
             {choosing
               ? `These are the people the seed draws, home by home. Type over whatever you like; what you leave empty stays as it is. Founders are adults, from ${defaults.min_founder_age} to ${defaults.max_founder_age}. People who share a home and a last name are family.`
-              : "The seed decides who founds the town. Tick this to see them and to give some or all of them a name and an age."}
+              : "The seed decides who founds the town, each a woman or a man at even odds. Tick this to see them and to give some or all of them a name, an age and a sex."}
           </p>
         </div>
         {choosing && (

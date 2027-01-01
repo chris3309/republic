@@ -44,6 +44,7 @@ class BiographyRequest(BaseModel):
     tick: int
     trigger: str = "biography"
     name: str
+    pronouns: str = ""  # "she/her" or "he/him", so the story gets them right
     alive: bool
     notes: list[Note]  # oldest first
     max_tokens: int
@@ -54,9 +55,10 @@ class BiographyRequest(BaseModel):
 
 def user_message(request: BiographyRequest) -> str:
     now = "is still alive" if request.alive else "has died"
+    pronouns = f" ({request.pronouns})" if request.pronouns else ""
     return "\n".join(
         [
-            f"Notes about {request.name}, who {now}:",
+            f"Notes about {request.name}{pronouns}, who {now}:",
             *(f"- Day {n.day}: {n.text}" for n in request.notes),
             f"Write the life story of {request.name} so far.",
             'Answer: {"biography": "<one paragraph>"}',
