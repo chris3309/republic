@@ -11,6 +11,8 @@ feeds them whenever they get hungry, from the moment they are sentenced: out of
 its own store of food, or else with a meal bought from its treasury. Only if it
 has neither do they pay for it themselves. Nobody is starved in jail: someone who
 is starving, and whom nobody can feed, is let go.
+
+Nobody is executed while she is expecting a child: it waits until the child is born.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from republic.crime import lawbook
 from republic.crime.models import Prisoner, Theft
 from republic.crime.notices import post_notices
 from republic.crime.record import EXECUTED_KEY, goods, sentence_of, theft_by_id
+from republic.demographics.births import carrying
 from republic.economy.business import Business
 from republic.economy.ledger import FOOD
 from republic.events.models import EventType
@@ -87,11 +90,15 @@ def put_up(sim: Simulation) -> Location | None:
 # -- going in ------------------------------------------------------------------------
 
 
-def execution_tick(sim: Simulation) -> int:
-    """Noon of the next day."""
+def execution_tick(sim: Simulation, c: Citizen) -> int:
+    """Noon of the next day, or of the day after the child she carries is due:
+    it is born on the morning of that day at the latest."""
     clock = sim.clock
-    minutes = 24 * 60 - clock.minute_of_day + NOON
-    return clock.tick - (-minutes // clock.tick_minutes)  # rounded up
+    child = carrying(sim, c)
+    start = clock.tick if child is None else max(clock.tick, child.due_tick)
+    at = clock.time_at(start)
+    minutes = 24 * 60 - (at.hour * 60 + at.minute) + NOON
+    return start - (-minutes // clock.tick_minutes)  # rounded up
 
 
 def lock_up(
@@ -113,7 +120,7 @@ def lock_up(
         held.jail_until_tick, held.jail_theft_id = held.until_tick, held.theft_id
     held.theft_id, held.institution_id, held.to_die = theft.id, inst_id, to_die
     if to_die:
-        held.until_tick = execution_tick(sim)
+        held.until_tick = execution_tick(sim, c)
     else:
         held.until_tick += days * sim.clock.ticks_per_day
     # Whatever they were doing is over, sleep included.
@@ -217,7 +224,10 @@ def run(sim: Simulation) -> None:
             else:
                 release(sim, c, "the law was repealed")
         elif sim.clock.tick >= held.until_tick:
-            if held.to_die:
+            if held.to_die and carrying(sim, c) is not None:
+                # Sentenced in a town saved before executions waited for a birth.
+                held.until_tick = execution_tick(sim, c)
+            elif held.to_die:
                 _execute(sim, held, c)
             else:
                 release(sim, c, "they had served their time")

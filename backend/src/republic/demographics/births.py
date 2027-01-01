@@ -72,6 +72,12 @@ def mother_of(sim: Simulation, preg: Pregnancy) -> Citizen:
     return next((p for p in parents if p.is_female), parents[0])
 
 
+def carrying(sim: Simulation, c: Citizen) -> Pregnancy | None:
+    """The child she is expecting, if she is the one who carries it."""
+    preg = expecting(sim, c)
+    return preg if preg is not None and mother_of(sim, preg).id == c.id else None
+
+
 def mothers_to_be(sim: Simulation) -> set[str]:
     """Ids of the women expecting a child now. For lookups only, never iterate it."""
     return {mother_of(sim, p).id for p in sim.state.pregnancies}

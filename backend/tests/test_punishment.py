@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from republic.agents.actions import Action, ActionKind
-from republic.agents.citizen import Activity, Citizen, LifeStage
+from republic.agents.citizen import Activity, Citizen, LifeStage, Sex
 from republic.agents.crime_choices import fear_of_punishment
 from republic.agents.observe_choices import decision_observation
 from republic.agents.perception import read_notice_board
@@ -38,6 +38,7 @@ from republic.minds.words import about
 from republic.simulation.config import MindsConfig, SimulationConfig
 from republic.simulation.engine import Simulation
 from republic.simulation.invariants import check_invariants
+from republic.simulation.state import Pregnancy
 from republic.world.grid import LocationKind
 from test_agreements import adults, give
 from test_justice import convince, council, money
@@ -283,6 +284,65 @@ def test_an_execution_waits_until_noon_of_the_next_day() -> None:
     assert sim.citizens[theft.victim_id].beliefs[EXECUTED_KEY + theft.id].value == 1
     assert "execution" in [n.kind for n in sim.state.notices if n.business_id == theft.id]
     assert check_invariants(sim) == []
+
+
+def condemned_mother_to_be(days: int) -> tuple[Simulation, Theft, Citizen]:
+    """A woman sentenced to death, with a child due in some days."""
+    sim = harsh()
+    sim.cfg.crime.notice_here = 0.0
+    inst = council(sim)
+    give_money(sim, inst, 3000)
+    pass_law(sim, inst, "theft_death", after=1)
+    theft, _ = robbery(sim)
+    thief = sim.citizens[theft.thief_id]
+    father = next(c for c in adults(sim, 12) if c.id not in (thief.id, theft.victim_id))
+    thief.sex, father.sex = Sex.FEMALE, Sex.MALE
+    tick = sim.clock.tick
+    sim.state.pregnancies = [
+        Pregnancy(
+            id="expected",
+            parent_ids=[father.id, thief.id],
+            mother_id=thief.id,
+            home_id=thief.home_id,
+            conceived_tick=tick - DAY,
+            due_tick=tick + days * DAY,
+        )
+    ]
+    convince(sim, theft, thief.id, 5)
+    assert justice.consider(sim, theft)
+    return sim, theft, thief
+
+
+def test_an_execution_waits_for_a_birth() -> None:
+    sim, theft, thief = condemned_mother_to_be(days=3)
+    held = sentence_of(sim, thief)
+    assert theft.to_die and held is not None
+    when = sim.clock.time_at(held.until_tick)
+    assert (when.hour, when.minute) == (12, 0)
+    assert (when.date() - sim.clock.now.date()).days == 4
+    assert "once her child is born" in said(sim, EventType.THEFT_PUNISHED)[-1]
+    until(sim, held.until_tick)
+    assert thief.alive and len(thief.children_ids) == 1 and sim.state.pregnancies == []
+    sim.step()
+    assert not thief.alive and sim.citizens[thief.children_ids[0]].alive
+    assert sim.state.demography.pregnancies_lost == 0
+    assert check_invariants(sim) == []
+
+
+def test_a_sentence_from_before_executions_waited_is_put_off_too() -> None:
+    sim, _, thief = condemned_mother_to_be(days=3)
+    held = sentence_of(sim, thief)
+    assert held is not None
+    right = held.until_tick
+    held.until_tick = sim.clock.tick + DAY
+    sim.run(DAY + 1)
+    assert thief.alive and held.until_tick == right
+
+
+def test_a_father_to_be_is_not_spared() -> None:
+    sim, _, thief = condemned_mother_to_be(days=3)
+    father = sim.citizens[sim.state.pregnancies[0].parent_ids[0]]
+    assert jail.execution_tick(sim, father) < jail.execution_tick(sim, thief)
 
 
 def test_repealing_the_law_in_time_saves_them() -> None:

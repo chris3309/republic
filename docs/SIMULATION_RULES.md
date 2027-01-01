@@ -1663,7 +1663,9 @@ Someone who is starving, and whom nobody can feed, is let go. So is everyone as
 soon as the law is repealed.
 
 **Executions** are carried out at noon on the day after the sentence, by the
-engine, as a death with the cause `execution`. Until then they are held in jail,
+engine, as a death with the cause `execution`. A woman who is expecting a child is
+not executed before it is born: it waits until noon on the day after the child is
+due. Until then they are held in jail,
 and a repeal saves them. Someone who was already in jail when they were sentenced to
 death then serves the rest of that time, as long as jail is still the law
 (`execution_called_off`). Their estate passes on like any other. If it was somebody
