@@ -62,11 +62,11 @@ export function TopBar({
             <Pause className="h-3.5 w-3.5" /> Pause
           </Button>
         ) : (
-          <Button variant="default" onClick={() => onControl("resume")} title="Play">
+          <Button variant="default" onClick={() => onControl("resume")} disabled={!!summary?.failure} title="Play">
             <Play className="h-3.5 w-3.5" /> Play
           </Button>
         )}
-        <Button onClick={() => onControl("step")} title="Advance one tick">
+        <Button onClick={() => onControl("step")} disabled={!!summary?.failure} title="Advance one tick">
           <SkipForward className="h-3.5 w-3.5" /> Step
         </Button>
         <div className="ml-2 flex items-center gap-0.5 rounded-md border border-stone-800 p-0.5">

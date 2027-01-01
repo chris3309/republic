@@ -63,6 +63,7 @@ from republic.events.models import Event, EventCategory, EventType
 from republic.persistence.repository import Repository, create_schema, make_engine
 from republic.simulation.config import CrimeConfig, MindsConfig, SimulationConfig, government_preset
 from republic.simulation.engine import preview_founders
+from republic.simulation.runner import TownFailedError
 from republic.story.build import Told
 from republic.story.facts import StoryFacts
 from republic.story.models import Summary
@@ -371,16 +372,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def control(sim_id: str, body: ControlRequest) -> SimulationSummary:
         m = managed(sim_id)
         ctl = m.controller
-        if body.action == "pause":
-            # Answers at once; a tick already running finishes first.
-            ctl.pause()
-        elif body.action == "resume":
-            ctl.resume()
-        elif body.action == "step":
-            ctl.pause()
-            for _ in range(body.steps):
-                await ctl.step()
-        elif body.action == "speed":
+        try:
+            if body.action == "pause":
+                # Answers at once; a tick already running finishes first.
+                ctl.pause()
+            elif body.action == "resume":
+                ctl.resume()
+            elif body.action == "step":
+                ctl.pause()
+                for _ in range(body.steps):
+                    await ctl.step()
+        except TownFailedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        if body.action == "speed":
             if body.speed is None:
                 raise HTTPException(status_code=422, detail="speed is required")
             try:
@@ -403,6 +407,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def save_snapshot(sim_id: str, body: SnapshotRequest) -> SnapshotInfo:
         m = managed(sim_id)
         async with m.lock:
+            if m.controller.failure is not None:
+                raise HTTPException(
+                    status_code=409, detail="this town stopped in the middle of a tick"
+                )
             m.flush()
             snap_id = m.save_snapshot(body.label)
             tick = m.sim.clock.tick

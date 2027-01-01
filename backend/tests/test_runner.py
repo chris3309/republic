@@ -9,7 +9,7 @@ import pytest
 
 from conftest import make_sim
 from republic.analytics.metrics import gini
-from republic.simulation.runner import SimulationController, run_headless
+from republic.simulation.runner import SimulationController, TownFailedError, run_headless
 
 
 def test_gini() -> None:
@@ -162,5 +162,30 @@ def test_the_controller_slows_the_town_down_for_the_model_and_says_so() -> None:
         assert told == [True, False]
         ctl.stop()
         await asyncio.wait_for(task, 3.0)
+
+    asyncio.run(scenario())
+
+
+def test_a_failed_tick_stops_the_town_and_says_why() -> None:
+    async def scenario() -> None:
+        sim = make_sim(population=8)
+
+        def broken():  # type: ignore[no-untyped-def]
+            raise KeyError("word")
+
+        sim.step = broken  # type: ignore[method-assign]
+        ctl = SimulationController(sim, speed=64.0, running=True)
+        told: list[str | None] = []
+        ctl.on_failure = lambda: told.append(ctl.failure)
+        task = asyncio.create_task(ctl.run_forever())
+        await asyncio.sleep(0.2)
+        assert not task.done() and not ctl.running
+        assert told == ["KeyError: 'word'"]
+        with pytest.raises(TownFailedError):
+            ctl.resume()
+        with pytest.raises(TownFailedError):
+            await ctl.step()
+        ctl.stop()
+        await asyncio.wait_for(task, 1.0)
 
     asyncio.run(scenario())
