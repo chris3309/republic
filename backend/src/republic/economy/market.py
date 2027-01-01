@@ -366,6 +366,8 @@ def _roll_stats(sim: Simulation, biz: Business) -> None:
     biz.today = DailyStats()
     if sim.clock.tick > 0:
         biz.demand_ema = 0.7 * biz.demand_ema + 0.3 * y.units_sold
+        weight = sim.cfg.economy.profit_smoothing
+        biz.profit_ema = (1 - weight) * biz.profit_ema + weight * y.profit
         sim.emit(
             EventType.BUSINESS_REPORT,
             f"{biz.name}: revenue {y.revenue}, wages {y.wages_paid}, "
@@ -567,6 +569,11 @@ def _restock(sim: Simulation) -> None:
 
 
 def _adjust_wage(sim: Simulation, biz: Business) -> None:
+    """Wages follow recent profit, so savings alone never pay for a raise.
+
+    One day says little: a shop that restocks every other day looks profitable
+    in between. Hence the smoothed profit.
+    """
     cfg = sim.cfg.economy
     tm = sim.clock.tick_minutes
     employees = len(biz.member_ids)
@@ -574,10 +581,11 @@ def _adjust_wage(sim: Simulation, biz: Business) -> None:
     old = biz.wage_per_tick
     step = max(1, round(old * cfg.wage_adjust_rate))
     new = old
-    y = biz.yesterday
-    if runway < 2:
+    # With nobody on the payroll, a lower wage would save nothing.
+    losing = employees > 0 and biz.profit_ema < 0
+    if runway < 2 or losing:
         new = max(wage_floor(sim, biz), old - step)
-    elif runway > 10 and y.revenue > y.wages_paid + y.purchases:
+    elif runway > 10 and biz.profit_ema > 0:
         new = old + step
     # Laws in force (a minimum wage) override the business's own rule.
     new = max(new, wage_floor(sim, biz))

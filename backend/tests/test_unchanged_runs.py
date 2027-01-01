@@ -2,7 +2,7 @@
 
 Features that only experiments or model minds switch on (languages, for one)
 must not change a run that leaves them off. The fingerprints below were
-recorded from `main` at 39b804e, before the experiment runner was added. They
+recorded when wages began to follow recent profit (SIMULATION_RULES.md §4). They
 cover what happened, when, where and to whom, and every movement of money and
 goods. Exact decimals in event data are left out, since those may differ in
 their last digit between machines.
@@ -46,8 +46,8 @@ def fingerprint(population: int, seed: int, days: int, cognition: bool, theft: b
 @pytest.mark.parametrize(
     ("population", "seed", "cognition", "expected"),
     [
-        (20, 42, True, "b3e21e852aac147e"),  # mock provider
-        (15, 3, False, "20ba4cd72433352d"),  # cognition off
+        (20, 42, True, "f11eeb4574f6364f"),  # mock provider
+        (15, 3, False, "03827268239eca8b"),  # cognition off
     ],
 )
 def test_ordinary_runs_match_main(
@@ -57,5 +57,5 @@ def test_ordinary_runs_match_main(
 
 
 def test_towns_with_theft_match_main_unless_they_allow_jail_or_executions() -> None:
-    # Recorded from `main` at 622071f, before there were jails.
-    assert fingerprint(20, 42, days=5, cognition=True, theft=True) == "3d09378a96a3b3a6"
+    # Jail and executions are off here, as they are by default.
+    assert fingerprint(20, 42, days=5, cognition=True, theft=True) == "78e0503fbd9d0ccc"

@@ -69,6 +69,7 @@ class Business(Organization):
     production_progress: float = 0.0
     raw_progress: float = 0.0
     demand_ema: float = 0.0  # units sold per day, smoothed
+    profit_ema: float = 0.0  # revenue minus wages and purchases per day, smoothed
     today: DailyStats = Field(default_factory=DailyStats)
     yesterday: DailyStats = Field(default_factory=DailyStats)
     unpaid_reported_day: int = -1

@@ -70,6 +70,9 @@ class EconomyConfig(BaseModel):
     retail_markup: float = 0.6
     food_spoilage_per_day: float = 0.04
     wage_adjust_rate: float = 0.05
+    # Weight of the latest day in a business's smoothed profit, which its wages
+    # follow. 0.2 looks back over roughly the last week.
+    profit_smoothing: float = Field(default=0.2, gt=0.0, le=1.0)
     skill_gain_per_work_tick: float = 0.002
     missed_shifts_before_firing: int = 2
 
