@@ -101,8 +101,8 @@ def take(
         return False
     if listener.life_stage == LifeStage.INFANT or told.about == listener.id:
         return False
-    if listener.id in told.advisers:
-        return False  # their own advice, coming back to them
+    if listener.id in told.advisers or listener.id in told.sources:
+        return False  # their own advice, coming back to them, if by way of others
     tick = sim.clock.tick
     old = listener.insights.get(k)
     if old is not None:
@@ -125,6 +125,7 @@ def take(
     advisers[speaker.id] = tick
     while len(advisers) > ADVISERS_KEPT:
         del advisers[next(iter(advisers))]  # the earliest one
+    passed_on = [*(old.sources if old is not None else []), *told.sources, speaker.id]
     if old is None:
         evidence, value, times, formed = added, told.value, 0, tick
         heard, because, hops = added, [reason], told.hops + 1
@@ -148,6 +149,7 @@ def take(
         because=because,
         heard=round(min(heard, evidence), 4),
         advisers=advisers,
+        sources=list(dict.fromkeys(passed_on)),  # each once, in order
         hops=hops,
     )
     # Imported here: agents/reflection.py is the home of an insight's words.

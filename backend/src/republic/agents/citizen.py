@@ -337,6 +337,9 @@ class Insight(BaseModel):
     # Who told them, with the tick they last did: a dict keeps insertion order,
     # so the first key is the earliest of those still remembered.
     advisers: dict[str, int] = {}
+    # Everyone whose word is part of `heard`, at first or second hand: those who
+    # told them, those who told those, and so on. In the order they came in.
+    sources: list[str] = []
     # 0 when it rests on any experience of their own; otherwise how many
     # people it passed through to reach them (1: told by someone who lived it).
     hops: int = Field(default=0, ge=0)

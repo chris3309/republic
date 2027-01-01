@@ -1838,10 +1838,12 @@ here is random.
   alone, against 0.8 from experience). Someone who went through it eight times
   is not talked out of it by one friend.
 - **Not twice, and not back.** The same person's word on the same thing counts
-  again only after `retell_days` = 3 days. Advice is never taken back from
-  someone who was told it by the listener (the last 6 people who told them each
-  thing are remembered, *fixed*), so two friends cannot talk each other into
-  certainty.
+  again only after `retell_days` = 3 days (the last 6 people who told them each
+  thing are remembered, *fixed*). Nobody takes their own advice back: an insight
+  keeps the names of everyone whose word is part of it, at first or second hand
+  (`sources`), and none of them is told it again by its holder. So neither two
+  friends nor a whole circle can talk each other into certainty. The names go once
+  what was heard has faded away.
 - Nobody is advised about themselves (an insight about visiting a person is not
   taken on by that person), and infants take nothing on.
 - A **general** insight that was told ("asking for work gets me nowhere") is
@@ -1901,7 +1903,8 @@ Running totals `advice_given` (lines), `advice_taken` (listeners who took it on)
 in part on hearsay). The insights it forms count in `insights_formed` and
 `minds_changed` too. Invariants: an insight's `heard` is never more than its
 evidence or `most_heard`; one without experience of its own was told by
-someone; a general insight rests on two others or only on what was told.
+someone; nobody is among the `sources` of their own insight; a general insight
+rests on two others or only on what was told.
 
 ### Known limits
 
