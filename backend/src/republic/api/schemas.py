@@ -73,6 +73,8 @@ class SimulationSummary(BaseModel):
     cognition_provider: str = "mock"
     # Slower than `speed` at the moment, for the model to keep up with its questions.
     held_back: bool = False
+    # The error that stopped the town for good. It can go on from a snapshot.
+    failure: str | None = None
 
 
 # How many founders a new town may have.

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { CitizenPanel } from "@/components/panels/CitizenPanel";
 import { EconomyPanel } from "@/components/panels/EconomyPanel";
+import { FailureBanner } from "@/components/panels/FailureBanner";
 import { EventFeed } from "@/components/panels/EventFeed";
 import { FamiliesPanel } from "@/components/panels/FamiliesPanel";
 import { GovernmentPanel } from "@/components/panels/GovernmentPanel";
@@ -89,6 +90,7 @@ function Town({ simId, towns, first }: { simId: string; towns: Towns; first: str
         showLabels={showLabels}
         setShowLabels={setShowLabels}
       />
+      {state.summary?.failure && <FailureBanner summary={state.summary} failure={state.summary.failure} />}
       <div className="flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1 bg-[#0c0f13]">
           {world ? (

@@ -24,6 +24,8 @@ export interface SimulationSummary {
   cognition_provider: string;
   /** Slower than `speed` at the moment, for the model to keep up with its questions. */
   held_back: boolean;
+  /** The error that stopped the town for good. It can go on from a snapshot. */
+  failure: string | null;
 }
 
 /** Mirrors `NewTownDefaults`: what the start page suggests for a new town. */

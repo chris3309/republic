@@ -328,7 +328,8 @@ explains why. These are emergent results of the current rules, not targets.
 ## Using the app
 
 - **Top bar**: name (click it to switch towns or create one), simulated date and time, population, play/pause, single
-  step, speed (ticks per real second), settings (name labels; overlays for
+  step, speed (ticks per real second). If an error stops the town, a red bar shows
+  it and can take the town back to its last snapshot. Also settings (name labels; overlays for
   hunger, energy, loneliness and wealth).
 - **Town**: drag to pan, scroll to zoom, click a citizen or a building.
 - **Inspect**: identity, activity, position, needs, finances, goals (progress,
