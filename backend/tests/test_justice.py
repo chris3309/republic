@@ -15,7 +15,7 @@ from republic.agents.utility import score_candidates
 from republic.api.app import create_app
 from republic.api.settings import Settings
 from republic.api.views import citizen_detail, civic_overview, occupation
-from republic.crime import accusations, justice, stealing
+from republic.crime import accusations, guards, justice, stealing
 from republic.crime.models import Theft
 from republic.crime.record import FINED_KEY
 from republic.economy.business import BusinessStatus
@@ -289,7 +289,7 @@ def hire(sim: Simulation, inst: Institution) -> Citizen:
     law = inst.law_of("guards")
     assert law is not None
     for _ in range(50):  # applying comes down to a draw
-        justice.keep_guards(sim, inst, law)
+        guards.keep_guards(sim, inst, law)
         if sim.state.crime.guards:
             return sim.citizens[sim.state.crime.guards[0].citizen_id]
     raise AssertionError("nobody wanted the post")
@@ -311,7 +311,7 @@ def test_guards_are_hired_from_people_out_of_work_and_paid_for_their_rounds() ->
     assert any(s.kind == IntentionKind.PATROL for s in options)
 
     had, treasury = guard.balance, inst.balance
-    justice.patrol(sim, guard)
+    guards.patrol(sim, guard)
     assert (guard.balance, inst.balance) == (had + 5, treasury - 5)
     assert guard.activity == Activity.WORKING
     assert sim.state.crime.stats.guard_wages == 5
@@ -323,10 +323,10 @@ def test_only_guards_on_duty_can_patrol() -> None:
     inst = with_guards(sim)
     guard = hire(sim, inst)
     other = next(c for c in adults(sim, 12) if c.id != guard.id)
-    assert justice.validate_patrol(sim, other) == "not a town guard"
-    assert justice.validate_patrol(sim, guard) is None
+    assert guards.validate_patrol(sim, other) == "not a town guard"
+    assert guards.validate_patrol(sim, guard) is None
     sim.clock.tick += DAY // 2
-    assert justice.validate_patrol(sim, guard) == "outside duty hours"
+    assert guards.validate_patrol(sim, guard) == "outside duty hours"
 
 
 def test_a_guard_leaves_unpaid_or_for_other_work_or_when_the_law_goes() -> None:
@@ -337,16 +337,16 @@ def test_a_guard_leaves_unpaid_or_for_other_work_or_when_the_law_goes() -> None:
 
     guard = hire(sim, inst)
     sim.ledger.transfer(inst.id, guard.id, inst.balance, "test")
-    justice.patrol(sim, guard)
+    guards.patrol(sim, guard)
     assert sim.state.crime.guards[0].unpaid_ticks == 1
-    justice.keep_guards(sim, inst, law)
+    guards.keep_guards(sim, inst, law)
     assert sim.state.crime.guards == []  # and an empty treasury hires nobody new
     assert inst.set_aside == 0
 
     sim.ledger.transfer(guard.id, inst.id, 1000, "test")
     guard = hire(sim, inst)
     guard.employer_id = shop(sim).id
-    justice.keep_guards(sim, inst, law)
+    guards.keep_guards(sim, inst, law)
     assert guard.id not in [g.citizen_id for g in sim.state.crime.guards]
     guard.employer_id = None
 
@@ -408,7 +408,7 @@ def test_views_of_theft() -> None:
     innocent = adults(sim, 3)[2]
     convince(sim, theft, innocent.id, 4)
     town = civic_overview(sim).crime
-    assert town is not None and town.fines_in_force and town.believers_needed == 3
+    assert town is not None and town.punishments and town.believers_needed == 3
     seen = town.recent[0]
     assert (seen.thief.id, seen.victim_name, seen.outcome) == (
         theft.thief_id,

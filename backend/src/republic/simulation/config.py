@@ -305,6 +305,13 @@ class RulerMode(StrEnum):
     CITIZEN = "citizen"
 
 
+class FoundingLaw(BaseModel):
+    """A law a council has from the day it is founded (experiments)."""
+
+    rule_type: str  # see institutions/rules.py and crime/laws.py
+    params: dict[str, int]
+
+
 class InstitutionsConfig(BaseModel):
     """Councils founded by citizens. Documented in SIMULATION_RULES.md §9.
 
@@ -358,6 +365,9 @@ class InstitutionsConfig(BaseModel):
         "poor_relief",
         "food_aid",
     ]
+    # Laws every council starts with, without a vote. Its members can change or
+    # repeal them like any other.
+    founding_laws: list[FoundingLaw] = []
 
 
 GOVERNMENTS: tuple[str, ...] = ("free", "forbidden", "off", "philosopher_king", "ruler")
@@ -626,6 +636,10 @@ class CrimeConfig(BaseModel):
     sure_enough: float = Field(default=0.4, ge=0.0, le=1.0)
     # Days after a theft during which someone can still be fined for it.
     trial_days: int = Field(default=4, ge=1)
+    # Whether a council may pass laws that send thieves to jail, or to their
+    # death (crime/sentences.py). Off: it can only fine them.
+    jail: bool = False
+    executions: bool = False
     # When guards patrol.
     guard_start_minute: int = Field(default=9 * 60, ge=0, lt=24 * 60)
     guard_end_minute: int = Field(default=19 * 60, gt=0, le=24 * 60)

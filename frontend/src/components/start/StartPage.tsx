@@ -1,6 +1,7 @@
 "use client";
 
 import { Dices } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { SPEEDS } from "@/components/panels/TopBar";
@@ -62,6 +63,13 @@ export function StartPage() {
           <p className="mt-2 text-sm leading-relaxed text-stone-400">
             Choose how the town starts, then found it and watch. Only the speed can be changed once the town exists.
           </p>
+          <p className="mt-2 text-sm leading-relaxed text-stone-400">
+            Or run the same town several ways and compare:{" "}
+            <Link href="/experiments" className="text-amber-200 underline underline-offset-2 hover:text-amber-100">
+              experiments
+            </Link>
+            .
+          </p>
         </header>
 
         {!defaults ? (
@@ -107,10 +115,10 @@ const GOVERNMENTS: { value: Government; label: string; text: string }[] = [
   },
 ];
 
-const INPUT =
+export const INPUT =
   "mt-1 w-full rounded-md border border-stone-700 bg-stone-950 px-2 py-1.5 text-sm text-stone-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-200/60";
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-lg border border-stone-800 bg-stone-900/60 p-4">
       <h2 className="mb-3 text-[11px] font-semibold tracking-wider text-stone-400 uppercase">{title}</h2>
@@ -120,7 +128,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** A setting: its name, the control, and in plain words what it does. */
-function Setting({ label, help, children }: { label: ReactNode; help: ReactNode; children: ReactNode }) {
+export function Setting({ label, help, children }: { label: ReactNode; help: ReactNode; children: ReactNode }) {
   return (
     <div>
       <label className="block text-xs font-medium text-stone-200">
@@ -144,6 +152,33 @@ function randomSeed(): number {
   return Math.floor(Math.random() * 1_000_000);
 }
 
+function Punishment({
+  checked,
+  onChange,
+  label,
+  text,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  text: string;
+}) {
+  return (
+    <div>
+      <label className="flex items-start gap-2 text-xs font-medium text-stone-200">
+        <input
+          type="checkbox"
+          className="mt-0.5 accent-amber-200"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {label}
+      </label>
+      <p className="mt-0.5 pl-5 text-[11px] leading-relaxed text-stone-400">{text}</p>
+    </div>
+  );
+}
+
 function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: SimulationSummary[] }) {
   const router = useRouter();
   const [name, setName] = useState("Republic");
@@ -157,6 +192,8 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
   const [waits, setWaits] = useState(defaults.minds_wait);
   const [theft, setTheft] = useState(defaults.theft);
   const [sameSex, setSameSex] = useState(defaults.same_sex_partners);
+  const [jail, setJail] = useState(defaults.jail);
+  const [executions, setExecutions] = useState(defaults.executions);
   const [speed, setSpeed] = useState(defaults.speed);
   const [startRunning, setStartRunning] = useState(true);
   const running = towns.filter((t) => t.running);
@@ -185,6 +222,8 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
         minds_wait: percent > 0 && waits,
         theft,
         same_sex_partners: sameSex,
+        jail: theft && jail,
+        executions: theft && executions,
         founders: choosing ? chosenFounders(picks, people) : [],
         start: startRunning,
       });
@@ -339,6 +378,25 @@ function NewTownForm({ defaults, towns }: { defaults: NewTownDefaults; towns: Si
               ? "Citizens may take food or money when need or greed outweighs honesty and the fear of being caught. Witnesses talk, and sometimes the wrong person gets the blame. A council can pass fines, hire guards and spare the hungry."
               : "Nobody steals, however hungry or greedy they are."}
           </p>
+          {theft && (
+            <div className="mt-3 space-y-2 pl-5">
+              <Punishment
+                checked={jail}
+                onChange={setJail}
+                label="Allow jail"
+                text="The council may vote to lock thieves up for 2 or 5 days. The town gets a jail."
+              />
+              <Punishment
+                checked={executions}
+                onChange={setExecutions}
+                label="Allow executions"
+                text="The council may vote for the death penalty, for a first or a third theft. Innocent people can be executed too."
+              />
+              <p className="text-[11px] leading-relaxed text-stone-500">
+                Allowing them only lets the council decide. Many councils never pass such laws.
+              </p>
+            </div>
+          )}
         </div>
       </Section>
 

@@ -42,6 +42,9 @@ export interface NewTownDefaults {
   theft: boolean;
   /** Whether two people of the same sex can become partners (they can't have children). */
   same_sex_partners: boolean;
+  /** Whether a council may pass laws that send thieves to jail, or to their death. */
+  jail: boolean;
+  executions: boolean;
   /** The provider and model a new town would use, e.g. "mock" or "ollama:llama3.2:3b". */
   cognition_provider: string;
   /** Why that provider cannot be set up on the server, if it can't. */
@@ -79,7 +82,8 @@ export type LocationKind =
   | "square"
   | "wilds"
   | "lot"
-  | "vacant";
+  | "vacant"
+  | "jail";
 
 export interface Location {
   id: string;
@@ -834,6 +838,20 @@ export interface SuspectView {
   guilty: boolean;
 }
 
+export type TheftOutcome =
+  | "unpunished"
+  /** There was no law against theft when it happened. */
+  | "no_law"
+  | "forgiven"
+  | "warned"
+  | "fined"
+  | "jailed"
+  /** Sentenced to death, and still waiting. */
+  | "condemned"
+  /** Sentenced to death, but it was never carried out. */
+  | "reprieved"
+  | "executed";
+
 /** A theft as the engine recorded it, and what became of it. */
 export interface TheftView {
   id: string;
@@ -857,19 +875,31 @@ export interface TheftView {
   noticed: boolean;
   /** Most believed first. */
   suspects: SuspectView[];
-  /** "no_law": there was no law against theft when it happened. */
-  outcome: "unpunished" | "no_law" | "fined" | "forgiven";
+  /** For someone who was both fined and jailed (or worse), the harshest counts. */
+  outcome: TheftOutcome;
   /** Not always the thief. */
   punished: PersonRef | null;
   believers_then: number;
   fine: number;
   fine_paid: number;
+  jail_days: number;
 }
 
 export interface GuardView {
   person: PersonRef;
   since_tick: number;
   paid: number;
+}
+
+export interface PrisonerView {
+  person: PersonRef;
+  /** Simulated times. */
+  since: string;
+  /** When they are let go, or executed. */
+  until: string;
+  to_die: boolean;
+  /** Of what they were last sentenced for; null: too long ago to say. */
+  guilty: boolean | null;
 }
 
 /** One citizen and theft: what they did, what was done to them, what others think. */
@@ -881,7 +911,11 @@ export interface CrimeRecord {
   thought_a_thief_by: number;
   /** Wears the Ring of Gyges. */
   never_named: boolean;
+  /** Thefts they were found guilty of, rightly or not. */
+  convictions: number;
+  jail_terms: number;
   guard: GuardView | null;
+  prisoner: PrisonerView | null;
   /** As thief, victim or accused, latest first. */
   recent: TheftView[];
 }
@@ -898,16 +932,26 @@ export interface CrimeStats {
   wrongly_fined: number;
   fines_paid: number;
   forgiven: number;
+  warned: number;
   guard_wages: number;
+  convicted: number;
+  jailed: number;
+  wrongly_jailed: number;
+  condemned: number;
+  executed: number;
+  wrongly_executed: number;
+  jail_food: number;
   archived: number;
 }
 
 export interface CrimeOverview {
   stats: CrimeStats;
-  fines_in_force: boolean;
-  /** How many must be sure of the same person for a fine. */
+  /** The punishments that are law, e.g. "thieves are fined 200 credits". */
+  punishments: string[];
+  /** How many must be sure of the same person for a punishment. */
   believers_needed: number;
   guards: GuardView[];
+  prisoners: PrisonerView[];
   /** Latest first. */
   recent: TheftView[];
 }
@@ -1159,4 +1203,106 @@ export interface PerformanceReport extends ModelPerformance {
   tick: number;
   ticks: TickTimings;
   endpoints: EndpointTimings[];
+}
+
+/** One version of the town in a preset. The first is the baseline. */
+export interface ExperimentArm {
+  name: string;
+  description: string;
+  /** Shorter than this, its last change would never happen. */
+  min_days: number;
+}
+
+export interface ExperimentPreset {
+  name: string;
+  title: string;
+  question: string;
+  description: string;
+  population: number;
+  days: number;
+  seeds: number[];
+  arms: ExperimentArm[];
+}
+
+export type ExperimentState = "running" | "finished" | "stopped" | "failed";
+
+export interface ExperimentSummary {
+  id: string;
+  title: string;
+  question: string;
+  state: ExperimentState;
+  population: number;
+  days: number;
+  seeds: number[];
+  arms: string[];
+  runs_done: number;
+  runs_total: number;
+  /** null once finished. */
+  elapsed_seconds: number | null;
+  finished_at: string | null;
+  error: string | null;
+}
+
+/** One arm on one seed, done. */
+export interface FinishedRun {
+  arm: string;
+  seed: number;
+  population: number;
+  runtime_seconds: number;
+}
+
+/** A metric on the last day, over the seeds. */
+export interface Stat {
+  n: number;
+  mean: number;
+  sd: number;
+  min: number;
+  max: number;
+}
+
+/** Variant minus baseline, seed by seed. */
+export interface Difference {
+  n: number;
+  mean: number;
+  se: number | null;
+  /** At least twice its standard error, over three or more seeds. */
+  clear: boolean;
+}
+
+/** The part of `ArmSummary` (experiments/report.py) the page uses. */
+export interface ArmSummary {
+  arm: string;
+  description: string;
+  stats: Record<string, Stat>;
+  vs_baseline: Record<string, Difference>;
+  /** Seed -> first day that differs from the baseline, or null if none does. */
+  divergence: Record<string, number | null>;
+  /** Metric -> day -> mean over the seeds. */
+  trajectory: Record<string, Record<string, number>>;
+  interventions: string[];
+  invariant_violations: number;
+}
+
+/** The part of `Summary` (experiments/report.py) the page uses. */
+export interface Comparison {
+  description: string;
+  baseline: string;
+  metrics: string[];
+  arms: ArmSummary[];
+  /** Best first; empty if the experiment does not rank its arms. */
+  ranking: string[];
+  rank_by: string[];
+  limitations: string[];
+}
+
+export interface ExperimentView {
+  experiment: ExperimentSummary;
+  /** While it runs: the runs that are done. */
+  runs: FinishedRun[];
+  /** Once finished. */
+  comparison: Comparison | null;
+  /** Metric -> its name in words. */
+  labels: Record<string, string>;
+  /** The whole report, as Markdown. */
+  report: string | null;
 }

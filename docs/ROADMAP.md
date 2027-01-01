@@ -143,7 +143,8 @@
 - [x] Branching: arms continue a shared history from `branch_day`, or start from a saved snapshot, optionally reseeded
 - [x] Paired comparison reports (means, spreads, differences from the baseline with standard errors, trajectories, divergence day, followed citizens, rankings); CSV and JSON export
 - [x] Presets: Garden of Eden, Tower of Babel (with languages in conversations), Ring of Gyges, Veil of Ignorance, State of Nature, Automation, Philosopher King, Great Reset, Free Will
-- [ ] Experiments from the UI: start a batch, watch progress, read the report and open any run in the town view
+- [x] Experiments from the UI: start a preset with the arms, seeds, days and citizens of your choice, watch progress, stop it, read the comparison
+- [ ] Open any run of an experiment in the town view; build an experiment of your own in the UI
 - [ ] Parquet export; proper statistical tests
 
 ## Milestone 11: Fast tabs
@@ -187,7 +188,9 @@
 - [x] Laws a council can pass: fines, town guards and leniency for the hungry
 - [x] The Ring of Gyges hides thieves; presets "State of Nature" (with theft) and "Ring of Gyges with theft"
 - [x] Crime figures in the metrics, the Government tab, the inspector and experiment reports
-- [ ] Violence, prison or exile; laws against theft enforced by more than one council
+- [x] Jail and the death penalty, as laws a council can vote for in towns that allow them; preset "Crime and punishment"
+- [x] Laws a council starts with (`institutions.founding_laws`); preset "Punishment from the start"
+- [ ] Violence, exile; laws against theft enforced by more than one council
 
 ## Milestone 15: Planted rumours and shocks
 

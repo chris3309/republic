@@ -48,7 +48,7 @@ from republic.cognition.service import CognitionRecord
 from republic.economy.ledger import Transaction
 from republic.events.models import Event
 from republic.persistence.repository import Repository
-from republic.simulation.config import CognitionConfig, MindsConfig, SimulationConfig
+from republic.simulation.config import CognitionConfig, CrimeConfig, MindsConfig, SimulationConfig
 from republic.simulation.engine import Simulation, TickResult
 from republic.simulation.runner import SimulationController
 
@@ -310,7 +310,7 @@ class SimulationManager:
         default_speed: float = 2.0,
         provider_settings: ProviderSettings | None = None,
         default_minds: MindsConfig | None = None,
-        default_theft: bool = False,
+        default_crime: CrimeConfig | None = None,
         create_first_town: bool = False,
     ):
         self.repo = repo
@@ -318,7 +318,7 @@ class SimulationManager:
         # (the app's start page); on, the server creates and runs one itself.
         self.create_first_town = create_first_town
         self.default_minds = default_minds or MindsConfig()
-        self.default_theft = default_theft
+        self.default_crime = default_crime or CrimeConfig()
         # New simulations use the Tier 3 provider chosen in the environment;
         # resumed ones keep the provider saved in their snapshot.
         self.provider_settings = provider_settings or ProviderSettings()
@@ -374,16 +374,17 @@ class SimulationManager:
             tick_minutes=SimulationConfig().tick_minutes,
             model_share=self.default_minds.model_share,
             minds_wait=self.default_minds.wait,
-            theft=self.default_theft,
+            theft=self.default_crime.enabled,
+            jail=self.default_crime.jail,
+            executions=self.default_crime.executions,
             cognition_provider=provider_label(cognition),
             cognition_problem=setup_problem(cognition, self.provider_settings),
         )
 
     def _first_town(self) -> SimulationConfig:
         minds = self.default_minds.model_copy(deep=True)
-        config = SimulationConfig(population=self.default_population, minds=minds)
-        config.crime.enabled = self.default_theft
-        return config
+        crime = self.default_crime.model_copy(deep=True)
+        return SimulationConfig(population=self.default_population, minds=minds, crime=crime)
 
     def create(
         self, config: SimulationConfig, speed: float = 2.0, running: bool = True

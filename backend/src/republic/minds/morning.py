@@ -16,6 +16,7 @@ from republic.agents.observation import CitizenObservation
 from republic.agents.observe_choices import decision_observation
 from republic.agents.utility import acceptable_wage
 from republic.cognition.mind import AnswerForm
+from republic.crime.record import sentence_of
 from republic.memory.models import KnowledgeSource, MemoryKind
 from republic.memory.store import remember
 from republic.minds.assignment import uses_model
@@ -43,7 +44,7 @@ WORK, ATTEND, KEEP = IntentionKind.WORK, IntentionKind.ATTEND_MEETING, Intention
 def daily(sim: Simulation) -> None:
     for c in sim.alive:
         c.day_plan = None
-        if uses_model(sim, c):
+        if uses_model(sim, c) and sentence_of(sim, c) is None:  # prisoners have no plans
             decide_later(sim, c, "morning", None)
 
 

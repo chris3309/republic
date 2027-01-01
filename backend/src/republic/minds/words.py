@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Citizen, Personality
 from republic.agents.insight_choices import clearest
 from republic.agents.knowledge import expected_daily_food_cost
-from republic.crime.record import guard_post
+from republic.crime.record import guard_post, sentence_of
 from republic.demographics.care import dependants
 from republic.housing.registry import housing_on, sleeps_rough
 
@@ -93,6 +93,10 @@ def occupation(sim: Simulation, c: Citizen) -> str:
     return ("the owner of " if employer.owner_id == c.id else "working at ") + employer.name
 
 
+def _when(sim: Simulation, tick: int) -> str:
+    return f"{sim.clock.time_at(tick):%H:%M} on day {tick // sim.clock.ticks_per_day + 1}"
+
+
 def about(sim: Simulation, c: Citizen) -> list[str]:
     """Who they are and how they are doing. The same for every kind of question."""
     kids = len(dependants(sim, c))
@@ -116,6 +120,11 @@ def about(sim: Simulation, c: Citizen) -> list[str]:
         f"You have {count(c.balance, 'credit')} ({enough} of food) and {portions} of food.",
         " ".join([f"You are {feeling(c)}.", *family]),
     ]
+    held = sentence_of(sim, c)
+    if held is not None and held.to_die:
+        lines.append(f"You are in jail, to be executed at {_when(sim, held.until_tick)}.")
+    elif held is not None:
+        lines.append(f"You are in jail until {_when(sim, held.until_tick)}.")
     if c.illness is not None:
         days = (sim.clock.tick - c.illness.since_tick) / sim.clock.ticks_per_day
         since = "since today" if days < 1 else f"for {count(round(days), 'day')}"

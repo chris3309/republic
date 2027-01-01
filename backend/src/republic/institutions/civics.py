@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 from republic.agents.actions import Action, ActionKind
 from republic.agents.citizen import Activity, Citizen, IntentionKind
 from republic.agents.knowledge import money_need
-from republic.crime.laws import CRIME_LAWS
+from republic.crime.laws import crime_laws
 from republic.events.models import EventType
 from republic.institutions.models import (
     Ballot,
@@ -61,7 +61,7 @@ from republic.minds.assignment import uses_model
 from republic.minds.desk import decide_later
 from republic.minds.models import DecidedBy
 from republic.rumours import tracking
-from republic.simulation.config import RulerMode
+from republic.simulation.config import FoundingLaw, RulerMode
 from republic.simulation.rng import weighted_choice
 from republic.simulation.state import Notice
 from republic.world.grid import LocationKind
@@ -605,8 +605,58 @@ def found(
             tags=["civic", "council", inst.id],
             capacity=sim.cfg.memory.capacity,
         )
+    for given in sim.cfg.institutions.founding_laws:
+        _start_with(sim, inst, given)
     post_notices(sim)
     return inst
+
+
+def check_founding_laws(sim: Simulation) -> None:
+    """Refuse a config whose founding laws no council in this town could pass."""
+    for given in sim.cfg.institutions.founding_laws:
+        if given.rule_type not in rule_types(sim) or given.rule_type not in REGISTRY:
+            raise ValueError(f"a council in this town cannot have the law {given.rule_type!r}")
+        rule = REGISTRY[given.rule_type]
+        try:
+            rule.title(given.params)
+            given.params[rule.main_param]
+        except KeyError as exc:
+            raise ValueError(f"the founding law {given.rule_type!r} needs {exc}") from exc
+
+
+def _start_with(sim: Simulation, inst: Institution, given: FoundingLaw) -> None:
+    """Put a law in force that nobody voted on (an experiment's config)."""
+    tick, rule = sim.clock.tick, REGISTRY[given.rule_type]
+    value = given.params[rule.main_param]
+    law = Law(
+        id=f"{inst.id}-law-{inst.next_law_seq}",
+        rule_type=given.rule_type,
+        params=dict(given.params),
+        title=rule.title(given.params),
+        enacted_tick=tick,
+    )
+    inst.next_law_seq += 1
+    inst.laws.append(law)
+    inst.rules[law.rule_type] = law.title
+    sim.civic_stats.laws_enacted += 1
+    sim.emit(
+        EventType.LAW_ENACTED,
+        f"The {inst.name} starts out with a law: {law.title}.",
+        [],
+        inst.location_id,
+        data={
+            "institution_id": inst.id,
+            "law_id": law.id,
+            "rule_type": law.rule_type,
+            rule.main_param: value,
+        },
+        importance=0.9,
+    )
+    inst.record(tick, f"In force from the start: {law.title}")
+    rule.on_enact(sim, inst, law)
+    for cid in inst.member_ids:
+        key = f"law:{inst.id}:{law.rule_type}"
+        believe(sim.citizens[cid], key, value, KnowledgeSource.EXPERIENCE, tick)
 
 
 def join(sim: Simulation, inst: Institution, c: Citizen) -> None:
@@ -955,7 +1005,7 @@ class Option:
 
 def rule_types(sim: Simulation) -> list[str]:
     """The kinds of law the council can pass. Laws about theft need thefts."""
-    return [*sim.cfg.institutions.rule_types, *(CRIME_LAWS if sim.cfg.crime.enabled else ())]
+    return [*sim.cfg.institutions.rule_types, *crime_laws(sim)]
 
 
 def options_for(sim: Simulation, inst: Institution, view: Outlook) -> list[Option]:
