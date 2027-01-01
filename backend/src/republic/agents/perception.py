@@ -118,8 +118,10 @@ def read_notice_board(sim: Simulation, c: Citizen) -> int:
             "rent": f"rent:{notice.business_id}",
             "sale": f"sale:{notice.business_id}",
             "free": f"free:{notice.business_id}",
-            # Who was fined for theft: business_id holds the theft's id.
+            # Who was punished for theft: business_id holds the theft's id.
             "fine": f"fined:{notice.business_id}",
+            "jail": f"jailed:{notice.business_id}",
+            "execution": f"executed:{notice.business_id}",
         }.get(notice.kind) or civics.notice_key(notice)
         if key is None:
             continue

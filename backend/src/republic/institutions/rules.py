@@ -42,7 +42,14 @@ from republic.agents.knowledge import (
 )
 from republic.agents.observation import Traits
 from republic.agreements.keeping import is_immune
-from republic.crime.record import accusations, recent_losses, recent_thefts
+from republic.crime.record import (
+    EXECUTED_KEY,
+    JAILED_KEY,
+    accusations,
+    dear_ones_punished,
+    recent_losses,
+    recent_thefts,
+)
 from republic.economy.business import SHIFT, Business, BusinessKind
 from republic.economy.ledger import FOOD
 from republic.events.models import EventType
@@ -92,6 +99,10 @@ class Outlook:
     robbed: int = 0
     thefts_known: int = 0
     own_thefts: int = 0
+    # How much the people they know were jailed or executed mean to them, 0..1.5.
+    dear_ones_jailed: float = 0.0
+    dear_ones_executed: float = 0.0
+    harsher_laws: bool = False  # the town allows more than fines for theft
 
     def personal(self, credits_per_day: float) -> float:
         """Credits per day in support units (see the module docstring)."""
@@ -166,6 +177,9 @@ def outlook(sim: Simulation, c: Citizen, inst: Institution | None = None) -> Out
         thefts_known=len(accusations(c)),
         # Nobody will ever name them, so a law against theft is no risk to them.
         own_thefts=0 if is_immune(sim, c.id) else recent_thefts(sim, c),
+        dear_ones_jailed=dear_ones_punished(sim, c, JAILED_KEY),
+        dear_ones_executed=dear_ones_punished(sim, c, EXECUTED_KEY),
+        harsher_laws=sim.cfg.crime.jail or sim.cfg.crime.executions,
     )
 
 

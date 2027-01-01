@@ -168,7 +168,7 @@ def opinion_told(
 
 
 def fined(sim: Simulation, key: str, who: str) -> None:
-    """The council fined someone for a theft that never happened."""
+    """The council punished someone for a theft that never happened."""
     for plant in sim.state.planted:
         if plant.key == key:
             plant.fined_id = who

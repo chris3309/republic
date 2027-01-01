@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -30,6 +31,8 @@ from republic.cognition.performance import ModelPerformance
 from republic.crime.models import CrimeStats
 from republic.economy.business import PricingChoice
 from republic.events.models import Event
+from republic.experiments.job import FinishedRun
+from republic.experiments.report import Summary as Comparison
 from republic.housing.models import HousingPlan
 from republic.institutions.models import CivicStats, CivicView, Law
 from republic.memory.models import Belief, Memory
@@ -92,6 +95,9 @@ class CreateSimulation(BaseModel):
     theft: bool = False
     # Whether people pass on what they learned (docs/SIMULATION_RULES.md §22).
     advice: bool = False
+    # Whether a council may pass laws that send thieves to jail, or to their death.
+    jail: bool = False
+    executions: bool = False
     # Names and ages for the first founding citizens, in order. Optional, as is
     # each part of one.
     founders: list[ChosenFounder] = Field(default=[], max_length=MAX_POPULATION)
@@ -126,6 +132,8 @@ class NewTownDefaults(BaseModel):
     minds_wait: bool
     theft: bool
     advice: bool
+    jail: bool
+    executions: bool
     # The Tier 3 provider and model a new town would use, e.g. "mock" or
     # "ollama:llama3.2:3b", and why it could not be set up, if it can't.
     cognition_provider: str
@@ -447,6 +455,19 @@ class SuspectView(BaseModel):
     guilty: bool  # what the engine knows and the believers may not
 
 
+TheftOutcome = Literal[
+    "unpunished",
+    "no_law",
+    "forgiven",
+    "warned",
+    "fined",
+    "jailed",
+    "condemned",  # sentenced to death, and still waiting
+    "reprieved",  # sentenced to death, but it was never carried out
+    "executed",
+]
+
+
 class TheftView(BaseModel):
     """A theft as the engine recorded it, and what became of it."""
 
@@ -464,18 +485,28 @@ class TheftView(BaseModel):
     guard: PersonRef | None  # who saw it on duty
     noticed: bool  # whether the victim knows
     suspects: list[SuspectView]  # most believed first
-    # "no_law": there was no law against theft when it happened.
-    outcome: Literal["unpunished", "no_law", "fined", "forgiven"]
+    # "no_law": there was no law against theft when it happened. For someone
+    # who was both fined and jailed (or worse), the harshest counts.
+    outcome: TheftOutcome
     punished: PersonRef | None  # not always the thief
     believers_then: int  # when it was settled
     fine: int
     fine_paid: int
+    jail_days: int
 
 
 class GuardView(BaseModel):
     person: PersonRef
     since_tick: int
     paid: int
+
+
+class PrisonerView(BaseModel):
+    person: PersonRef
+    since: str  # simulated times
+    until: str  # when they are let go, or executed
+    to_die: bool
+    guilty: bool | None  # of what they were last sentenced for; None: long ago
 
 
 class CrimeRecord(BaseModel):
@@ -487,7 +518,10 @@ class CrimeRecord(BaseModel):
     fines_paid: int
     thought_a_thief_by: int  # people who believe they stole something lately
     never_named: bool  # wears the Ring of Gyges
+    convictions: int  # thefts they were found guilty of, rightly or not
+    jail_terms: int
     guard: GuardView | None
+    prisoner: PrisonerView | None
     recent: list[TheftView]  # as thief, victim or accused, latest first
 
 
@@ -495,9 +529,11 @@ class CrimeOverview(BaseModel):
     """Theft and justice in the whole town."""
 
     stats: CrimeStats
-    fines_in_force: bool
-    believers_needed: int  # how many must name the same person for a fine
+    # The punishments that are law, as people put it: "thieves are fined 200 credits".
+    punishments: list[str]
+    believers_needed: int  # how many must name the same person for a punishment
     guards: list[GuardView]
+    prisoners: list[PrisonerView]
     recent: list[TheftView]  # latest first
 
 
@@ -670,3 +706,74 @@ class PerformanceReport(ModelPerformance):
     tick: int  # ticks finished
     ticks: TickTimings
     endpoints: list[EndpointTimings]
+
+
+# -- experiments (api/experiments.py) --------------------------------------------
+
+
+class ExperimentArm(BaseModel):
+    """One version of the town in a preset. The first is the baseline."""
+
+    name: str
+    description: str
+    min_days: int  # shorter than this, its last change would never happen
+
+
+class ExperimentPreset(BaseModel):
+    name: str
+    title: str
+    question: str
+    description: str
+    population: int
+    days: int
+    seeds: list[int]
+    arms: list[ExperimentArm]
+
+
+Seed = Annotated[int, Field(ge=0, le=2**53)]  # as far as JavaScript counts exactly
+
+
+class StartExperiment(BaseModel):
+    """A preset, and what to change about it (None: as the preset has it)."""
+
+    preset: str
+    arms: list[str] | None = None  # the baseline always runs
+    seeds: list[Seed] = Field(min_length=1, max_length=20)
+    days: int | None = Field(default=None, ge=1, le=365)
+    population: int | None = Field(default=None, ge=MIN_POPULATION, le=MAX_POPULATION)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> StartExperiment:
+        if len(set(self.seeds)) != len(self.seeds):
+            raise ValueError("the same seed is given twice")
+        return self
+
+
+ExperimentState = Literal["running", "finished", "stopped", "failed"]
+
+
+class ExperimentSummary(BaseModel):
+    id: str
+    title: str
+    question: str
+    state: ExperimentState
+    population: int
+    days: int
+    seeds: list[int]
+    arms: list[str]
+    runs_done: int
+    runs_total: int
+    elapsed_seconds: float | None = None  # None once finished
+    finished_at: datetime | None = None
+    error: str | None = None
+
+
+class ExperimentView(BaseModel):
+    experiment: ExperimentSummary
+    # While it runs: the runs that are done, in the order they finished.
+    runs: list[FinishedRun] = []
+    # Once finished: the comparison, names for its metrics, and the whole report
+    # as Markdown.
+    comparison: Comparison | None = None
+    labels: dict[str, str] = {}
+    report: str | None = None

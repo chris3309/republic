@@ -523,6 +523,8 @@ engine only offers citizens civic actions and enforces what they decide.
   to one with the system switched off (tested).
 - `ruler` = `philosopher_king` or `citizen` installs a council at the start
   that decides by decree (experiments, see below).
+- `founding_laws` lists laws every council has from the day it is founded, without
+  a vote (experiments). Members can change or repeal them like any other law.
 - Presets: `--government free|forbidden|off|philosopher_king|ruler` on the
   CLI, `"government"` in `POST /api/simulations`.
 
@@ -1515,8 +1517,9 @@ with confidence and provenance like any other. What the engine knows
 
 ### Laws
 
-A council in such a town can also propose, vote on and repeal three laws
-(§9). Support grows with `worry` = `0.4 × thefts they lost by + 0.2 × thefts they
+A council in such a town can also propose, vote on and repeal the first three laws
+below (§9), and the last three where the town allows them (see *Jail and
+executions*). Support grows with `worry` = `0.4 × thefts they lost by + 0.2 × thefts they
 heard of`, at most 1. Members with thefts of their own on their conscience are
 less keen. Worry also makes people want a council in the first place (a factor
 `insecurity` of `0.4 × worry` in their civic view).
@@ -1525,10 +1528,13 @@ less keen. Worry also makes people want a council in the first place (a factor
 |---|---|---|
 | Fine for theft | 2 or 5 days of food, to the victim or the treasury | see below |
 | Town guards | one, or one per 25 people and one more, at the best wage they know | pays people to patrol |
-| Leniency for the hungry | hunger of at least 60 or 80; only once theft is fined | those that hungry when it happened are let off |
+| Leniency for the hungry | hunger of at least 60 or 80; only once theft is punished | those that hungry when it happened are let off everything |
+| Jail for theft | 2 or 5 days | see *Jail and executions* |
+| Death penalty for theft | for the first or the third theft | see *Jail and executions* |
+| Counting of old convictions | only once the death penalty asks for a third theft | see *Jail and executions* |
 
-**Punishment.** The council does not know who did it. It fines someone only
-when a fine for theft was in force at the time of the theft (new laws do not reach
+**Punishment.** The council does not know who did it. It punishes someone only
+when a punishment for theft was in force at the time of the theft (new laws do not reach
 back; a law that was replaced by one with another amount counts) and
 
 - a guard on duty saw it: at once; or
@@ -1537,7 +1543,8 @@ back; a law that was replaced by one with another amount counts) and
   `believers_share` = 15% of the other adults, each with a confidence of at least
   `sure_enough` = 0.4. The accused and the thief do not count.
 
-So an innocent can be fined, and a thief nobody saw is not. The fine is what the
+So an innocent can be punished, and a thief nobody saw is not. Every punishment that
+is law, both now and when it happened, applies. The fine is what the
 law says on that day. It moves through the ledger with the reason `theft_fine`, to
 the victim if the law says so and they are alive (or the shop is open), otherwise
 to the treasury. Someone who cannot pay it all pays what they have; the rest is
@@ -1554,10 +1561,89 @@ on patrol is paid from the treasury with the reason `guard_wage`. A guard leaves
 when they find other work, went unpaid the day before, or the law or their post
 goes.
 
+### Jail and executions
+
+Off by default, also in a town with theft: `crime.jail` and `crime.executions`
+let a council pass these laws, and nothing more. Whether it does is up to its
+members, and it can repeal them again. Turn them on under "People can steal" on
+the start page, with `republic run --theft --jail --executions`, or with `--set`.
+Without them runs are identical to a town with theft alone.
+
+**What people think of such laws** (support, as in §9). `worry` is the same as
+above. `harsh` is `days / 7` for jail, and for death `0.4 + 0.6 / n` where n is
+the theft it takes (1 or 3).
+
+| Factor | Jail | Death penalty |
+|---|---|---|
+| safety | `0.7 × worry × (0.5 + 0.5 × harsh)` | `worry × (0.5 + 0.5 / n)` |
+| order | `0.1 × conscientiousness − 0.15` | |
+| severity | `harsh × (0.4 × aggressiveness − 0.6 × empathy − 0.1)` | `0.5 × harsh × aggressiveness` |
+| mercy | | `−harsh × (0.3 + 1.1 × empathy + 0.3 × agreeableness)` |
+| own thefts (up to 3) | `−0.4 × thefts × (0.5 + harsh)` | `−0.6 × thefts × harsh` |
+| own people | `−0.6 × d` | `−1.2 × d` |
+| funding | half of what a day of meals weighs for any other law | |
+
+Whether old convictions count is a law of its own, on the table once the death
+penalty asks for a third theft: safety `0.5 × worry`, order
+`0.1 × conscientiousness − 0.15`, severity `0.3 × aggressiveness − 0.4 × empathy`
+and own thefts `−0.4 × thefts`.
+
+`d` (at most 1.5) is what the people they know to have been jailed, or executed,
+mean to them: 1 for themselves, family or a partner, otherwise their affinity. It
+counts for as long as the theft is on record.
+
+**The sentence.** Fines and jail go together. Death takes the place of jail, from
+the first or the third time someone is found guilty (`convictions`, which also
+counts wrongful ones). Only thefts committed since the death penalty became law
+count (replacing it by another version is no break), unless the council has also
+passed the law that old convictions count. Someone who already is in jail stays
+that much longer. A few people are never jailed or executed:
+
+- children;
+- whoever rules by decree;
+- someone who is the only adult a child has at home (jail only);
+- anybody, if there is no jail and no free lot or empty building to make one.
+
+If that leaves no punishment at all they are found guilty and let go with a
+warning (`theft_warned`).
+
+**The jail** stands on the lot furthest from the square, from the first day. In a
+town that only allows it later (an experiment), it is put up at the first sentence.
+It costs nothing and belongs to nobody.
+
+**Inside.** Prisoners walk there and stay. They can eat, sleep, rest and talk to
+whoever else is in there, and nothing else: the engine rejects any other action
+with "in jail". They miss work, appointments and meetings, with all that follows
+from it, and a guard loses the post. Couples have no children while one of them is
+in jail. They eat what they had on them; from a hunger of 50, and from the moment
+they are sentenced, the council feeds them a meal at a time (ledger reason
+`jail_food`): from its own store of food, or else bought from the cheapest seller
+with money from the treasury. They only pay for it themselves when it has neither.
+Someone who is starving, and whom nobody can feed, is let go. So is everyone as
+soon as the law is repealed.
+
+**Executions** are carried out at noon on the day after the sentence, by the
+engine, as a death with the cause `execution`. Until then they are held in jail,
+and a repeal saves them. Someone who was already in jail when they were sentenced to
+death then serves the rest of that time, as long as jail is still the law
+(`execution_called_off`). Their estate passes on like any other. If it was somebody
+else, or there had been no theft at all, the event log says so; nobody in town
+knows.
+
+**What people know and fear.** The victim, the guard, the household and anyone
+present learn of it at once, others from the notice board (three days) or from someone
+who passes on the accusation (beliefs `jailed:<id>` and `executed:<id>`). Every
+case someone heard of makes them think it likelier that thieves are caught. What
+holds them back is `1.6 × caught × hurts × (1.4 − 0.8 × risk tolerance)`, where
+`hurts` is the sum of `1 − exp(−fine / 7 meals)`, `1.2 × (1 − exp(−days / 3))` for
+jail and `2.5 × 0.5^(k − 1)` for death, k being how many more times they can
+still be caught before it kills them (1: the next time). As with fines, it is what
+they believe the law to be that counts.
+
 ### The Ring of Gyges
 
 Citizens in `agreements.reputation_immune` (§12) are never seen stealing, never
-suspected, never named in a retelling and never fined. They know it: being
+suspected, never named in a retelling and never punished. They know it: being
 watched, guards and punishment do not hold them back, only their conscience does.
 The theft itself is still recorded and noticed.
 
@@ -1566,13 +1652,16 @@ The theft itself is still recorded and noticed.
 `thefts`, `theft_worth`, `thefts_detected` (somebody saw who did it),
 `thefts_noticed` (the victim knows), `wrongly_blamed` (thefts for which someone
 believed it was an innocent person), `theft_fines`, `wrong_fines`,
-`theft_fines_paid`, `theft_forgiven` (all running totals) and `guards` (now, counted
-as employed). Thefts stay on record, and in people's minds, for `history_days` =
+`theft_fines_paid`, `theft_forgiven`, `jail_terms`, `wrong_jail_terms`, `executions`,
+`wrong_executions` (all running totals), `guards` (now, counted
+as employed) and `in_jail` (now). Thefts stay on record, and in people's minds, for `history_days` =
 10 days; the totals keep counting them.
 
 The invariants check that thefts add up with what citizens stole, fines with what
 they paid, that every fine paid has its transaction, and that guards are living
-adults with one post each.
+adults with one post each. Convictions and jail terms add up with those of the
+citizens, and executions with the deaths. Prisoners are living adults who were found
+guilty, each held once, and nobody is executed without having been sentenced to death.
 
 ## 19. Planted beliefs
 

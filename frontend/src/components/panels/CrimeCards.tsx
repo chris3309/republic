@@ -4,7 +4,15 @@ import { memo } from "react";
 import { LineChart } from "@/components/charts/LineChart";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { CrimeOverview, CrimeRecord, Metrics, PersonRef, TheftView } from "@/lib/types";
+import type {
+  CrimeOverview,
+  CrimeRecord,
+  Metrics,
+  PersonRef,
+  PrisonerView,
+  TheftOutcome,
+  TheftView,
+} from "@/lib/types";
 import { credits } from "@/lib/utils";
 
 type Select = (id: string) => void;
@@ -29,26 +37,51 @@ function times(n: number): string {
   return n === 1 ? "once" : `${n} times`;
 }
 
-/** What became of a theft: a fine, mercy, or nothing so far. */
+function days(n: number): string {
+  return n === 1 ? "1 day" : `${n} days`;
+}
+
+/** "5 (1 innocent)" */
+function withInnocents(all: number, innocent: number): string | number {
+  return innocent > 0 ? `${all} (${innocent} innocent)` : all;
+}
+
+const OUTCOME_COLOUR: Partial<Record<TheftOutcome, string>> = {
+  forgiven: "text-sky-200",
+  reprieved: "text-sky-200",
+  warned: "text-stone-300",
+  condemned: "text-rose-300",
+  executed: "text-rose-300",
+};
+
+/** What the sentence was, before the name of whoever got it. */
+function sentence(t: TheftView): string {
+  if (t.outcome === "forgiven") return "Let off because they were hungry";
+  if (t.outcome === "warned") return "Found guilty and let go with a warning";
+  const parts: string[] = [];
+  if (t.fine > 0) {
+    parts.push(
+      `fined ${credits(t.fine)}${t.fine_paid < t.fine ? ` (could pay ${credits(t.fine_paid)})` : ""}`,
+    );
+  }
+  if (t.jail_days > 0) parts.push(`sent to jail for ${days(t.jail_days)}`);
+  if (t.outcome === "condemned") parts.push("sentenced to death");
+  if (t.outcome === "reprieved") parts.push("sentenced to death, but it was not carried out");
+  if (t.outcome === "executed") parts.push("executed");
+  const text = parts.join(" and ") || "Punished";
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** What became of a theft: a punishment, mercy, or nothing so far. */
 function Outcome({ t, onSelect }: { t: TheftView; onSelect: Select }) {
   if (!t.punished) {
     const known = t.suspects.length > 0 && t.outcome === "no_law";
-    return known ? <div>Not fined: there was no law against theft then</div> : null;
+    return known ? <div>Not punished: there was no law against theft then</div> : null;
   }
   const guilty = t.punished.id === t.thief?.id;
   return (
-    <div className={t.outcome === "forgiven" ? "text-sky-200" : "text-amber-200"}>
-      {t.outcome === "forgiven" ? (
-        <>
-          Let off because they were hungry: <Name p={t.punished} onSelect={onSelect} />
-        </>
-      ) : (
-        <>
-          Fined {credits(t.fine)}
-          {t.fine_paid < t.fine && ` (could pay ${credits(t.fine_paid)})`}:{" "}
-          <Name p={t.punished} onSelect={onSelect} />
-        </>
-      )}
+    <div className={OUTCOME_COLOUR[t.outcome] ?? "text-amber-200"}>
+      {sentence(t)}: <Name p={t.punished} onSelect={onSelect} />
       {!guilty && <span className="text-rose-300"> · innocent</span>}
     </div>
   );
@@ -113,11 +146,29 @@ function Thefts({ thefts, onSelect }: { thefts: TheftView[]; onSelect: Select })
   );
 }
 
+/** Written like the clock in the top bar, e.g. "Tue, 5 Jan, 12:00". */
+function when(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** Until when someone is held, or when they are to be executed. */
+function fate(p: PrisonerView): string {
+  return p.to_die
+    ? `to be executed on ${when(p.until)}, unless the law is repealed first`
+    : `until ${when(p.until)}`;
+}
+
 /** For the citizen inspector: what they did, what was done to them, what others think. */
 export function CrimeRecordCard({ record, onSelect }: { record: CrimeRecord | null; onSelect: Select }) {
   if (!record) return null;
   const clean = record.thefts === 0 && record.times_robbed === 0 && record.recent.length === 0;
-  if (clean && !record.guard && !record.never_named) return null;
+  if (clean && record.convictions === 0 && !record.guard && !record.never_named) return null;
   return (
     <Card>
       <CardHeader>
@@ -127,6 +178,13 @@ export function CrimeRecordCard({ record, onSelect }: { record: CrimeRecord | nu
         </span>
       </CardHeader>
       <CardContent className="space-y-1 text-[11px] text-stone-400">
+        {record.prisoner && (
+          <div className={record.prisoner.to_die ? "text-rose-300" : "text-amber-200"}>
+            {record.prisoner.to_die ? "In jail, sentenced to death: " : "In jail "}
+            {fate(record.prisoner)}
+            {record.prisoner.guilty === false && " · innocent"}
+          </div>
+        )}
         {record.guard && (
           <div className="text-sky-200">Town guard, paid {credits(record.guard.paid)} so far</div>
         )}
@@ -137,6 +195,12 @@ export function CrimeRecordCard({ record, onSelect }: { record: CrimeRecord | nu
           <div className="text-rose-300">
             {people(record.thought_a_thief_by)} {record.thought_a_thief_by === 1 ? "thinks" : "think"} they stole
             something lately
+          </div>
+        )}
+        {record.convictions > 0 && (
+          <div>
+            Found guilty {times(record.convictions)}
+            {record.jail_terms > 0 && ` · sent to jail ${times(record.jail_terms)}`}
           </div>
         )}
         {record.fines_paid > 0 && <div>Paid {credits(record.fines_paid)} in fines</div>}
@@ -194,16 +258,41 @@ export function TownCrimeCard({
           <Figure label="Seen by somebody" value={s.detected} />
           <Figure label="Noticed by the victim" value={s.noticed} />
           <Figure label="Blamed on an innocent" value={s.wrongly_blamed} />
-          <Figure label="Fined" value={s.wrongly_fined > 0 ? `${s.fined} (${s.wrongly_fined} innocent)` : s.fined} />
+          <Figure label="Fined" value={withInnocents(s.fined, s.wrongly_fined)} />
           <Figure label="Fines paid" value={credits(s.fines_paid)} />
+          {s.jailed > 0 && <Figure label="Sent to jail" value={withInnocents(s.jailed, s.wrongly_jailed)} />}
+          {s.condemned > 0 && (
+            <>
+              <Figure label="Sentenced to death" value={s.condemned} />
+              <Figure label="Executed" value={withInnocents(s.executed, s.wrongly_executed)} />
+            </>
+          )}
+          {s.jail_food > 0 && <Figure label="Paid for meals in jail" value={credits(s.jail_food)} />}
+          {s.warned > 0 && <Figure label="Let go with a warning" value={s.warned} />}
           <Figure label="Let off because they were hungry" value={s.forgiven} />
           <Figure label="Paid to guards" value={credits(s.guard_wages)} />
         </div>
-        <p>
-          {crime.fines_in_force
-            ? `Someone is fined when a guard sees them steal, or when ${crime.believers_needed} people are sure it was them.`
-            : "No law against theft: only what people think of a thief."}
-        </p>
+        {crime.punishments.length > 0 ? (
+          <p>
+            The law: {crime.punishments.join("; ")}. It takes a guard who saw it, or {crime.believers_needed} people
+            who are sure who it was.
+          </p>
+        ) : (
+          <p>No law against theft: only what people think of a thief.</p>
+        )}
+        {crime.prisoners.length > 0 && (
+          <div>
+            In jail:
+            <ul>
+              {crime.prisoners.map((p) => (
+                <li key={p.person.id} className={p.to_die ? "text-rose-300" : "text-amber-200"}>
+                  <Name p={p.person} onSelect={onSelect} />, {fate(p)}
+                  {p.guilty === false && " · innocent"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p>
           Guards:{" "}
           {crime.guards.length === 0

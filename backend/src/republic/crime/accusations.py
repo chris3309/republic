@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from republic.agents.citizen import Citizen
 from republic.agreements.keeping import is_immune
 from republic.crime.models import Theft
-from republic.crime.record import FINED_KEY, THEFT_KEY, describe_belief, goods, theft_by_id
+from republic.crime.record import PUNISHED_KEYS, THEFT_KEY, describe_belief, goods, theft_by_id
 from republic.events.models import EventType
 from republic.memory.models import Belief, KnowledgeSource, MemoryKind
 from republic.memory.store import belief_value, believe, remember
@@ -183,19 +183,22 @@ def tell(sim: Simulation, speaker: Citizen, listeners: list[Citizen], key: str) 
     if fact is None or theft is None:
         return
     named = _named(sim, speaker, theft, fact, [c.id for c in listeners])
-    fined = speaker.beliefs.get(FINED_KEY + theft.id)
+    # What came of it goes with the story.
+    told = [speaker.beliefs.get(prefix + theft.id) for prefix in PUNISHED_KEYS]
     for c in listeners:
-        if fined is not None:
+        for punished in told:
+            if punished is None:
+                continue
             believe(
                 c,
-                fined.key,
-                fined.value,
+                punished.key,
+                punished.value,
                 KnowledgeSource.HEARSAY,
                 sim.clock.tick,
-                confidence=fined.confidence * PER_HOP,
+                confidence=punished.confidence * PER_HOP,
                 source_citizen_id=speaker.id,
-                origin_tick=fined.origin_tick,
-                hops=fined.hops + 1,
+                origin_tick=punished.origin_tick,
+                hops=punished.hops + 1,
             )
         rel = c.relationships.get(speaker.id)
         trust = rel.trust if rel is not None else 0.5

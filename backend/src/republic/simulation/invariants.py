@@ -305,7 +305,8 @@ def _reflection_problems(sim: Simulation) -> list[str]:
 
 def _crime_problems(sim: Simulation) -> list[str]:
     """Every theft on record moved something, every fine was paid through the
-    ledger and by someone, and guards are people who can keep watch."""
+    ledger and by someone, guards are people who can keep watch, and nobody is
+    in jail or executed without a sentence."""
     from republic.crime.models import Way
 
     problems: list[str] = []
@@ -328,8 +329,17 @@ def _crime_problems(sim: Simulation) -> list[str]:
         if t.punished_id is not None:
             if t.punished_tick is None or t.punished_tick < t.tick:
                 problems.append(f"{t.id} was punished before it happened")
-            if t.forgiven and (t.fine or t.fine_paid):
-                problems.append(f"{t.id} was forgiven and fined")
+            let_go = t.forgiven or t.warned
+            if let_go and (t.fine or t.fine_paid or t.jail_days or t.to_die):
+                problems.append(f"{t.id} was forgiven and punished")
+        elif t.jail_days or t.to_die or t.warned:
+            problems.append(f"{t.id} has a sentence but nobody was found guilty")
+        if t.jail_days and t.to_die:
+            problems.append(f"{t.id} was punished with both jail and death")
+        if t.executed_tick is not None:
+            dead = sim.citizens.get(t.punished_id or "")
+            if not t.to_die or dead is None or dead.alive or dead.died_tick != t.executed_tick:
+                problems.append(f"{t.id} led to an execution without a sentence")
         if not 0 <= t.fine_paid <= t.fine or (t.fine_paid > 0) != (
             t.fine_transaction_seq is not None
         ):
@@ -341,6 +351,33 @@ def _crime_problems(sim: Simulation) -> list[str]:
         c = sim.citizens.get(cid)
         if c is None or not c.alive or not c.is_adult:
             problems.append(f"guard {cid} cannot keep watch")
+    problems += _jail_problems(sim)
+    return problems
+
+
+def _jail_problems(sim: Simulation) -> list[str]:
+    problems: list[str] = []
+    state = sim.state.crime
+    stats = state.stats
+    citizens = sim.state.citizens
+    if stats.convicted != sum(c.convictions for c in citizens):
+        problems.append("convictions do not add up")
+    if any(len(c.convicted_of_ticks) != c.convictions for c in citizens):
+        problems.append("someone's convictions do not match the thefts they were for")
+    if stats.jailed != sum(c.jail_terms for c in citizens):
+        problems.append("jail terms do not add up")
+    executions = sim.state.demography.deaths_by_cause.get("execution", 0)
+    if stats.executed != executions or stats.executed > stats.condemned:
+        problems.append("executions do not add up")
+    held = [p.citizen_id for p in state.prisoners]
+    if len(held) != len(dict.fromkeys(held)):
+        problems.append("a prisoner serves two sentences at once")
+    for p in state.prisoners:
+        c = sim.citizens.get(p.citizen_id)
+        if c is None or not c.alive or not c.is_adult:
+            problems.append(f"prisoner {p.citizen_id} cannot be in jail")
+        elif c.convictions == 0 or p.until_tick <= p.since_tick:
+            problems.append(f"{c.name} is in jail without a sentence")
     return problems
 
 

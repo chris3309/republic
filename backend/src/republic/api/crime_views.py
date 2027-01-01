@@ -2,28 +2,55 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from republic.agents.citizen import Citizen
 from republic.agreements.keeping import is_immune
 from republic.api.refs import person_ref
-from republic.api.schemas import CrimeOverview, CrimeRecord, GuardView, SuspectView, TheftView
-from republic.crime import justice
-from republic.crime.models import Guard, Theft
-from republic.crime.record import accusations, goods, guard_post, talked_about
+from republic.api.schemas import (
+    CrimeOverview,
+    CrimeRecord,
+    GuardView,
+    PrisonerView,
+    SuspectView,
+    TheftOutcome,
+    TheftView,
+)
+from republic.crime import justice, lawbook
+from republic.crime.models import Guard, Prisoner, Theft
+from republic.crime.record import (
+    accusations,
+    goods,
+    guard_post,
+    sentence_of,
+    talked_about,
+    theft_by_id,
+)
+from republic.institutions.rules import REGISTRY
 from republic.simulation.engine import Simulation
 
 RECENT = 12  # thefts shown in the overview
 RECENT_OF_ONE = 6  # thefts shown for one citizen
 
 
-def theft_view(sim: Simulation, theft: Theft) -> TheftView:
-    outcome: Literal["unpunished", "no_law", "fined", "forgiven"]
+def _settled(sim: Simulation, theft: Theft) -> TheftOutcome:
     if theft.forgiven:
-        outcome = "forgiven"
-    elif theft.punished_id is not None:
-        outcome = "fined"
-    elif any(justice.was_illegal(inst, theft) for inst in sim.state.institutions):
+        return "forgiven"
+    if theft.warned:
+        return "warned"
+    if theft.executed_tick is not None:
+        return "executed"
+    if theft.to_die:
+        waiting = any(
+            p.to_die and p.citizen_id == theft.punished_id for p in sim.state.crime.prisoners
+        )
+        return "condemned" if waiting else "reprieved"
+    return "jailed" if theft.jail_days > 0 else "fined"
+
+
+def theft_view(sim: Simulation, theft: Theft) -> TheftView:
+    outcome: TheftOutcome
+    if theft.punished_id is not None:
+        outcome = _settled(sim, theft)
+    elif any(lawbook.was_illegal(inst, theft) for inst in sim.state.institutions):
         outcome = "unpunished"
     else:
         outcome = "no_law"
@@ -51,6 +78,7 @@ def theft_view(sim: Simulation, theft: Theft) -> TheftView:
         believers_then=theft.believers,
         fine=theft.fine,
         fine_paid=theft.fine_paid,
+        jail_days=theft.jail_days,
     )
 
 
@@ -65,6 +93,26 @@ def _guard_view(sim: Simulation, guard: Guard) -> GuardView:
     )
 
 
+def _prisoner_view(sim: Simulation, held: Prisoner) -> PrisonerView:
+    theft = theft_by_id(sim, held.theft_id)
+    return PrisonerView(
+        person=person_ref(sim, held.citizen_id),
+        since=sim.clock.time_at(held.since_tick).isoformat(),
+        until=sim.clock.time_at(held.until_tick).isoformat(),
+        to_die=held.to_die,
+        guilty=theft.thief_id == held.citizen_id if theft is not None else None,
+    )
+
+
+def _punishments(sim: Simulation) -> list[str]:
+    found = [lawbook.law_in_force(sim, kind) for kind in lawbook.PUNISHMENTS]
+    laws = [law for _, law in filter(None, found)]  # filter(None, ...) leaves out the Nones
+    return [
+        REGISTRY[law.rule_type].belief_text(law.params[REGISTRY[law.rule_type].main_param])
+        for law in laws
+    ]
+
+
 def crime_overview(sim: Simulation) -> CrimeOverview | None:
     """The whole town. None where nobody steals."""
     if not sim.cfg.crime.enabled:
@@ -72,9 +120,10 @@ def crime_overview(sim: Simulation) -> CrimeOverview | None:
     state = sim.state.crime
     return CrimeOverview(
         stats=state.stats,
-        fines_in_force=justice.law_in_force(sim, justice.FINE_LAW) is not None,
+        punishments=_punishments(sim),
         believers_needed=justice.enough(sim),
         guards=[_guard_view(sim, g) for g in state.guards],
+        prisoners=[_prisoner_view(sim, p) for p in state.prisoners],
         recent=[theft_view(sim, t) for t in reversed(_in_order(sim)[-RECENT:])],
     )
 
@@ -95,7 +144,7 @@ def crime_record(sim: Simulation, c: Citizen) -> CrimeRecord | None:
         for t in _in_order(sim)
         if c.id in (t.thief_id, t.victim_id, t.punished_id) or t.id in blamed_for
     ]
-    guard = guard_post(sim, c)
+    guard, held = guard_post(sim, c), sentence_of(sim, c)
     return CrimeRecord(
         thefts=c.thefts,
         times_robbed=c.times_robbed,
@@ -106,6 +155,9 @@ def crime_record(sim: Simulation, c: Citizen) -> CrimeRecord | None:
             if other.id != c.id
         ),
         never_named=is_immune(sim, c.id),
+        convictions=c.convictions,
+        jail_terms=c.jail_terms,
         guard=_guard_view(sim, guard) if guard is not None else None,
+        prisoner=_prisoner_view(sim, held) if held is not None else None,
         recent=[theft_view(sim, t) for t in reversed(theirs[-RECENT_OF_ONE:])],
     )

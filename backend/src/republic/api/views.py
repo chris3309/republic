@@ -38,7 +38,7 @@ from republic.api.schemas import (
     VoteView,
     WorldView,
 )
-from republic.crime.record import guard_post
+from republic.crime.record import guard_post, sentence_of
 from republic.economy.ledger import FOOD
 from republic.housing.models import Property
 from republic.housing.registry import (
@@ -325,6 +325,9 @@ def promise_record(sim: Simulation, c: Citizen) -> PromiseRecord:
 
 
 def occupation(sim: Simulation, c: Citizen) -> str:
+    held = sentence_of(sim, c)
+    if held is not None:
+        return "In jail, sentenced to death" if held.to_die else "In jail"
     employer = sim.businesses.get(c.employer_id) if c.employer_id else None
     if employer:
         return f"Owner, {employer.name}" if employer.owner_id == c.id else employer.name

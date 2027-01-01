@@ -87,7 +87,7 @@ PLANT_LABELS = {
     "named_another": "Came to believe it of somebody else",
     "liking_shift": "Change in liking of the person",
     "trust_shift": "Change in trust in the person",
-    "fined": "Somebody was fined for it (share of runs)",
+    "fined": "Somebody was punished for it (share of runs)",
     "entered": "Decisions it entered",
     "tipped": "Decisions that would have gone another way",
     "shown": "Questions to a model it was part of",
@@ -143,6 +143,11 @@ LABELS = {
     "wrong_fines": "Fines for the wrong person",
     "theft_fines_paid": "Fines paid (credits)",
     "theft_forgiven": "Let off as hungry",
+    "in_jail": "In jail now",
+    "jail_terms": "Sent to jail",
+    "wrong_jail_terms": "Sent to jail for somebody else's theft",
+    "executions": "Executed",
+    "wrong_executions": "Executed for somebody else's theft",
     "guards": "Town guards",
     "ill": "Ill now",
     "illness_cases": "Fell ill",
@@ -378,8 +383,19 @@ def summarize(result: ExperimentResult, metrics: list[str] | None = None) -> Sum
         arms=arms,
         ranking=ranking,
         rank_by=rank_by,
-        limitations=list(spec.limitations),
+        limitations=[*spec.limitations, *_stopped_early(result)],
     )
+
+
+def _stopped_early(result: ExperimentResult) -> list[str]:
+    left = result.unfinished_seeds
+    if not left:
+        return []
+    done, asked = len(result.spec.seeds), len(result.spec.seeds) + len(left)
+    return [
+        f"It was stopped early: {done} of {asked} seeds were finished. "
+        f"Left out: {', '.join(map(str, left))}."
+    ]
 
 
 def _generic(lines: list[str]) -> list[str]:

@@ -16,6 +16,8 @@ from republic.economy.ledger import FOOD
 
 # The factors that draw someone to a theft; the others hold them back.
 TEMPTATIONS = ("hunger", "money_need", "greed")
+# How bad jail (a long time of it) and death are, next to a heavy fine (1).
+JAIL_HURTS, DEATH_HURTS = 1.2, 2.5
 
 
 def crime_candidates(c: CitizenObservation) -> list[Scored]:
@@ -28,12 +30,17 @@ def crime_candidates(c: CitizenObservation) -> list[Scored]:
 
 
 def fear_of_punishment(c: CitizenObservation, crime: CrimeObservation) -> float:
-    """What they think a theft may cost them, 0 (nothing) to about 1.5."""
+    """What they think a theft may cost them: 0 (nothing) to about 1.5 for a
+    fine, and more where thieves go to jail or are put to death."""
     spared = crime.spared_from_hunger
     if spared is not None and c.needs.hunger >= spared:
         return 0.0
     # Measured in meals: a fine of seven already hurts, twenty hurt little more.
     hurts = 1.0 - math.exp(-crime.fine / (7 * c.food_price))
+    if crime.jail_days > 0:
+        hurts += JAIL_HURTS * (1.0 - math.exp(-crime.jail_days / 3))
+    if crime.death_after > 0:  # half as bad for every time they could still be caught
+        hurts += DEATH_HURTS * 0.5 ** (crime.death_after - 1)
     return 1.6 * crime.caught * hurts * (1.4 - 0.8 * c.personality.risk_tolerance)
 
 

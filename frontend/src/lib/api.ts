@@ -3,6 +3,9 @@ import type {
   Metrics,
   ChosenFounder,
   DrawnFounder,
+  ExperimentPreset,
+  ExperimentSummary,
+  ExperimentView,
   NewTownDefaults,
   SimEvent,
   SimulationSummary,
@@ -70,11 +73,23 @@ export interface NewTown {
   theft: boolean;
   /** Whether people pass on what they learned, and children learn from their parents. */
   advice?: boolean;
+  /** Whether a council may send thieves to jail, or to their death. */
+  jail: boolean;
+  executions: boolean;
   /** Names and ages for the first founding citizens, in order. */
   founders?: ChosenFounder[];
   government?: Government;
   /** Whether it runs as soon as it exists (otherwise it waits, paused). */
   start?: boolean;
+}
+
+/** Mirrors `StartExperiment` in the API. The baseline always runs. */
+export interface NewExperiment {
+  preset: string;
+  arms: string[];
+  seeds: number[];
+  days: number;
+  population: number;
 }
 
 export interface EventFilters {
@@ -129,4 +144,12 @@ export const api = {
     request<StorySummary>(`/api/simulations/${id}/citizens/${citizenId}/story/summary`, { method: "POST" }),
   create: (body: NewTown) =>
     request<SimulationSummary>("/api/simulations", { method: "POST", body: JSON.stringify(body) }),
+  experimentPresets: () => request<ExperimentPreset[]>("/api/experiments/presets"),
+  experiments: () => request<ExperimentSummary[]>("/api/experiments"),
+  experiment: (id: string) => request<ExperimentView>(`/api/experiments/${encodeURIComponent(id)}`),
+  startExperiment: (body: NewExperiment) =>
+    request<ExperimentSummary>("/api/experiments", { method: "POST", body: JSON.stringify(body) }),
+  /** End a running experiment. Seeds finished in every version are kept. */
+  stopExperiment: (id: string) =>
+    request<ExperimentSummary>(`/api/experiments/${encodeURIComponent(id)}/stop`, { method: "POST" }),
 };
