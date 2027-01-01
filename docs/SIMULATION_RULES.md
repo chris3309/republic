@@ -59,7 +59,9 @@ Movement:
   age (§8), and the words used for them (woman or man, girl or boy, she or he).
   It changes no skill, trait, need (other than in pregnancy), wage or choice.
   Towns saved before sexes existed get one from the first name, or, for a name
-  on neither list, from the id.
+  on neither list, from the id. Partners, and two people with a child together,
+  are made a woman and a man all the same, so that no couple stops being able to
+  have children; as few people as possible get a sex their name does not suggest.
 - Chosen names, ages and sexes (optional, `founders` in the config): the start
   page can set the first name, last name, age (18–100) and sex of any founder, by
   their place in the list. Whatever is left out stays as the seed draws it. The

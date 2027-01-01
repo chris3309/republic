@@ -16,7 +16,7 @@ from republic.agents.generation import draw_sex
 from republic.agents.names import FEMALE_NAMES, MALE_NAMES
 from republic.agents.needs import update_needs
 from republic.agents.perception import citizen_context
-from republic.agents.sex import sex_for_old_save
+from republic.agents.sex import sex_for_old_save, sexes_for_old_save
 from republic.analytics.metrics import compute_metrics
 from republic.api.app import create_app
 from republic.api.settings import Settings
@@ -269,6 +269,45 @@ def test_a_town_saved_before_sexes_loads_with_them() -> None:
     assert births.mother_of(loaded, loaded.state.pregnancies[0]).id == woman.id
     loaded.run(48)
     assert check_invariants(loaded) == []
+
+
+def old_save(sim: Simulation) -> str:
+    """The town as it would have been saved before citizens had a sex."""
+    state = json.loads(sim.snapshot_json())
+    for c in state["citizens"]:
+        del c["sex"]
+    for p in state["pregnancies"]:
+        del p["mother_id"]
+    return json.dumps(state)
+
+
+def test_couples_saved_before_sexes_are_a_woman_and_a_man() -> None:
+    sim = make_sim(population=12, seed=4)
+    woman, man = make_couple(sim)
+    expect(sim, woman, man)
+    man.first_name = "Ada"  # two names from the same list, as couples used to have
+    loaded = Simulation.from_snapshot_json(old_save(sim))
+    one, other = loaded.citizens[woman.id], loaded.citizens[man.id]
+    assert births.can_conceive_together(one, other)
+    assert births.mother_of(loaded, loaded.state.pregnancies[0]).is_female
+    for c in sim.state.citizens:  # and nobody else is any different
+        if c.id not in (woman.id, man.id):
+            assert loaded.citizens[c.id].sex is c.sex
+    again = Simulation.from_snapshot_json(loaded.snapshot_json())
+    assert [c.sex for c in again.state.citizens] == [c.sex for c in loaded.state.citizens]
+
+
+def test_sexes_for_old_saves_follow_names_as_far_as_couples_allow() -> None:
+    names = {"a": "Ada", "b": "Clara", "c": "Greta", "d": "Hugo", "e": "Ida"}
+    # b had a child with a, and is now with c: a and c fit their names, b cannot.
+    sexes = sexes_for_old_save(names, [("b", "c"), ("c", "b"), ("a", "b")])
+    assert sexes == {
+        "a": Sex.FEMALE, "b": Sex.MALE, "c": Sex.FEMALE, "d": Sex.MALE, "e": Sex.FEMALE,
+    }  # fmt: skip
+    # Three who cannot all be couples of a woman and a man: the first pairs are.
+    sexes = sexes_for_old_save(names, [("a", "b"), ("b", "c"), ("a", "c")])
+    assert sexes["a"] is not sexes["b"] and sexes["b"] is not sexes["c"]
+    assert sexes_for_old_save(names, [("a", "gone")]) == sexes_for_old_save(names, [])
 
 
 def test_a_name_on_neither_list_gets_a_sex_from_the_id() -> None:
